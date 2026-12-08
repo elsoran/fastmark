@@ -7,7 +7,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Repo = if ($env:GLASSMARK_REPO) { $env:GLASSMARK_REPO } else { 'elsoran/glassmark' }
-$Base = if ($env:GLASSMARK_RELEASE_BASE) { $env:GLASSMARK_RELEASE_BASE } else { "https://github.com/$Repo/releases/latest/download" }
+# The release this script came from (the release workflow fills in the tag).
+$Base = if ($env:GLASSMARK_RELEASE_BASE) { $env:GLASSMARK_RELEASE_BASE } else { "https://github.com/$Repo/releases/download/__RELEASE_TAG__" }
 $ExtensionId = if ($env:GLASSMARK_EXTENSION_ID) { $env:GLASSMARK_EXTENSION_ID } else { 'aflgfjllgfpgcapimgbblemfebaifbfj' }
 $StoreUrl = "https://chromewebstore.google.com/detail/$ExtensionId"
 $Home_ = if ($env:GLASSMARK_HOME) { $env:GLASSMARK_HOME } else { Join-Path $env:LOCALAPPDATA 'Glassmark' }
@@ -69,6 +70,15 @@ try {
   Fetch "$cfBase/$cfasset" "$tmp\cloudflared.exe"
   Verify $cfasset "$tmp\cloudflared.exe"
 
+  # The extension, for loading unpacked: the app unpacks it into a fixed folder.
+  $extZip = $sums.Keys | Where-Object { $_ -match '^glassmark-extension-.*\.zip$' } | Select-Object -First 1
+  $extArgs = @()
+  if ($extZip) {
+    Fetch "$Base/$extZip" "$tmp\extension.zip"
+    Verify $extZip "$tmp\extension.zip"
+    $extArgs = @('--extension-zip', "$tmp\extension.zip")
+  }
+
   New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
   Move-Item -Force "$tmp\glassmark.exe" (Join-Path $Home_ 'glassmark.exe')
   Move-Item -Force "$tmp\cloudflared.exe" (Join-Path $Home_ 'cloudflared.exe')
@@ -76,11 +86,12 @@ try {
   Set-Content -Path (Join-Path $Home_ 'allowed_signers') -Value "$Signer $PubKey" -Encoding ascii
   Write-Host "Installed to $Home_"
 
-  & (Join-Path $Home_ 'glassmark.exe') install --extension-id $ExtensionId
+  & (Join-Path $Home_ 'glassmark.exe') install --extension-id $ExtensionId @extArgs
   switch ($LASTEXITCODE) {
     0 { Write-Host 'Glassmark is ready. Open the extension to start a review session.' }
     4 {
       Write-Host 'Install the Glassmark extension to finish setup.'
+      if ($extZip) { Write-Host "To load it unpacked: open your browser's extensions page, turn on Developer mode, choose Load unpacked and pick $Home_\extension. After each update, click Reload there." }
       if ($env:GLASSMARK_NO_OPEN -ne '1') { Start-Process $StoreUrl }
       Write-Host $StoreUrl
     }

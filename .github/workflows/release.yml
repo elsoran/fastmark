@@ -33,7 +33,7 @@ jobs:
           pub="$(printf '%s' "$RELEASE_SIGNING_PUBKEY" | tr -d '\r' | awk '{print $1, $2}')"
           echo "PUBKEY=$pub" >> "$GITHUB_ENV"
           v="${GITHUB_REF_NAME#v}"
-          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag must look like v1.2.3"; exit 1; }
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$' || { echo "tag must look like v1.2.3 or v1.2.3-rc.1"; exit 1; }
           echo "VERSION=$v" >> "$GITHUB_ENV"
           mkdir -p dist
 
@@ -73,9 +73,9 @@ jobs:
         run: |
           echo "$PUBKEY" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/=]+$' || { echo "Set the RELEASE_SIGNING_PUBKEY repository variable to the ssh-ed25519 public key (see README, Releases)"; exit 1; }
           for f in install.sh install.ps1; do
-            sed "s|__RELEASE_PUBKEY__|$PUBKEY|" "install/$f" > "dist/$f"
+            sed -e "s|__RELEASE_PUBKEY__|$PUBKEY|" -e "s|__RELEASE_TAG__|$GITHUB_REF_NAME|" "install/$f" > "dist/$f"
           done
-          ! grep -q __RELEASE_PUBKEY__ dist/install.sh dist/install.ps1
+          ! grep -q -e __RELEASE_PUBKEY__ -e __RELEASE_TAG__ dist/install.sh dist/install.ps1
 
       - name: Checksums and signature
         env:
@@ -113,5 +113,6 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber $files
           else
-            gh release create "$GITHUB_REF_NAME" --title "Glassmark $VERSION" --generate-notes $files
+            pre=""; case "$VERSION" in *-*) pre="--prerelease" ;; esac
+            gh release create "$GITHUB_REF_NAME" --title "Glassmark $VERSION" --generate-notes $pre $files
           fi

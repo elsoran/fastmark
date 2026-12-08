@@ -10,10 +10,8 @@ Glassmark is a Chrome extension plus a small app. You comment on, pick, draw on 
 
 ## Install
 
-1. **Install the extension.** Until the store listing exists, download `glassmark-extension-<version>.zip` from the [latest release](https://github.com/elsoran/glassmark/releases/latest), unzip it, open `chrome://extensions`, turn on Developer mode and choose **Load unpacked**. The Welcome page opens.
-2. **Install the app.** The Welcome page shows the command for your system:
+1. **Install the app.** macOS and Linux:
 
-   macOS and Linux:
    ```sh
    curl -fsSL https://github.com/elsoran/glassmark/releases/latest/download/install.sh | sh
    ```
@@ -21,9 +19,10 @@ Glassmark is a Chrome extension plus a small app. You comment on, pick, draw on 
    ```powershell
    irm https://github.com/elsoran/glassmark/releases/latest/download/install.ps1 | iex
    ```
-   The installer checks the release signature and checksums, installs the app and a pinned `cloudflared` in `~/.glassmark/bin` (Windows: `%LOCALAPPDATA%\Glassmark`), and registers it with every installed Chromium browser. The Welcome page switches to **Ready** by itself.
+   The installer checks the release signature and checksums, installs the app and a pinned `cloudflared` in `~/.glassmark/bin` (Windows: `%LOCALAPPDATA%\Glassmark`), and registers it with every installed Chromium browser. It also unpacks the extension into `~/.glassmark/extension` (Windows: `%LOCALAPPDATA%\Glassmark\extension`).
+2. **Load the extension.** Until the store listing exists: open your browser's extensions page (`chrome://extensions`, `edge://extensions`), turn on Developer mode, choose **Load unpacked** and pick that `extension` folder. The Welcome page opens and shows **Ready**.
 
-If you install the app first, it opens the extension's page and asks you to install the extension.
+**Updates.** `glassmark update` installs the latest release in place and refreshes the `extension` folder; then click **Reload** on Glassmark in the extensions page. `glassmark update --prerelease` follows prereleases from then on (`--stable` goes back). Every update is checked against the release signature, like the installer. To try a prerelease on a fresh install, run that release's own installer: replace `latest/download` in the command above with `download/v0.1.2-rc.1` (the tag you want). Each installer installs the release it came from.
 
 ## A review session
 
@@ -94,7 +93,7 @@ The agent prompt is all an agent needs. The link's index lists the open items an
 glassmark doctor   # checks the app, cloudflared and each browser's registration
 glassmark status   # the current session and its link
 glassmark quit     # end the current session
-glassmark update   # install the latest release (verified like the installer)
+glassmark update   # install the latest release (verified like the installer); --prerelease to follow prereleases
 ```
 
 - **Welcome page says "Install the Glassmark app" after installing:** run `glassmark doctor`; it shows which browsers are registered. Reinstall with the command above if the manifest is missing or points elsewhere.
@@ -114,7 +113,7 @@ The e2e suite builds the app and an e2e build of the extension, registers the ap
 
 ### Releases
 
-Push a tag like `v0.1.0`. The release workflow builds the app for macOS, Linux and Windows, the extension zip and the install scripts, and signs `SHA256SUMS` with the release SSH key. It needs:
+Push a tag like `v0.1.0`, or `v0.1.2-rc.1` for a prerelease (published as a GitHub prerelease, so `releases/latest` and stable updates skip it). The release workflow builds the app for macOS, Linux and Windows, the extension zip and the install scripts, and signs `SHA256SUMS` with the release SSH key. It needs:
 
 ```sh
 ssh-keygen -t ed25519 -N '' -C glassmark-release -f release_key

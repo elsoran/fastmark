@@ -7,7 +7,8 @@
 set -eu
 
 REPO="${GLASSMARK_REPO:-elsoran/glassmark}"
-BASE="${GLASSMARK_RELEASE_BASE:-https://github.com/$REPO/releases/latest/download}"
+# The release this script came from (the release workflow fills in the tag).
+BASE="${GLASSMARK_RELEASE_BASE:-https://github.com/$REPO/releases/download/__RELEASE_TAG__}"
 EXTENSION_ID="${GLASSMARK_EXTENSION_ID:-aflgfjllgfpgcapimgbblemfebaifbfj}"
 STORE_URL="https://chromewebstore.google.com/detail/$EXTENSION_ID"
 DEST="${GLASSMARK_HOME:-$HOME/.glassmark}/bin"
@@ -81,6 +82,15 @@ else
   mv "$tmp/$cfasset" "$tmp/cloudflared"
 fi
 
+# The extension, for loading unpacked: the app unpacks it into a fixed folder.
+extzip="$(awk '{ n = $2; sub(/^\*/, "", n) } n ~ /^glassmark-extension-.*\.zip$/ { print n; exit }' "$tmp/SHA256SUMS")"
+extarg=""
+if [ -n "$extzip" ]; then
+  fetch "$BASE/$extzip" "$tmp/extension.zip"
+  verify "$extzip" "$tmp/extension.zip"
+  extarg="--extension-zip $tmp/extension.zip"
+fi
+
 mkdir -p "$DEST"
 chmod 755 "$tmp/glassmark" "$tmp/cloudflared"
 mv -f "$tmp/glassmark" "$DEST/glassmark"
@@ -90,13 +100,17 @@ printf '%s %s\n' "$SIGNER" "$PUBKEY" > "$DEST/allowed_signers"
 say "Installed to $DEST"
 
 set +e
-"$DEST/glassmark" install --extension-id "$EXTENSION_ID"
+# shellcheck disable=SC2086 # $tmp has no spaces (mktemp)
+"$DEST/glassmark" install --extension-id "$EXTENSION_ID" $extarg
 code=$?
 set -e
 case "$code" in
   0) say "Glassmark is ready. Open the extension to start a review session." ;;
   4)
     say "Install the Glassmark extension to finish setup."
+    if [ -n "$extzip" ]; then
+      say "To load it unpacked: open your browser's extensions page, turn on Developer mode, choose Load unpacked and pick ${GLASSMARK_HOME:-$HOME/.glassmark}/extension. After each update, click Reload there."
+    fi
     if [ "${GLASSMARK_NO_OPEN:-}" != "1" ]; then
       if [ "$os" = darwin ]; then open "$STORE_URL" 2>/dev/null || true
       else xdg-open "$STORE_URL" >/dev/null 2>&1 || true; fi

@@ -67,11 +67,14 @@ fs.mkdirSync(path.join(out, "icons"), { recursive: true });
 for (const s of [16, 32, 48, 128]) fs.writeFileSync(path.join(out, "icons", `${s}.png`), beadPNG(s));
 
 const icons = { 16: "icons/16.png", 32: "icons/32.png", 48: "icons/48.png", 128: "icons/128.png" };
+// Releases pass the tag (without the leading v) as GLASSMARK_VERSION. Chrome's
+// version is numbers only, so a prerelease like 0.1.2-rc.1 shows as version_name.
+const fullVersion = process.env.GLASSMARK_VERSION || pkg.version;
 const manifest = {
   manifest_version: 3,
   name: "Glassmark",
-  // Releases pass the tag (without the leading v) as GLASSMARK_VERSION.
-  version: process.env.GLASSMARK_VERSION || pkg.version,
+  version: fullVersion.split("-")[0],
+  ...(fullVersion.includes("-") ? { version_name: fullVersion } : {}),
   description: "Mark up any live website and hand the feedback to your coding agent.",
   minimum_chrome_version: "116",
   // Pins the extension ID for unpacked and release-zip installs (see docs/DECISIONS.md).

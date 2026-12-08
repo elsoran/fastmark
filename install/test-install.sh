@@ -26,7 +26,10 @@ sign() {
   rm -f "$rel/SHA256SUMS.sig"
   ssh-keygen -q -Y sign -f "$work/key" -n file "$rel/SHA256SUMS" >/dev/null 2>&1
 }
-printf '%s  %s\n%s  %s\n' "$(sha "$rel/glassmark_${os}_${arch}")" "glassmark_${os}_${arch}" "$(sha "$cf/$cfasset")" "$cfasset" > "$rel/SHA256SUMS"
+mkdir -p "$work/ext"; echo '{"manifest_version":3}' > "$work/ext/manifest.json"; echo 'x' > "$work/ext/background.js"
+(cd "$work/ext" && zip -q "$rel/glassmark-extension-0.0.1.zip" manifest.json background.js)
+printf '%s  %s\n%s  %s\n%s  %s\n' "$(sha "$rel/glassmark_${os}_${arch}")" "glassmark_${os}_${arch}" "$(sha "$cf/$cfasset")" "$cfasset" \
+  "$(sha "$rel/glassmark-extension-0.0.1.zip")" "glassmark-extension-0.0.1.zip" > "$rel/SHA256SUMS"
 sign
 pub="$(cut -d' ' -f1,2 "$work/key.pub")"
 sed "s|__RELEASE_PUBKEY__|$pub|" "$here/install.sh" > "$work/install.sh"
@@ -52,6 +55,8 @@ esac
 grep -q "chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/" "$m" || fail "manifest origin" ok
 [ -x "$work/home-ok/.glassmark/bin/cloudflared" ] || fail "cloudflared not installed" ok
 grep -q "^glassmark-release ssh-ed25519 " "$work/home-ok/.glassmark/bin/allowed_signers" || fail "release key not recorded" ok
+[ -f "$work/home-ok/.glassmark/extension/manifest.json" ] || fail "extension not unpacked" ok
+grep -q "Load unpacked" "$work/out-ok" || fail "unpacked hint missing" ok
 echo "ok: happy path"
 
 cp "$rel/glassmark_${os}_${arch}" "$work/good"
@@ -76,7 +81,16 @@ grep -q "signature check failed" "$work/out-badsig" || fail "wrong error for for
 echo "ok: foreign signature rejected"
 sign
 
+cp "$cf/$cfasset" "$work/goodcf"
 printf 'y' >> "$cf/$cfasset"
 if run badcf; then fail "tampered cloudflared accepted" badcf; fi
 grep -q "checksum mismatch for $cfasset" "$work/out-badcf" || fail "wrong error for cloudflared" badcf
+cp "$work/goodcf" "$cf/$cfasset"
 echo "ok: tampered cloudflared rejected"
+
+cp "$rel/glassmark-extension-0.0.1.zip" "$work/extzip"
+printf 'z' >> "$rel/glassmark-extension-0.0.1.zip"
+if run badext; then fail "tampered extension accepted" badext; fi
+grep -q "checksum mismatch for glassmark-extension-0.0.1.zip" "$work/out-badext" || fail "wrong error for extension" badext
+cp "$work/extzip" "$rel/glassmark-extension-0.0.1.zip"
+echo "ok: tampered extension rejected"
