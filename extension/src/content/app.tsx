@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { TargetedKeyboardEvent } from "preact";
 import { CHIPS, STATUS_LABEL, tone, now, type Chip, type Item } from "../shared/item";
 import { ulid } from "../shared/ulid";
-import { elementAt, elementContext, resolveSelector, selectorFor } from "./context";
+import { elementAt, elementContext, resolveSelector, selectorFor, usefulTarget } from "./context";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
 import { SlideOver } from "./panel";
@@ -151,8 +151,9 @@ function CaptureLayer({ store }: { store: Store }) {
       onPointerDown={(e) => e.preventDefault()}
       onClick={(e) => {
         e.preventDefault();
-        const el = elementAt(e.clientX, e.clientY, store.host);
-        if (!el) return;
+        const hit = elementAt(e.clientX, e.clientY, store.host);
+        if (!hit) return;
+        const el = usefulTarget(hit, e.clientX, e.clientY, store.host);
         store.set({ draft: { el, x: e.clientX, y: e.clientY, kind: "comment", comment: "" }, openItem: null });
       }}
     />
@@ -261,11 +262,9 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
   const ev = await collectEvidence(item, {
     host: store.host,
     screenshots: shotsOn && d.kind !== "text",
-    selectors: settings.redactSelectors,
     point: { x: d.x, y: d.y },
     target: el,
     rect: d.crop,
-    redact: d.redact,
     keep: d.kind === "draw" ? store.root.querySelector<HTMLElement>(".draw-live") : null,
   });
   const shots = shotsOn ? [...ev.screenshots, ...extraShots] : [];

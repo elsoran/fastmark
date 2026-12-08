@@ -39,7 +39,7 @@ export interface Anchor {
   textQuote?: { exact: string; prefix: string; suffix: string };
 }
 
-export type StrokeTool = "pen" | "rect" | "arrow" | "blur";
+export type StrokeTool = "pen" | "rect" | "arrow";
 export interface Stroke {
   tool: StrokeTool;
   points: [number, number][];

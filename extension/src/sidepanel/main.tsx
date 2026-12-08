@@ -499,16 +499,6 @@ function GeneralSettings({ settings }: { settings: Settings }) {
             }}
           />
         </label>
-        <label class="opt" style={{ alignItems: "flex-start", flexDirection: "column" }}>
-          Also hide in screenshots (CSS selectors, one per line)
-          <textarea
-            class="field"
-            rows={3}
-            aria-label="Selectors to hide in screenshots"
-            value={settings.redactSelectors.join("\n")}
-            onChange={(e) => set({ redactSelectors: (e.target as HTMLTextAreaElement).value.split("\n").map((x) => x.trim()).filter(Boolean) })}
-          />
-        </label>
         <KeyMap settings={settings} set={set} />
         <label class="opt">
           Keep resolved items for

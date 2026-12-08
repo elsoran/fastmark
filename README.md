@@ -44,7 +44,7 @@ Glassmark keys work on armed tabs when you're not typing in a field. Page shortc
 | `M` / `Esc` | Mouse: use the page normally. `Esc` first closes whatever is open |
 | `C` | Comment: click anywhere to pin a comment |
 | `P` | Pick an element: `↑` parent, `↓` child, `←` `→` siblings, `Shift`+click adds elements, click or `Enter` locks |
-| `D` | Draw: `F` pen, `R` box, `A` arrow, `B` blur box, `Z` undo, `Enter` to comment, `Esc` discards |
+| `D` | Draw: `F` pen, `R` box, `A` arrow, `Z` undo, `Enter` to comment, `Esc` discards |
 | `T` | Text: select text and type the replacement in place. `Enter` saves, `Esc` reverts, `Tab` adds a note, `\` shows the original |
 | `S` | Send drafts |
 | `L` | Panel (slides over from the right) |
@@ -83,7 +83,7 @@ The agent prompt is all an agent needs. The link's index lists the open items an
 ## Privacy
 
 - The link is public but unguessable (a new 32-byte secret each session), works only while the session is live, and its traffic passes through Cloudflare. Use Local only if screenshots must not leave your computer.
-- Screenshots hide password fields, blur boxes and any CSS selectors you add in Settings. Screenshots and error capture can be turned off per site.
+- Screenshots hide password fields. Screenshots and error capture can be turned off per site.
 - Error capture records console errors, uncaught errors and failed requests (method, path without the query string, status), never bodies, headers or cookies. It's on for localhost and asks for other sites.
 - Data stays in `~/.glassmark` (Windows: `%LOCALAPPDATA%\Glassmark`). Resolved items are deleted after 30 days (configurable). No telemetry. Once a day, while a session runs, the app asks GitHub for the latest release number so the panel can say when an update is out; set `GLASSMARK_NO_UPDATE_CHECK=1` to turn that off.
 - Permissions: the extension works on a tab only after you arm it. "Always on for this site" asks for access to all sites, because Chrome only allows screenshots after a page loads with that access.

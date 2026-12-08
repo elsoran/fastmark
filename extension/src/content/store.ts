@@ -22,8 +22,6 @@ export interface Draft extends DraftTarget {
   textQuote?: Item["anchor"]["textQuote"];
   /** Viewport rect to crop around instead of the element's box. */
   crop?: Rect;
-  /** Viewport rects to pixelate (blur boxes). */
-  redact?: Rect[];
 }
 
 export interface DrawState {

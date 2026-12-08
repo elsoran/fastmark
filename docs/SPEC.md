@@ -73,9 +73,9 @@ The handoff link is the only connection method. No agent configuration is needed
 | Key | Mode | Behavior |
 |---|---|---|
 | `M` / `Esc` | Mouse | Normal page use. Pins stay visible; only pin dots are clickable. `Esc` first cancels any open popover or drawing. |
-| `C` | Comment | Click anywhere: pin + comment popover. Anchor = element under the point (`elementsFromPoint`, skipping Glassmark UI) + offset % within it + document coordinates fallback. |
+| `C` | Comment | Click anywhere: pin + comment popover. Anchor = element under the point (`elementsFromPoint`, skipping Glassmark UI) + offset % within it + document coordinates fallback. When that element spans nearly the whole viewport (`body`, a layout wrapper), the nearest visible element inside it within 150px is the target instead; the pin stays at the click point. |
 | `P` | Pick | Hover highlights element (box + `tag#id.class W×H` label). `↑` parent, `↓` first child, `←`/`→` siblings. Click locks it and opens the popover. `Shift+click` adds elements. |
-| `D` | Draw | Stage 1: draw on a document-anchored canvas. `F` freehand (default), `R` rectangle, `A` arrow, `B` blur box, `Z` undo. Stage 2: `Enter` opens the popover anchored to the drawing's bounding box. `Esc` in stage 1 discards. |
+| `D` | Draw | Stage 1: draw on a document-anchored canvas. `F` freehand (default), `R` rectangle, `A` arrow, `Z` undo. Stage 2: `Enter` opens the popover anchored to the drawing's bounding box. `Esc` in stage 1 discards. A saved drawing is anchored to the element under its centre (the item's target): it moves with that element, scales with it when the element is about the drawing's size, and falls back to its document position when the element is gone. Drawings of resolved items are hidden; their pins stay. |
 | `T` | Text | Select text in the page; an inline editor opens prefilled. Typing replaces the text in the live DOM. `Enter` saves, `Esc` reverts, `Tab` adds a note. `\` toggles the whole page between original and edited text. If the app re-renders the node with the original text, re-apply; if the text changed otherwise, mark the edit `stale`. |
 
 The toolbar shows Comment, Pick, Draw and Text as icon toggles (name and key in the tooltip); with none on, Glassmark is in Mouse mode.
@@ -134,7 +134,7 @@ Glassmark's UI is frosted glass floating over the page, in the spirit of the Win
 ## 6. Captured data
 
 ### 6.1 Screenshots
-`chrome.tabs.captureVisibleTab` from the service worker (queue calls; Chrome allows about 2 per second), cropped with `OffscreenCanvas` using rect × DPR × zoom. Hide Glassmark UI during capture except strokes being captured. Crop = target box + 24px (comment: 600×400 around the point). Draw items composite the strokes; blur boxes and `input[type=password]` are redacted before saving. Text items capture before and after. PNG (widely readable by agents), long edge ≤ 1600px.
+`chrome.tabs.captureVisibleTab` from the service worker (queue calls; Chrome allows about 2 per second), cropped with `OffscreenCanvas` using rect × DPR × zoom. Hide Glassmark UI during capture except strokes being captured. Crop = target box + 24px (comment: 600×400 around the point, with a ring drawn at the click point). Draw items composite the strokes; `input[type=password]` is pixelated before saving. Text items capture before and after. PNG (widely readable by agents), long edge ≤ 1600px.
 
 ### 6.2 Element context
 Selector priority: `data-testid`/`data-test`/`data-cy` → non-generated `#id` → `[role][aria-label]` → stable classes (drop hashed/utility-looking classes) → `nth-of-type` path; verify uniqueness. Also record: tag, accessible name, role, visible text (≤ 300 chars), allowlisted attributes, rect, a curated set of computed styles, trimmed outerHTML (≤ 2 KB), 6 ancestors, shadow-host chain, frame URL.
@@ -159,7 +159,7 @@ interface Item {
   targets: ElementContext[];        // see 6.2; first is primary
   anchor: { selector: string; offsetPct?: { x: number; y: number }; docPoint: { x: number; y: number }; textQuote?: { exact: string; prefix: string; suffix: string } };
   textEdit?: { original: string; replacement: string; stale?: boolean };
-  drawing?: { bbox: Rect; strokes: { tool: "pen" | "rect" | "arrow" | "blur"; points: [number, number][] }[] };
+  drawing?: { bbox: Rect; strokes: { tool: "pen" | "rect" | "arrow"; points: [number, number][] }[] };
   screenshots: { role: "crop" | "before" | "after"; blob: string; width: number; height: number }[];
   errors: { type: "console" | "exception" | "rejection" | "request"; message: string; source?: string; status?: number; at: string }[];
   thread: { author: "reviewer" | "agent"; agent?: string; body: string; kind?: "question" | "note"; at: string }[];
@@ -186,7 +186,7 @@ Workflow: read each item → claim it → if you are not confident you can deliv
 GET  items/<id>             item details (markdown); images linked inside
 POST items/<id>/claim
 POST items/<id>/ask         {"question": "...", "choices": ["...", "..."]}  (choices optional, max 4)
-GET  wait?timeout=45        returns new items and reviewer replies, or nothing
+GET  wait?timeout=45        JSON {"items": [...], "replies": [...]}; both empty on timeout
 POST items/<id>/resolve     {"summary": "...", "files": ["..."]}
 GET  errors?url=<page url>  recent browser errors for a page
 MCP: POST mcp               same operations as MCP tools, if you prefer
@@ -237,7 +237,7 @@ Streamable HTTP, JSON responses only (no SSE through quick tunnels), using the o
 - The panel shows whether a public or local-only link is open; End session is one click there (and `Alt+Shift+Q`).
 - Native host manifest allows only the extension ID.
 - Install scripts verify checksums for the bridge and `cloudflared`; release artifacts are signed; no telemetry; no network calls except release downloads and the tunnel.
-- Per-site permissions; "no screenshots" and "no error capture" per site; redaction (blur boxes, `input[type=password]`, configured selectors); retention purge.
+- Per-site permissions; "no screenshots" and "no error capture" per site; `input[type=password]` pixelated in screenshots; retention purge.
 - Package metadata and docs contain no personal information.
 
 ## 10. Settings (defaults)

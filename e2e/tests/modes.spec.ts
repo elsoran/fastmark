@@ -54,7 +54,7 @@ test("pick: hover, arrow keys to the parent, Shift+click to add, click to lock",
   expect(details).toContain("/crop.png");
 });
 
-test("draw: strokes, undo, blur box, then a comment on the drawing", async () => {
+test("draw: strokes, undo, a comment on the drawing, hidden once resolved", async () => {
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);
@@ -73,10 +73,7 @@ test("draw: strokes, undo, blur box, then a comment on the drawing", async () =>
   await page.keyboard.press("a");
   await drag(400, 300, 320, 180);
   await page.keyboard.press("z"); // undo the arrow
-  await page.keyboard.press("b");
-  await drag(90, 300, 300, 340);
   await expect(root.locator(".draw-live .ink")).toHaveCount(2);
-  await expect(root.locator(".draw-live .blur")).toHaveCount(1);
   await page.keyboard.press("Enter");
   const composer = root.getByRole("dialog", { name: "New comment" });
   await composer.locator("textarea").fill("Too much space here");
@@ -87,7 +84,14 @@ test("draw: strokes, undo, blur box, then a comment on the drawing", async () =>
 
   const { id, details } = await sendAndRead(page, link);
   expect(details).toMatch(/· draw · sent/);
+  expect(details).toMatch(/Drawing: 2 strokes over the Target/);
   expect(details).toContain(`Images: items/${id}/crop.png`);
+  // Resolved items no longer show their drawing (the pin stays).
+  const agent = new Agent(link);
+  await agent.post(`items/${id}/claim`);
+  await agent.post(`items/${id}/resolve`, { summary: "Tightened the spacing." });
+  await expect(root.locator(".drawing .ink")).toHaveCount(0);
+  await expect(root.locator(".pin")).toHaveCount(1);
   // Esc in stage 1 discards.
   await page.keyboard.press("d");
   await drag(500, 400, 600, 450);

@@ -25,7 +25,6 @@ export interface Settings {
   accent: string;
   presets: number[];
   retentionDays: number;
-  redactSelectors: string[];
   keys: Record<string, string>;
   sites: Record<string, SiteSettings>;
 }
@@ -63,7 +62,6 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: "#2f80ed",
   presets: [375, 430, 768, 1024, 1280, 1440],
   retentionDays: 30,
-  redactSelectors: [],
   keys: DEFAULT_KEYS,
   sites: {},
 };

@@ -85,10 +85,9 @@ export const overlayCSS = /* css */ `
 .draw-live, .drawing { position: fixed; inset: 0; pointer-events: none; overflow: visible; }
 .draw-live.active { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .drawing { opacity: 0.55; }
+.ink, .ink * { vector-effect: non-scaling-stroke; }
 .ink { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .ink line, .ink polyline { fill: none; }
-.blur { fill: rgba(127,127,127,0.35); stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
-[data-capturing] .blur { visibility: hidden; }
 .draw-hint {
   position: fixed; left: 50%; top: 14px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 999px; pointer-events: auto;

@@ -1,13 +1,14 @@
 // Screenshots (spec 6.1): captureVisibleTab in the service worker, queued to
 // stay under Chrome's ~2 calls/second, cropped, redacted and scaled with
 // OffscreenCanvas, encoded as PNG.
-import type { Rect } from "../shared/item";
+import type { Point, Rect } from "../shared/item";
 import { captureEmulated, isEmulated } from "./viewport";
 
 export interface CaptureRequest {
   rect: Rect; // crop, viewport CSS px
   viewportWidth: number; // CSS px, to map image pixels (covers DPR and zoom)
-  redact: Rect[]; // viewport CSS px: blur boxes, password inputs, configured selectors
+  redact: Rect[]; // viewport CSS px: password inputs
+  mark?: Point; // viewport CSS px: ring this point (where a comment was clicked)
 }
 
 export interface CaptureResult {
@@ -75,6 +76,24 @@ function pixelate(ctx: OffscreenCanvasRenderingContext2D, r: Rect): void {
   ctx.imageSmoothingEnabled = true;
 }
 
+/** A viewport-CSS point in output-image pixels. */
+export function markIn(p: Point, scale: number, crop: Rect, size: { width: number; height: number }): Point {
+  return { x: ((p.x * scale - crop.x) * size.width) / crop.width, y: ((p.y * scale - crop.y) * size.height) / crop.height };
+}
+
+/** A hollow ring with a white halo, so it shows on light and dark pages without hiding what was clicked. */
+function drawMark(ctx: OffscreenCanvasRenderingContext2D, p: Point, k: number): void {
+  const r = 12 * k;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
+  ctx.lineWidth = 5 * k;
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.stroke();
+  ctx.lineWidth = 2.5 * k;
+  ctx.strokeStyle = "#e5214e";
+  ctx.stroke();
+}
+
 export async function capture(sender: chrome.tabs.Tab | undefined, req: CaptureRequest): Promise<CaptureResult> {
   // sender.tab is a snapshot from when the port/message was created; ask again.
   const tab = sender?.id !== undefined ? await chrome.tabs.get(sender.id).catch(() => undefined) : undefined;
@@ -93,6 +112,7 @@ export async function capture(sender: chrome.tabs.Tab | undefined, req: CaptureR
     const outc = new OffscreenCanvas(size.width, size.height);
     const octx = outc.getContext("2d")!;
     octx.drawImage(full, crop.x, crop.y, crop.width, crop.height, 0, 0, size.width, size.height);
+    if (req.mark) drawMark(octx, markIn(req.mark, scale, crop, size), scale * (size.width / crop.width));
     const blob = await outc.convertToBlob({ type: "image/png" });
     return { dataUrl: await blobToDataUrl(blob), width: size.width, height: size.height };
   } catch (e) {

@@ -74,9 +74,8 @@ Pushes to main and docs-only changes don't run CI.
 - **Protocol changes:** edit the fixture in `protocol/fixtures` first, then make
   both the Go and the TypeScript contract tests pass.
 - **Security-sensitive code:** the session secret, the `Origin` check, the
-  wrong-secret rate limit, `<page>` fencing of page-derived text, and screenshot
-  redaction (password fields, blur boxes, configured selectors) all protect
-  reviewers. Don't weaken them, and add a test when you touch them.
+  wrong-secret rate limit, `<page>` fencing of page-derived text, and pixelated
+  password fields in screenshots all protect reviewers. Don't weaken them, and add a test when you touch them.
 - **Cross-platform:** code must work on macOS, Linux and Windows. Line endings
   are LF (CRLF only for `*.ps1`), enforced by `.gitattributes`.
 - **Dependencies:** keep them few. The bridge is a single static Go binary with

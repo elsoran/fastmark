@@ -89,17 +89,10 @@ export function cropRect(target: DOMRect | Rect | null, point: { x: number; y: n
   return { x, y, width: Math.max(1, Math.min(vw, r.x + r.width) - x), height: Math.max(1, Math.min(vh, r.y + r.height) - y) };
 }
 
-/** Regions to pixelate: password inputs and configured selectors, plus extra (blur boxes). */
-export function redactions(selectors: string[], extra: Rect[] = []): Rect[] {
-  const out = [...extra];
-  const sel = ["input[type=password]", ...selectors].join(",");
-  let els: Element[];
-  try {
-    els = Array.from(document.querySelectorAll(sel));
-  } catch {
-    els = Array.from(document.querySelectorAll("input[type=password]"));
-  }
-  for (const el of els) {
+/** Regions to pixelate: visible password inputs. */
+export function redactions(): Rect[] {
+  const out: Rect[] = [];
+  for (const el of document.querySelectorAll("input[type=password]")) {
     const r = el.getBoundingClientRect();
     if (r.width && r.height && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth) {
       out.push({ x: r.left - 2, y: r.top - 2, width: r.width + 4, height: r.height + 4 });
@@ -117,23 +110,19 @@ let shownVisibility = "";
  * Capture the visible tab and crop. Glassmark UI is hidden during capture,
  * except an element passed in `keep` (draw strokes being captured).
  */
-export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?: Rect[]; selectors?: string[]; keep?: HTMLElement | null } = {}): Promise<Omit<Shot, "role"> | null> {
+export async function screenshot(host: HTMLElement, rect: Rect, opts: { keep?: HTMLElement | null; mark?: { x: number; y: number } } = {}): Promise<Omit<Shot, "role"> | null> {
   // Captures can overlap (a before-shot still running when another starts):
   // hide once, restore when the last one finishes.
   if (hiding++ === 0) shownVisibility = host.style.visibility;
   host.style.visibility = "hidden";
   const prevKeep = opts.keep?.style.visibility;
-  if (opts.keep) {
-    opts.keep.style.visibility = "visible";
-    // Blur boxes are redacted in the image; their dashed outline must not show.
-    opts.keep.setAttribute("data-capturing", "");
-  }
+  if (opts.keep) opts.keep.style.visibility = "visible";
   try {
     await frame();
     await frame();
     const r = await rpc<{ dataUrl?: string; width?: number; height?: number; error?: string }>({
       t: "capture",
-      req: { rect, viewportWidth: innerWidth, redact: redactions(opts.selectors ?? [], opts.redact) },
+      req: { rect, viewportWidth: innerWidth, redact: redactions(), ...(opts.mark ? { mark: opts.mark } : {}) },
     });
     if (!r?.dataUrl) {
       if (__DEV__) console.warn("glassmark: screenshot skipped:", r?.error);
@@ -141,10 +130,7 @@ export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?:
     }
     return { dataUrl: r.dataUrl, width: r.width!, height: r.height! };
   } finally {
-    if (opts.keep) {
-      opts.keep.style.visibility = prevKeep ?? "";
-      opts.keep.removeAttribute("data-capturing");
-    }
+    if (opts.keep) opts.keep.style.visibility = prevKeep ?? "";
     if (--hiding === 0) host.style.visibility = shownVisibility;
   }
 }
@@ -152,10 +138,8 @@ export async function screenshot(host: HTMLElement, rect: Rect, opts: { redact?:
 export interface EvidenceOptions {
   host: HTMLElement;
   screenshots: boolean;
-  selectors: string[];
   point: { x: number; y: number } | null;
   target: Element | null;
-  redact?: Rect[];
   keep?: HTMLElement | null;
   createdAt?: number;
   /** Crop around this viewport rect (+24px) instead of the target's box. */
@@ -166,7 +150,9 @@ export async function collectEvidence(item: Item, o: EvidenceOptions): Promise<E
   const out: Evidence = { screenshots: [], errors: recentErrors(o.createdAt ?? Date.now()) };
   if (!o.screenshots) return out;
   const box = o.rect ?? (item.kind === "comment" ? null : o.target?.getBoundingClientRect() ?? null);
-  const shot = await screenshot(o.host, cropRect(box, o.point), { redact: o.redact, selectors: o.selectors, keep: o.keep });
+  // A comment's crop is centred on the click; ring that point so the agent sees exactly where it was.
+  const mark = item.kind === "comment" && !o.rect && o.point ? o.point : undefined;
+  const shot = await screenshot(o.host, cropRect(box, o.point), { keep: o.keep, mark });
   if (shot) out.screenshots.push({ role: "crop", ...shot });
   return out;
 }

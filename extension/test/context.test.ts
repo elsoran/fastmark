@@ -67,3 +67,25 @@ describe("elementContext", () => {
     expect(accessibleName(document.querySelector("input")!)).toBe("Subject");
   });
 });
+
+describe("usefulTarget", () => {
+  const box = (el: Element, left: number, top: number, width: number, height: number) =>
+    (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect);
+
+  it("moves a click on a page-sized wrapper to the nearest element inside it", async () => {
+    const { usefulTarget } = await import("../src/content/context");
+    document.body.innerHTML = `<div id="wrap"><h1 id="title">T</h1><p id="far">P</p><div id="big"></div></div><div id="host"></div>`;
+    const wrap = document.getElementById("wrap")!;
+    const host = document.getElementById("host")!;
+    box(wrap, 0, 0, 1000, 800);
+    box(document.getElementById("title")!, 100, 100, 200, 40);
+    box(document.getElementById("far")!, 100, 600, 200, 40);
+    box(document.getElementById("big")!, 0, 0, 900, 700);
+    expect(usefulTarget(wrap, 320, 120, host, 150, 1000, 800).id).toBe("title");
+    // Nothing within reach: keep the wrapper.
+    expect(usefulTarget(wrap, 800, 350, host, 150, 1000, 800)).toBe(wrap);
+    // A normal-sized element is kept as it is.
+    const title = document.getElementById("title")!;
+    expect(usefulTarget(title, 120, 110, host, 150, 1000, 800)).toBe(title);
+  });
+});

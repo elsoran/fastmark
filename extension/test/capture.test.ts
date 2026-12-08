@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fit, toPixels } from "../src/background/capture";
+import { fit, markIn, toPixels } from "../src/background/capture";
 import { cropRect } from "../src/content/evidence";
 
 describe("screenshot geometry", () => {
@@ -20,27 +20,49 @@ describe("screenshot geometry", () => {
 });
 
 describe("screenshot overlay", () => {
-  it("keeps strokes but hides blur box outlines and the rest of the UI while capturing", async () => {
+  it("keeps strokes but hides the rest of the UI while capturing", async () => {
     const { vi } = await import("vitest");
     const { screenshot } = await import("../src/content/evidence");
     const host = document.createElement("div");
     const keep = document.createElement("div");
     host.appendChild(keep);
     document.body.appendChild(host);
-    let during: { host: string; keep: string; capturing: boolean } | null = null;
+    let during: { host: string; keep: string } | null = null;
     vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => setTimeout(() => f(0), 0));
     vi.stubGlobal("chrome", {
       runtime: {
         sendMessage: async () => {
-          during = { host: host.style.visibility, keep: keep.style.visibility, capturing: keep.hasAttribute("data-capturing") };
+          during = { host: host.style.visibility, keep: keep.style.visibility };
           return { dataUrl: "data:image/png;base64,", width: 1, height: 1 };
         },
       },
     });
     await screenshot(host, { x: 0, y: 0, width: 10, height: 10 }, { keep });
-    expect(during).toEqual({ host: "hidden", keep: "visible", capturing: true });
-    expect(keep.hasAttribute("data-capturing")).toBe(false);
+    expect(during).toEqual({ host: "hidden", keep: "visible" });
+    expect(keep.style.visibility).toBe("");
     expect(host.style.visibility).toBe("");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("click mark", () => {
+  it("maps a viewport point into the scaled crop", () => {
+    // 2x screen, crop at (200,100) CSS → (400,200) px, 600×400 CSS → 1200×800 px, output fitted to 1200×800.
+    expect(markIn({ x: 500, y: 300 }, 2, { x: 400, y: 200, width: 1200, height: 800 }, { width: 1200, height: 800 })).toEqual({ x: 600, y: 400 });
+    // Output halved: the point halves too.
+    expect(markIn({ x: 500, y: 300 }, 2, { x: 400, y: 200, width: 1200, height: 800 }, { width: 600, height: 400 })).toEqual({ x: 300, y: 200 });
+  });
+});
+
+describe("drawing anchor", () => {
+  it("follows and scales with an element about its size, else only follows a big container", async () => {
+    const { drawingTransform } = await import("../src/content/modes");
+    const bbox = { x: 100, y: 100, width: 200, height: 50 };
+    // Element moved down 40px and doubled in width.
+    expect(drawingTransform({ x: 100, y: 100, width: 200, height: 50 }, { left: 100, top: 140, width: 400, height: 50 }, bbox, 0, 0)).toBe("translate(100 140) scale(2 1) translate(-100 -100)");
+    // A page-sized element: no scaling.
+    expect(drawingTransform({ x: 0, y: 0, width: 1200, height: 4000 }, { left: 0, top: -300, width: 1200, height: 5000 }, bbox, 0, 300)).toBe("translate(0 -300) scale(1 1) translate(0 0)");
+    // Element gone: document position.
+    expect(drawingTransform({ x: 0, y: 0, width: 10, height: 10 }, null, bbox, 5, 300)).toBe("translate(-5 -300)");
   });
 });

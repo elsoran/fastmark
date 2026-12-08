@@ -106,8 +106,8 @@ function pickKey(store: Store, e: KeyboardEvent): boolean {
 
 // ---------- Draw ----------
 
-const TOOL_KEYS: Record<string, StrokeTool> = { f: "pen", r: "rect", a: "arrow", b: "blur" };
-const TOOL_LABEL: Record<StrokeTool, string> = { pen: "Pen", rect: "Box", arrow: "Arrow", blur: "Blur" };
+const TOOL_KEYS: Record<string, StrokeTool> = { f: "pen", r: "rect", a: "arrow" };
+const TOOL_LABEL: Record<StrokeTool, string> = { pen: "Pen", rect: "Box", arrow: "Arrow" };
 
 function bboxOf(strokes: Stroke[]): Rect {
   let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -144,10 +144,6 @@ function strokeEl(s: Stroke, i: number): JSX.Element | null {
       const b = boxOf(s);
       return h("rect", { key: i, class: "ink", x: b.x, y: b.y, width: b.width, height: b.height, rx: 3 });
     }
-    case "blur": {
-      const b = boxOf(s);
-      return h("rect", { key: i, class: "blur", x: b.x, y: b.y, width: b.width, height: b.height });
-    }
     case "arrow": {
       const [x1, y1] = p[0];
       const [x2, y2] = p[p.length - 1];
@@ -167,10 +163,36 @@ function Strokes({ strokes, cls, onPointer }: { strokes: Stroke[]; cls: string; 
   );
 }
 
+/**
+ * SVG transform that maps a drawing's document coordinates onto the viewport.
+ * `saved` is the anchor element's document box when the drawing was made; `now`
+ * its current viewport box. The drawing moves (and, for an element about its size, scales) with it. With no
+ * element (gone, or hidden) it stays at its document position.
+ */
+export function drawingTransform(saved: Rect | undefined, now: { left: number; top: number; width: number; height: number } | null, bbox: Rect, sx = scrollX, sy = scrollY): string {
+  if (!saved || !now || saved.width < 1 || saved.height < 1 || now.width < 1 || now.height < 1) return `translate(${-sx} ${-sy})`;
+  // Scale only with an element about the drawing's size; a big container (the body, a
+  // section) that grows as content loads would stretch the drawing, so follow its position only.
+  const near = saved.width <= Math.max(bbox.width, 40) * 3 && saved.height <= Math.max(bbox.height, 40) * 3;
+  const kx = near ? now.width / saved.width : 1;
+  const ky = near ? now.height / saved.height : 1;
+  return `translate(${now.left} ${now.top}) scale(${kx} ${ky}) translate(${-saved.x} ${-saved.y})`;
+}
+
+function anchorBox(item: Item): DOMRect | null {
+  const el = item.anchor.selector ? resolveSelector(item.anchor.selector, item.targets[0]?.shadowHosts) : null;
+  return el ? el.getBoundingClientRect() : null;
+}
+
+/** Drawings of unresolved items, each following the element under its centre. */
 export function SavedDrawings({ items }: { items: Item[] }) {
-  const strokes = items.flatMap((i) => i.drawing?.strokes ?? []);
-  if (!strokes.length) return null;
-  return h(Strokes, { strokes, cls: "drawing markup" });
+  const shown = items.filter((i) => i.drawing?.strokes.length && i.status !== "resolved" && i.status !== "accepted");
+  if (!shown.length) return null;
+  return h(
+    "svg",
+    { class: "drawing markup", width: "100%", height: "100%" },
+    shown.map((i) => h("g", { key: i.id, transform: drawingTransform(i.targets[0]?.rect, anchorBox(i), i.drawing!.bbox) }, i.drawing!.strokes.map(strokeEl))),
+  );
 }
 
 export function DrawLayer({ store }: { store: Store }) {
@@ -218,7 +240,7 @@ export function DrawLayer({ store }: { store: Store }) {
       : h(
           "div",
           { class: "draw-hint glass", role: "status" },
-          (["pen", "rect", "arrow", "blur"] as StrokeTool[]).map((t) =>
+          (["pen", "rect", "arrow"] as StrokeTool[]).map((t) =>
             h("button", { class: "btn chip", "aria-pressed": tool === t, onClick: () => store.set((st) => ({ draw: { ...st.draw, tool: t } })) }, `${TOOL_LABEL[t]} ${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()}`),
           ),
           h("span", { class: "meta" }, strokes.length ? "Enter to comment" : ""),
@@ -235,12 +257,8 @@ function finishDrawing(store: Store): void {
   const cx = Math.min(innerWidth - 1, Math.max(0, vx + bbox.width / 2));
   const cy = Math.min(innerHeight - 1, Math.max(0, vy + bbox.height / 2));
   const el = elementAt(cx, cy, store.host) ?? document.body;
-  const redact = strokes
-    .filter((s) => s.tool === "blur")
-    .map(boxOf)
-    .map((b) => ({ x: b.x - scrollX, y: b.y - scrollY, width: b.width, height: b.height }));
   store.set({
-    draft: { el, x: vx, y: vy, kind: "draw", comment: "", drawing: { bbox, strokes }, crop: { x: vx, y: vy, width: bbox.width, height: bbox.height }, redact },
+    draft: { el, x: vx, y: vy, kind: "draw", comment: "", drawing: { bbox, strokes }, crop: { x: vx, y: vy, width: bbox.width, height: bbox.height } },
     openItem: null,
   });
 }
@@ -464,7 +482,7 @@ export function TextLayer({ store }: { store: Store }) {
       opened = true;
       const settings = store.state.snapshot.settings;
       const shots = settings.screenshots && settings.sites[location.origin]?.screenshots !== false;
-      const before = shots ? screenshot(store.host, padded(base.rect), { selectors: settings.redactSelectors }) : Promise.resolve(null);
+      const before = shots ? screenshot(store.host, padded(base.rect)) : Promise.resolve(null);
       setSession({ ...base, before });
     };
     const onUp = () => setTimeout(open, 0);
@@ -521,9 +539,8 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
     live(replacement);
     const el = session.node.parentElement ?? document.body;
     const before = await session.before;
-    const settings = store.state.snapshot.settings;
     await new Promise((r) => requestAnimationFrame(r));
-    const after = before ? await screenshot(store.host, padded(rectOf(el)), { selectors: settings.redactSelectors }) : null;
+    const after = before ? await screenshot(store.host, padded(rectOf(el))) : null;
     const shots: Shot[] = [];
     if (before) shots.push({ ...before, role: "before" });
     if (after) shots.push({ ...after, role: "after" });

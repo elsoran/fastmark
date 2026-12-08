@@ -1,5 +1,5 @@
 // Messages between the content script, panel, welcome page and service worker.
-import type { Item, Rect } from "./item";
+import type { Item, Point, Rect } from "./item";
 import type { SessionState } from "./protocol";
 import type { Settings } from "./settings";
 import type { ViewportOp, ViewportState } from "../background/viewport";
@@ -33,7 +33,7 @@ export type Request =
   | { t: "errorCapture"; on: boolean }
   | { t: "armTab"; tabId: number }
   | { t: "disarmTab"; tabId: number }
-  | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[] } }
+  | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[]; mark?: Point } }
   | { t: "zoom" }
   | { t: "viewport"; op: ViewportOp }
   | { t: "viewportState" }
