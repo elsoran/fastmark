@@ -29,6 +29,15 @@ func TestNewer(t *testing.T) {
 		{"dev", "9.9.9", false},
 		{"0.1.0", "nightly", false},
 		{"0.1.0", "0.2", false},
+		{"0.1.1", "0.1.2-rc.1", true},
+		{"0.1.2-rc.1", "0.1.2-rc.2", true},
+		{"0.1.2-rc.2", "0.1.2-rc.10", true},
+		{"0.1.2-rc.2", "0.1.2", true},
+		{"0.1.2", "0.1.2-rc.3", false},
+		{"0.1.2-rc.1", "0.1.2-rc.1", false},
+		{"0.1.2-beta", "0.1.2-rc", true},
+		{"0.1.2-1", "0.1.2-rc", true},
+		{"0.1.0", "0.1.2-", false},
 	} {
 		if got := Newer(c.cur, c.cand); got != c.want {
 			t.Errorf("Newer(%q, %q) = %v", c.cur, c.cand, got)
@@ -150,5 +159,38 @@ func TestPrepareVerifiesTheScript(t *testing.T) {
 	// Without a recorded release key nothing runs.
 	if _, err := Prepare(ctx, http.DefaultClient, srv.URL, filepath.Join(t.TempDir(), AllowedSigners), t.TempDir()); err == nil || !strings.Contains(err.Error(), "no release key") {
 		t.Fatalf("missing key: %v", err)
+	}
+}
+
+func TestLatestPrerelease(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"tag_name":"v0.1.2-rc.2","html_url":"https://example.com/rc2"},
+			{"tag_name":"v0.1.3-rc.1","html_url":"https://example.com/draft","draft":true},
+			{"tag_name":"v0.1.1","html_url":"https://example.com/011"},
+			{"tag_name":"v0.1.2-rc.10","html_url":"https://example.com/rc10"},
+			{"tag_name":"nightly","html_url":"https://example.com/n"}]`))
+	}))
+	defer srv.Close()
+	t.Setenv("GLASSMARK_RELEASES_URL", srv.URL)
+	rel, err := Latest(context.Background(), srv.Client(), true)
+	if err != nil || rel.Version != "0.1.2-rc.10" {
+		t.Fatalf("%+v %v", rel, err)
+	}
+}
+
+func TestPrereleaseChannel(t *testing.T) {
+	home := t.TempDir()
+	if Prerelease(home, "0.1.1") || !Prerelease(home, "0.1.2-rc.1") {
+		t.Fatal("default should follow the running version")
+	}
+	if err := SetPrerelease(home, true); err != nil {
+		t.Fatal(err)
+	}
+	if !Prerelease(home, "0.1.1") {
+		t.Fatal("--prerelease not remembered")
+	}
+	SetPrerelease(home, false)
+	if Prerelease(home, "0.1.2-rc.1") {
+		t.Fatal("--stable not remembered")
 	}
 }

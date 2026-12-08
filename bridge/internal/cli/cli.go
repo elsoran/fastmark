@@ -101,7 +101,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "uninstall":
 		return uninstall(args[1:], stdin, stdout, stderr)
 	case "update":
-		return updateCmd(stdout, stderr)
+		return updateCmd(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
 		fmt.Fprintln(stdout, "glassmark", Version)
 		return 0
@@ -120,7 +120,8 @@ func usage(w io.Writer) {
   glassmark status      show the current review session
   glassmark quit        end the current review session
   glassmark doctor      check the installation
-  glassmark update      install the latest release
+  glassmark update      install the latest release (--prerelease to follow
+                        prereleases from now on, --stable to stop)
   glassmark uninstall   remove the app, its data and browser registrations
   glassmark version
 `)
@@ -300,8 +301,17 @@ func installCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	id := fs.String("extension-id", ExtensionID, "extension ID to allow")
+	zipPath := fs.String("extension-zip", "", "unpack this extension zip into the data directory, for loading unpacked")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *zipPath != "" {
+		dir := install.ExtensionDir(Home())
+		if err := install.UnpackExtension(*zipPath, dir); err != nil {
+			fmt.Fprintln(stderr, "unpacking the extension:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Extension unpacked to %s\n", dir)
 	}
 	res, err := install.Install(install.DefaultEnv(), self(), *id)
 	if err != nil {
@@ -360,12 +370,26 @@ func uninstall(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func updateCmd(stdout, stderr io.Writer) int {
+func updateCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	pre := fs.Bool("prerelease", false, "include prereleases, now and in later updates")
+	stable := fs.Bool("stable", false, "only stable releases, now and in later updates")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	home := Home()
+	if *pre || *stable {
+		if err := update.SetPrerelease(home, *pre && !*stable); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	c := &http.Client{Timeout: 2 * time.Minute}
 	cleanupOld()
-	rel, err := update.Latest(ctx, c)
+	rel, err := update.Latest(ctx, c, update.Prerelease(home, Version))
 	if err != nil {
 		fmt.Fprintln(stderr, "Couldn't check for updates:", err)
 		return 1
@@ -405,7 +429,10 @@ func updateCmd(stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "The install script failed:", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Updated to %s. If you loaded the extension unpacked, get the new extension from %s and reload it.\n", rel.Version, rel.URL)
+	fmt.Fprintf(stdout, "Updated to %s.\n", rel.Version)
+	if _, err := os.Stat(filepath.Join(install.ExtensionDir(home), "manifest.json")); err == nil {
+		fmt.Fprintf(stdout, "If you loaded the extension unpacked from %s, click Reload on Glassmark in your browser's extensions page.\n", install.ExtensionDir(home))
+	}
 	return 0
 }
 
