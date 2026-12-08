@@ -183,9 +183,6 @@ func renderItem(it *item.Item, full bool) string {
 	fmt.Fprintf(&b, "# Item %s · %s · %s\n", it.ID, it.Kind, it.Status)
 	fmt.Fprintf(&b, "Page: %s%s\n", oneLine(it.URL, 500), viewportLine(it.Viewport))
 	fmt.Fprintf(&b, "Comment: %s\n", strings.TrimSpace(it.Comment))
-	if it.Chip != "" {
-		fmt.Fprintf(&b, "Type: %s\n", it.Chip)
-	}
 	for i, t := range it.Targets {
 		label := "Target"
 		if i > 0 {

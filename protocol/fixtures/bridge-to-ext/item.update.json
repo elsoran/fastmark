@@ -6,7 +6,6 @@
     "kind": "text",
     "status": "needs_input",
     "comment": "Change to \"Save and close\" and keep it on one line at 375px.",
-    "chip": "copy",
     "site": "https://staging.example.dev",
     "url": "https://staging.example.dev/tickets/42",
     "title": "Ticket 42",

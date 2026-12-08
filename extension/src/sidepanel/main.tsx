@@ -298,7 +298,7 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
         </span>
         <span class="muted">
           {item.kind}
-          {item.chip ? ` · ${item.chip}` : ""} · {new URL(item.url).pathname}
+          {" "}· {new URL(item.url).pathname}
         </span>
       </div>
       <div class="comment">{item.comment}</div>

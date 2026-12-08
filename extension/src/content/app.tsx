@@ -1,7 +1,7 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { TargetedKeyboardEvent } from "preact";
-import { CHIPS, STATUS_LABEL, tone, now, type Chip, type Item } from "../shared/item";
+import { STATUS_LABEL, tone, now, type Item } from "../shared/item";
 import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor, usefulTarget } from "./context";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
@@ -204,17 +204,6 @@ function Composer({ store }: { store: Store }) {
         placeholder="What should change?"
         onKeyDown={onKey}
       />
-      <div class="row">
-        {CHIPS.map((c) => (
-          <button
-            class="btn chip"
-            aria-pressed={d.chip === c}
-            onClick={() => store.set((st) => ({ draft: { ...st.draft!, chip: st.draft!.chip === c ? undefined : (c as Chip) } }))}
-          >
-            {c}
-          </button>
-        ))}
-      </div>
       {err && <div class="meta" role="alert">{err}</div>}
       <div class="row end">
         <button class="btn" onClick={() => store.set({ draft: null })}>
@@ -237,7 +226,6 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
     kind: d.kind,
     status: "draft",
     comment,
-    chip: d.chip,
     site: location.origin,
     url: location.href,
     title: document.title.slice(0, 200),
@@ -310,7 +298,6 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
         <span class={`badge tone-${tone(item.status)}`}>
           <span class="dot" /> {item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status]}
         </span>
-        {item.chip && <span class="meta">· {item.chip}</span>}
       </div>
       <div>{item.comment}</div>
       {item.thread.length > 0 && (

@@ -10,7 +10,7 @@ import type { BridgeSettings, Requests, SessionState } from "../src/shared/proto
 type Exact<T, K extends readonly (keyof T)[]> = Exclude<keyof T, K[number]> extends never ? K : never;
 const keys = <T,>() => <K extends readonly (keyof T)[]>(k: Exact<T, K>) => k as readonly string[];
 
-const ITEM = keys<Item>()(["id", "kind", "status", "comment", "chip", "site", "url", "title", "viewport", "targets", "anchor", "textEdit", "drawing", "screenshots", "errors", "thread", "resolution", "createdAt", "updatedAt"] as const);
+const ITEM = keys<Item>()(["id", "kind", "status", "comment", "site", "url", "title", "viewport", "targets", "anchor", "textEdit", "drawing", "screenshots", "errors", "thread", "resolution", "createdAt", "updatedAt"] as const);
 const VIEWPORT = keys<Viewport>()(["width", "height", "dpr", "zoom", "emulated", "mobile", "colorScheme"] as const);
 const TARGET = keys<ElementContext>()(["selector", "tag", "name", "role", "text", "attributes", "rect", "shadowHosts", "frame", "styles", "outerHTML", "ancestors"] as const);
 const ANCHOR = keys<Anchor>()(["selector", "offsetPct", "docPoint", "textQuote"] as const);

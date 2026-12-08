@@ -1,6 +1,6 @@
 // Tiny observable store for the overlay.
 import { useEffect, useState } from "preact/hooks";
-import type { Item, Chip, Rect, Stroke, StrokeTool } from "../shared/item";
+import type { Item, Rect, Stroke, StrokeTool } from "../shared/item";
 import type { Snapshot } from "../shared/messages";
 import { withDefaults } from "../shared/settings";
 
@@ -16,7 +16,6 @@ export interface DraftTarget {
 export interface Draft extends DraftTarget {
   kind: Item["kind"];
   comment: string;
-  chip?: Chip;
   drawing?: Item["drawing"];
   textEdit?: Item["textEdit"];
   textQuote?: Item["anchor"]["textQuote"];

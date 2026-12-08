@@ -43,7 +43,6 @@ test("comment, send, and a full agent round trip", async () => {
   const composer = root.getByRole("dialog", { name: "New comment" });
   await expect(composer).toBeVisible();
   await composer.locator("textarea").fill("Card padding is cramped on mobile; match the list view.");
-  await composer.getByRole("button", { name: "layout" }).click();
   await composer.locator("textarea").press("Enter");
   await expect(composer).toBeHidden();
   const pin = root.locator(".pin");

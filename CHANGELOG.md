@@ -6,6 +6,7 @@
 - Text mode works like Pick: hover any text (headings, labels, links, buttons), click it, and type; the page updates as you type.
 - Drawings stay on the element under them when the page moves or resizes, and disappear once their item is resolved.
 - A comment on empty space in a page-wide container goes to the nearest element, and its screenshot rings the click point.
+- The type chips (bug, copy, layout, style, question) are gone from the comment box; agents infer the type from the comment.
 - Blur boxes and the "Also hide in screenshots" setting are gone. Password fields are still hidden in screenshots.
 - Agents: resolved and accepted items stay readable; `wait` returns a cursor (`since=`) to catch up on missed updates, and each answer names its question; unknown query parameters get a clear error; the index lists status names and `?detail=full`.
 - Comments and picks skip empty full-screen overlay layers (modal masks) and use what is under them.

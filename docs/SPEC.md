@@ -80,7 +80,7 @@ The handoff link is the only connection method. No agent configuration is needed
 
 The toolbar shows Comment, Pick, Draw and Text as icon toggles (name and key in the tooltip); with none on, Glassmark is in Mouse mode.
 
-Popover: `Enter` save, `Shift+Enter` newline, `Esc` cancel. Optional chip: bug / copy / layout / style / question. Every item needs a comment.
+Popover: `Enter` save, `Shift+Enter` newline, `Esc` cancel. Every item needs a comment; there is no type field, since the agent infers the kind of change from the comment and the project.
 
 ### 5.3 Viewport
 Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` exact width input. A drag handle on the viewport's right edge resizes live.
@@ -152,7 +152,6 @@ interface Item {
   kind: "comment" | "pick" | "draw" | "text";
   status: ItemStatus;
   comment: string;                  // the reviewer's words: the only instruction
-  chip?: "bug" | "copy" | "layout" | "style" | "question";
   site: string;                     // origin
   url: string; title: string;
   viewport: { width: number; height: number; dpr: number; zoom: number; emulated: boolean; mobile: boolean; colorScheme: "light" | "dark" };

@@ -132,7 +132,6 @@ type Item struct {
 	Kind        string           `json:"kind"`
 	Status      Status           `json:"status"`
 	Comment     string           `json:"comment"`
-	Chip        string           `json:"chip,omitempty"`
 	Site        string           `json:"site"`
 	URL         string           `json:"url"`
 	Title       string           `json:"title"`
@@ -151,7 +150,6 @@ type Item struct {
 
 var (
 	kinds  = map[string]bool{"comment": true, "pick": true, "draw": true, "text": true}
-	chips  = map[string]bool{"": true, "bug": true, "copy": true, "layout": true, "style": true, "question": true}
 	roles  = map[string]bool{"crop": true, "before": true, "after": true}
 	tools  = map[string]bool{"pen": true, "rect": true, "arrow": true}
 	errTyp = map[string]bool{"console": true, "exception": true, "rejection": true, "request": true}
@@ -164,9 +162,6 @@ func (it *Item) Validate() error {
 	}
 	if !kinds[it.Kind] {
 		return fmt.Errorf("item: bad kind %q", it.Kind)
-	}
-	if !chips[it.Chip] {
-		return fmt.Errorf("item: bad chip %q", it.Chip)
 	}
 	for _, s := range it.Screenshots {
 		if !roles[s.Role] || !ValidBlob(s.Blob) {
