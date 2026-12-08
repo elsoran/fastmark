@@ -83,8 +83,8 @@ The toolbar shows Comment, Pick, Draw and Text as icon toggles (name and key in 
 Every mark (Comment, Pick, Draw, Text), note and Reopen uses the same editor box: a heading, the field, then Cancel (`Esc`) and the main action (`Enter`) in the same place; `Shift+Enter` adds a line. Every item needs a comment; there is no type field, since the agent infers the kind of change from the comment and the project.
 
 ### 5.3 Viewport
-Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` exact width input. A drag handle on the viewport's right edge resizes live.
-- Every width is rendered inside the tab with `chrome.debugger` + `Emulation.setDeviceMetricsOverride` (`debugger` is an optional permission requested on first use). The browser window is never resized. A width wider than the tab is scaled down to fit. "Exact device" also sets DPR, touch and mobile. Detach on `0`.
+A **viewport toolbar** at the top of the page, like a browser's device toolbar, opens with `W` or the toolbar's viewport button: three presets (Mobile 375×667 and Tablet 768×1024 as devices, Desktop 1280×800), width × height fields showing the current size (an empty height fills the tab), Device mode, Rotate, Reset, and ✕ (closing it keeps the size). Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` viewport toolbar. A drag handle on the viewport's right edge resizes live.
+- Every size is rendered inside the tab with `chrome.debugger` + `Emulation.setDeviceMetricsOverride` (`debugger` is an optional permission requested on first use). The browser window is never resized. A size larger than the tab is scaled down to fit. Device mode also sets DPR, touch and mobile. Detach on `0` or Reset. The emulation state survives the service worker being stopped.
 
 ### 5.4 Sending, the panel, and threads
 - Saved items are drafts. `S` sends all drafts; otherwise sending lives in the panel ("Send drafts"), not the toolbar.

@@ -14,48 +14,79 @@ export interface Inner {
 export interface ViewportState {
   emulated: boolean;
   mobile: boolean;
+  /** Emulated size in CSS px, and whether the height was set (else it fills the tab). */
+  width?: number;
+  height?: number;
+  fixedHeight?: boolean;
+  scale?: number;
 }
 
+/**
+ * "set" comes from the device toolbar: `height` null means fill the tab,
+ * undefined keeps the current choice; `device` undefined keeps the current one.
+ */
 export type ViewportOp =
   | { kind: Action; inner: Inner }
-  | { kind: "set"; width: number; device?: boolean; inner: Inner }
+  | { kind: "set"; width: number; height?: number | null; device?: boolean; inner: Inner }
   | { kind: "drag"; width: number; inner: Inner };
 
 interface Emulation {
   width: number;
   height: number;
+  fixedHeight: boolean;
   mobile: boolean;
   dpr: number;
   scale: number;
 }
 
+/** What a target size asks for: `height` null fills the tab. */
+export interface Target {
+  width: number;
+  height: number | null;
+  device: boolean;
+}
+
+/** The current size: emulated, or the tab's own. */
+export interface Current extends Inner {
+  fixedHeight: boolean;
+  mobile: boolean;
+}
+
 const emulated = new Map<number, Emulation>(); // tabId
 const tabInner = new Map<number, Inner>(); // tabId → the tab's own (un-emulated) inner size
 
-/** Target inner size for an op, from the current inner size and presets. */
-export function target(op: ViewportOp, presets: number[], cur: Inner): { width: number; height: number; device: boolean } | "restore" | null {
-  const clamp = (w: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(w)));
+const clamp = (w: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(w)));
+
+/** Target size for an op, from the current size and presets. */
+export function target(op: ViewportOp, presets: number[], cur: Current): Target | "restore" | null {
+  const height = cur.fixedHeight ? cur.height : null;
+  const keep = (width: number): Target => ({ width: clamp(width), height, device: cur.mobile });
   switch (op.kind) {
     case "set":
+      return {
+        width: clamp(op.width),
+        height: op.height === undefined ? height : op.height === null ? null : clamp(op.height),
+        device: op.device ?? cur.mobile,
+      };
     case "drag":
-      return { width: clamp(op.width), height: cur.height, device: op.kind === "set" && !!op.device };
+      return keep(op.width);
     case "viewportRestore":
       return "restore";
     case "narrow10":
-      return { width: clamp(cur.width - 10), height: cur.height, device: false };
+      return keep(cur.width - 10);
     case "widen10":
-      return { width: clamp(cur.width + 10), height: cur.height, device: false };
+      return keep(cur.width + 10);
     case "narrow100":
-      return { width: clamp(cur.width - 100), height: cur.height, device: false };
+      return keep(cur.width - 100);
     case "widen100":
-      return { width: clamp(cur.width + 100), height: cur.height, device: false };
+      return keep(cur.width + 100);
     case "swap":
-      return { width: clamp(cur.height), height: Math.max(MIN_WIDTH, Math.round(cur.width)), device: false };
+      return { width: clamp(cur.height), height: clamp(cur.width), device: cur.mobile };
     default: {
       const m = /^preset([1-6])$/.exec(op.kind);
       if (!m) return null;
       const w = presets[Number(m[1]) - 1];
-      return w ? { width: clamp(w), height: cur.height, device: false } : null;
+      return w ? { width: clamp(w), height, device: false } : null;
     }
   }
 }
@@ -67,7 +98,33 @@ export function deviceDpr(width: number): number {
 
 export function stateOf(tabId: number | undefined): ViewportState {
   const e = tabId === undefined ? undefined : emulated.get(tabId);
-  return { emulated: !!e, mobile: !!e?.mobile };
+  if (!e) return { emulated: false, mobile: false };
+  return { emulated: true, mobile: e.mobile, width: e.width, height: e.height, fixedHeight: e.fixedHeight, scale: e.scale };
+}
+
+// The service worker can be stopped between ops: keep the emulation state in
+// session storage so the next op knows the tab's own size and current target.
+const KEY = "gm.viewport";
+let loaded: Promise<void> | undefined;
+export function ready(): Promise<void> {
+  loaded ??= (async () => {
+    try {
+      const r = (await chrome.storage.session.get(KEY))[KEY] as { em?: [number, Emulation][]; inner?: [number, Inner][] } | undefined;
+      for (const [k, v] of r?.em ?? []) if (!emulated.has(k)) emulated.set(k, v);
+      for (const [k, v] of r?.inner ?? []) if (!tabInner.has(k)) tabInner.set(k, v);
+    } catch {
+      /* no session storage (tests) */
+    }
+    listenForDetach();
+  })();
+  return loaded;
+}
+function persist(): void {
+  chrome.storage?.session?.set({ [KEY]: { em: [...emulated], inner: [...tabInner] } }).catch(() => {});
+}
+
+function message(e: unknown): string {
+  return String(e instanceof Error ? e.message : e);
 }
 
 export function isEmulated(tabId: number | undefined): boolean {
@@ -82,9 +139,19 @@ async function send<T = unknown>(tabId: number, method: string, params?: object)
   return (await chrome.debugger.sendCommand({ tabId }, method, params)) as T;
 }
 
+/** Attach unless already attached (a restarted service worker may not know). */
+async function attach(tabId: number): Promise<void> {
+  try {
+    await chrome.debugger.attach({ tabId }, "1.3");
+  } catch (e) {
+    if (!/already attached/i.test(message(e))) throw e;
+  }
+}
+
 async function emulate(tabId: number, e: Emulation): Promise<void> {
-  if (!emulated.has(tabId)) await chrome.debugger.attach({ tabId }, "1.3");
+  await attach(tabId);
   emulated.set(tabId, e);
+  persist();
   await send(tabId, "Emulation.setDeviceMetricsOverride", {
     width: e.width,
     height: e.height,
@@ -96,8 +163,11 @@ async function emulate(tabId: number, e: Emulation): Promise<void> {
 }
 
 export async function stopEmulation(tabId: number): Promise<void> {
+  await ready();
   if (!emulated.has(tabId)) return;
   emulated.delete(tabId);
+  tabInner.delete(tabId);
+  persist();
   try {
     await send(tabId, "Emulation.clearDeviceMetricsOverride");
     await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false });
@@ -114,14 +184,19 @@ export async function captureEmulated(tabId: number): Promise<string> {
 }
 
 /**
- * Emulation for a target size inside a tab of `real` size: wider than the
- * tab is scaled down to fit, and the height then grows so the scaled page
- * still fills the tab (unless an explicit height was asked for by swapping).
+ * Emulation for a target size inside a tab of `real` size. With no height
+ * the page fills the tab: wider than the tab is scaled down to fit and the
+ * height grows so the scaled page still fills it. With a height, the whole
+ * width × height box is scaled down until it fits the tab.
  */
-export function fit(t: { width: number; height: number; device: boolean }, real: Inner, keepHeight: boolean): Emulation {
-  const scale = t.width > real.width ? real.width / t.width : 1;
-  const height = keepHeight ? t.height : Math.round(real.height / scale);
-  return { width: t.width, height, mobile: t.device, dpr: t.device ? deviceDpr(t.width) : 0, scale };
+export function fit(t: Target, real: Inner): Emulation {
+  const dpr = t.device ? deviceDpr(t.width) : 0;
+  if (t.height === null) {
+    const scale = Math.min(1, real.width / t.width);
+    return { width: t.width, height: Math.round(real.height / scale), fixedHeight: false, mobile: t.device, dpr, scale };
+  }
+  const scale = Math.min(1, real.width / t.width, real.height / t.height);
+  return { width: t.width, height: t.height, fixedHeight: true, mobile: t.device, dpr, scale };
 }
 
 /**
@@ -135,13 +210,15 @@ export async function viewportOp(
   presets: number[],
 ): Promise<ViewportState & { error?: string; needsPermission?: boolean }> {
   if (tab?.id === undefined) return { ...stateOf(undefined), error: "no tab" };
+  await ready();
   const tabId = tab.id;
   const em = emulated.get(tabId);
   // The content script sees the emulated size while emulating, so remember
   // the tab's own size from before.
   if (!em) tabInner.set(tabId, { ...op.inner });
   const real = tabInner.get(tabId) ?? op.inner;
-  const t = target(op, presets, em ? { width: em.width, height: em.height } : op.inner);
+  const cur: Current = em ?? { ...op.inner, fixedHeight: false, mobile: false };
+  const t = target(op, presets, cur);
   if (!t) return stateOf(tabId);
   try {
     if (t === "restore") {
@@ -150,11 +227,11 @@ export async function viewportOp(
     }
     if (!(await hasDebugger())) return { ...stateOf(tabId), needsPermission: true };
     listenForDetach();
-    await emulate(tabId, fit(t, real, op.kind === "swap"));
+    await emulate(tabId, fit(t, real));
     return stateOf(tabId);
   } catch (e) {
     await stopEmulation(tabId).catch(() => {});
-    return { ...stateOf(tabId), error: String(e instanceof Error ? e.message : e) };
+    return { ...stateOf(tabId), error: message(e) };
   }
 }
 
@@ -164,7 +241,11 @@ function listenForDetach(): void {
   if (detachListener || !chrome.debugger) return;
   detachListener = true;
   chrome.debugger.onDetach.addListener((src) => {
-    if (src.tabId !== undefined && emulated.delete(src.tabId)) onDetached?.(src.tabId);
+    if (src.tabId !== undefined && emulated.delete(src.tabId)) {
+      tabInner.delete(src.tabId);
+      persist();
+      onDetached?.(src.tabId);
+    }
   });
 }
 
@@ -175,6 +256,7 @@ export function setOnDetached(fn: (tabId: number) => void): void {
 }
 
 globalThis.chrome?.tabs?.onRemoved.addListener((tabId) => {
-  emulated.delete(tabId);
-  tabInner.delete(tabId);
+  if (emulated.delete(tabId) || tabInner.delete(tabId)) persist();
 });
+
+if (globalThis.chrome?.storage?.session) void ready();

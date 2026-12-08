@@ -44,12 +44,14 @@ test("presets below 500px emulate; steps, exact device, and restore", async () =
   expect(details).toMatch(/viewport 375×\d+ @1x, emulated/);
   expect(details).toContain(`Images: items/${id}/crop.png`);
 
-  // W: exact width as a device (pixel ratio, touch, mobile layout).
+  // W: the viewport toolbar. Width typed by hand, then device mode (pixel ratio, touch, mobile layout).
   await page.keyboard.press("w");
-  const dlg = root.getByRole("dialog", { name: "Exact width" });
-  await dlg.getByRole("checkbox").check();
-  await dlg.locator("input[type=number]").fill("390");
-  await dlg.locator("input[type=number]").press("Enter");
+  const vbar = root.getByRole("toolbar", { name: "Viewport" });
+  await expect(vbar.getByRole("spinbutton", { name: "Width" })).toHaveValue("375");
+  await vbar.getByRole("spinbutton", { name: "Width" }).fill("390");
+  await vbar.getByRole("spinbutton", { name: "Width" }).press("Enter");
+  await expect.poll(async () => (await inner(page)).w).toBe(390);
+  await vbar.getByRole("button", { name: "Device mode" }).click();
   await expect.poll(() => inner(page)).toMatchObject({ w: 390, dpr: 3, coarse: true });
   await expect(bar).toHaveAttribute("data-viewport", "device");
 
@@ -78,4 +80,36 @@ test("wide widths render inside the tab without resizing the window", async () =
   await page.keyboard.press("0");
   await expect.poll(async () => (await inner(page)).w).toBe(start.w);
   await expect(bar).toHaveAttribute("data-viewport", "native");
+});
+
+test("viewport toolbar: presets with heights, typed size, rotate and reset", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  await waitForLink(env);
+  const root = overlay(page);
+  const start = await inner(page);
+  await root.getByRole("button", { name: "Viewport sizes" }).click();
+  const vbar = root.getByRole("toolbar", { name: "Viewport" });
+  await expect(vbar).toBeVisible();
+
+  await vbar.getByRole("button", { name: "Mobile" }).click();
+  await expect.poll(() => inner(page)).toMatchObject({ w: 375, h: 667, dpr: 3, coarse: true });
+  await expect(vbar.getByRole("button", { name: "Mobile" })).toHaveAttribute("aria-pressed", "true");
+  await expect(vbar.getByRole("spinbutton", { name: "Height" })).toHaveValue("667");
+
+  await vbar.getByRole("button", { name: "Rotate" }).click();
+  await expect.poll(() => inner(page)).toMatchObject({ w: 667, h: 375 });
+
+  await vbar.getByRole("button", { name: "Desktop" }).click();
+  await expect.poll(() => inner(page)).toMatchObject({ w: 1280, h: 800, dpr: start.dpr, coarse: false });
+
+  await vbar.getByRole("spinbutton", { name: "Width" }).fill("500");
+  await vbar.getByRole("spinbutton", { name: "Height" }).fill("600");
+  await vbar.getByRole("spinbutton", { name: "Height" }).press("Enter");
+  await expect.poll(() => inner(page)).toMatchObject({ w: 500, h: 600 });
+
+  await vbar.getByRole("button", { name: "Reset" }).click();
+  await expect.poll(() => inner(page)).toMatchObject({ w: start.w, h: start.h });
+  await vbar.getByRole("button", { name: "Close viewport toolbar" }).click();
+  await expect(vbar).toBeHidden();
 });

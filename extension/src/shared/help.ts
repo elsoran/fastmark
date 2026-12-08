@@ -10,6 +10,6 @@ export const HELP: [string, string][] = [
   ["H", "Hide or show markup"],
   ["1–6, 0", "Viewport presets, restore"],
   ["[ ] { }", "Narrow or widen by 10 / 100 px"],
-  ["O / W", "Swap width and height / exact width"],
+  ["O / W", "Swap width and height / viewport toolbar"],
   ["`", "Pass the next key to the page"],
 ];

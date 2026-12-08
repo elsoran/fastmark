@@ -530,7 +530,7 @@ const KEY_LABELS: Record<string, string> = {
   mouse: "Mouse", comment: "Comment", pick: "Pick", draw: "Draw", text: "Text", send: "Send drafts", panel: "Panel",
   hide: "Hide markup", help: "Key help", passthrough: "Pass next key", viewportRestore: "Restore viewport",
   narrow10: "Narrower 10 px", widen10: "Wider 10 px", narrow100: "Narrower 100 px", widen100: "Wider 100 px",
-  swap: "Swap width and height", exactWidth: "Exact width",
+  swap: "Swap width and height", exactWidth: "Viewport toolbar",
 };
 
 /** Remap single-key shortcuts. A key already used by another action is refused. */

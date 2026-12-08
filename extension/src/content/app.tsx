@@ -113,7 +113,7 @@ export function App({ store }: { store: Store }) {
       {s.mode === "draw" && <DrawLayer store={store} />}
       <TextLayer store={store} />
       <ResizeHandle store={store} />
-      {s.widthInput && <WidthInput store={store} />}
+      {s.deviceBar && <DeviceBar store={store} />}
       {s.draft && <Composer store={store} />}
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
@@ -377,6 +377,15 @@ function Toolbar({ store }: { store: Store }) {
           {ICON(m.icon)}
         </button>
       ))}
+      <button
+        class="btn icon"
+        aria-pressed={s.deviceBar}
+        aria-label="Viewport sizes"
+        title="Viewport sizes (W)"
+        onClick={() => store.set({ deviceBar: !s.deviceBar })}
+      >
+        {ICON(VIEWPORT)}
+      </button>
       {status && <span class="label">{status}</span>}
     </div>
   );
@@ -405,9 +414,9 @@ function AskErrorCapture({ store }: { store: Store }) {
 export async function viewport(store: Store, op: ViewportOp): Promise<void> {
   const r = await rpc<ViewportState & { error?: string; needsPermission?: boolean }>({ t: "viewport", op });
   if (!r) return;
-  store.set({ vp: { emulated: r.emulated, mobile: r.mobile } });
-  if (r.error) store.toast(`Viewport: ${r.error}`);
-  else if (r.needsPermission) store.toast("Allow narrow widths in the window that opened");
+  store.set({ vp: { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale } });
+  if (r.error) store.toast(`Viewport sizes failed: ${r.error}`);
+  else if (r.needsPermission) store.toast("Allow viewport sizes in the window that opened, then try again");
 }
 
 /** Drag the viewport's right edge to resize it live. */
@@ -445,48 +454,109 @@ function ResizeHandle({ store }: { store: Store }) {
   );
 }
 
-function WidthInput({ store }: { store: Store }) {
-  const ref = useRef<HTMLInputElement>(null);
-  const [device, setDevice] = useState(store.state.vp.mobile);
-  useLayoutEffect(() => {
-    // Set once: a value prop would reset the field on every re-render.
-    if (ref.current) ref.current.value = String(Math.round(innerWidth));
-    ref.current?.focus();
-    ref.current?.select();
+/** The toolbar's three device presets (CSS px). */
+export const DEVICE_PRESETS = [
+  { label: "Mobile", width: 375, height: 667, device: true },
+  { label: "Tablet", width: 768, height: 1024, device: true },
+  { label: "Desktop", width: 1280, height: 800, device: false },
+] as const;
+
+const VIEWPORT = "M3 5h13v10H3zM7 19h5M9.5 15v4M18 9h3v10h-3z";
+const ROTATE = "M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4";
+const TOUCH = "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2";
+const RESET = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5";
+const CLOSE = "M6 6l12 12M18 6L6 18";
+
+/**
+ * The viewport toolbar (spec 5.3), like a browser's device toolbar: three
+ * presets, width × height, device mode, rotate and reset. Sizes are emulated
+ * inside the tab and scaled to fit; the window is never resized.
+ */
+function DeviceBar({ store }: { store: Store }) {
+  const s = useStore(store);
+  const vp = s.vp;
+  const w = useRef<HTMLInputElement>(null);
+  const h = useRef<HTMLInputElement>(null);
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const onResize = () => redraw((n) => n + 1);
+    addEventListener("resize", onResize);
+    return () => removeEventListener("resize", onResize);
   }, []);
+  const width = vp.emulated && vp.width ? vp.width : Math.round(innerWidth);
+  const height = vp.emulated && vp.height ? vp.height : Math.round(innerHeight);
+  const heightText = vp.emulated && !vp.fixedHeight ? "" : String(height);
+  // Show the current size unless the user is typing in that field.
+  useLayoutEffect(() => {
+    const active = store.root?.activeElement;
+    if (w.current && active !== w.current) w.current.value = String(width);
+    if (h.current && active !== h.current) h.current.value = heightText;
+  });
+  const inner = () => ({ width: innerWidth, height: innerHeight });
+  const set = (op: { width: number; height?: number | null; device?: boolean }) => viewport(store, { kind: "set", ...op, inner: inner() });
   const apply = () => {
-    const width = Number(ref.current?.value);
-    if (!Number.isFinite(width) || width <= 0) return;
-    store.set({ widthInput: false });
-    viewport(store, { kind: "set", width, device, inner: { width: innerWidth, height: innerHeight } });
+    const nw = Number(w.current?.value);
+    const raw = h.current?.value.trim() ?? "";
+    const nh = raw === "" ? null : Number(raw);
+    if (!Number.isFinite(nw) || nw <= 0 || (nh !== null && (!Number.isFinite(nh) || nh <= 0))) return;
+    set({ width: nw, height: nh });
   };
+  const field = (ref: typeof w, label: string, placeholder?: string) => (
+    <input
+      ref={ref}
+      class="field"
+      type="number"
+      min={200}
+      max={4000}
+      placeholder={placeholder}
+      data-glassmark-field
+      aria-label={label}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          apply();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          const el = e.currentTarget as HTMLInputElement;
+          el.blur();
+          redraw((n) => n + 1);
+        }
+      }}
+    />
+  );
+  const active = (p: (typeof DEVICE_PRESETS)[number]) => vp.emulated && vp.width === p.width && vp.height === p.height && vp.fixedHeight;
   return (
-    <div class="popover glass width-input" role="dialog" aria-label="Exact width">
-      <div class="row">
-        <input
-          ref={ref}
-          class="field"
-          type="number"
-          min={200}
-          max={4000}
-          data-glassmark-field
-          aria-label="Width in CSS pixels"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              apply();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              store.set({ widthInput: false });
-            }
-          }}
-        />
-        <span class="meta">px</span>
-      </div>
-      <label class="row meta">
-        <input type="checkbox" checked={device} onChange={(e) => setDevice((e.target as HTMLInputElement).checked)} />
-        Exact device (pixel ratio, touch, mobile layout)
-      </label>
+    <div class="device-bar glass" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
+      {DEVICE_PRESETS.map((p) => (
+        <button class="btn" aria-pressed={!!active(p)} title={`${p.width} × ${p.height}`} onClick={() => set(p)}>
+          {p.label}
+        </button>
+      ))}
+      <span class="sep" />
+      {field(w, "Width")}
+      <span class="meta">×</span>
+      {field(h, "Height", "fill")}
+      {vp.emulated && vp.scale !== undefined && vp.scale < 1 && <span class="meta">{Math.round(vp.scale * 100)}%</span>}
+      <span class="sep" />
+      <button
+        class="btn icon"
+        aria-label="Device mode"
+        title="Device mode: pixel ratio, touch and mobile layout"
+        aria-pressed={vp.emulated && vp.mobile}
+        onClick={() => set({ width, device: !(vp.emulated && vp.mobile) })}
+      >
+        {ICON(TOUCH)}
+      </button>
+      <button class="btn icon" aria-label="Rotate" title="Rotate (swap width and height)" onClick={() => viewport(store, { kind: "swap", inner: inner() })}>
+        {ICON(ROTATE)}
+      </button>
+      <button class="btn icon" aria-label="Reset" title="Back to the tab's own size" disabled={!vp.emulated} onClick={() => viewport(store, { kind: "viewportRestore", inner: inner() })}>
+        {ICON(RESET)}
+      </button>
+      <button class="btn icon" aria-label="Close viewport toolbar" title="Close (the size stays)" onClick={() => store.set({ deviceBar: false })}>
+        {ICON(CLOSE)}
+      </button>
     </div>
   );
 }

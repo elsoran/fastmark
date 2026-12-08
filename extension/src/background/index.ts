@@ -2,7 +2,7 @@
 // badges, notifications and clipboard. The open native port keeps it alive.
 import { Bridge, type PortLike } from "./bridge";
 import { capture, type CaptureRequest } from "./capture";
-import { setOnDetached, stateOf, stopEmulation, viewportOp, type ViewportOp } from "./viewport";
+import { ready as viewportReady, setOnDetached, stateOf, stopEmulation, viewportOp, type ViewportOp } from "./viewport";
 import type { Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot, AppStatus } from "../shared/messages";
 import type { SessionState } from "../shared/protocol";
@@ -537,6 +537,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       return r;
     }
     case "viewportState":
+      await viewportReady();
       return stateOf(sender.tab?.id);
     case "permitDone":
       return permitDone(msg.granted);

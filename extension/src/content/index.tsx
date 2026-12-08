@@ -6,6 +6,7 @@ import { buildKeyMap, isEditableTarget, keyEventPath, resolveKey, type Action } 
 import type { Broadcast, Snapshot } from "../shared/messages";
 import type { Item } from "../shared/item";
 import { App, sendAll, upsert, viewport } from "./app";
+import type { ViewportState } from "../background/viewport";
 import { elementAt } from "./context";
 import { overlayCSS } from "./overlay.css";
 import { rpc } from "./rpc";
@@ -64,7 +65,7 @@ class Overlay {
     this.store.subscribe(() => this.sync());
     listenForErrors();
     rpc<number>({ t: "zoom" }).then((z) => setZoom(z));
-    rpc<{ emulated: boolean; mobile: boolean }>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
+    rpc<ViewportState>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
     if (openPanel) setPanel(this.store, true);
@@ -224,7 +225,7 @@ class Overlay {
           this.destroy();
           break;
         case "viewport":
-          this.store.set({ vp: { emulated: msg.state.emulated, mobile: msg.state.mobile } });
+          this.store.set({ vp: msg.state });
           break;
         case "panel":
           // From the panel's close button or Escape, or the toolbar icon (toggle).
@@ -322,7 +323,7 @@ class Overlay {
         this.toast("Next key goes to the page");
         break;
       case "exactWidth":
-        this.store.set({ widthInput: true, draft: null, openItem: null });
+        this.store.set({ deviceBar: !st.deviceBar, draft: null, openItem: null });
         break;
       default:
         viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });

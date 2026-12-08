@@ -35,7 +35,8 @@ export const panelCSS = /* css */ `
 .win-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; z-index: 1;
   background: linear-gradient(135deg, transparent 50%, var(--edge) 50%, var(--edge) 60%, transparent 60%, transparent 70%, var(--edge) 70%, var(--edge) 80%, transparent 80%); }
 /* Centred UI (toolbar, toasts, prompts) stays put when the panel opens, and moves left only as far as it must to clear it (about 150px of half-width). */
-.stage[data-panel] :is(.toolbar, .toast, .ask, .draw-hint, .help, .width-input) { left: min(50%, calc(100% - 396px - 150px)); }
+.stage[data-panel] :is(.toolbar, .toast, .ask, .draw-hint, .help) { left: min(50%, calc(100% - 396px - 150px)); }
+.stage[data-panel] .device-bar { left: calc((100% - 396px) / 2); max-width: calc(100% - 396px - 16px); }
 @media (prefers-reduced-motion: reduce) { .slideover, .slideover[data-open] { transition: none; } }
 `;
 

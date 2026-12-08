@@ -82,8 +82,18 @@ export const overlayCSS = /* css */ `
   opacity: 0; transition: opacity var(--dur) var(--ease);
 }
 .vp-handle:hover, .vp-handle:active { opacity: 1; }
-.width-input { left: 50%; bottom: 70px; transform: translateX(-50%); width: 260px; }
-.width-input input[type=number] { width: 100px; }
+.device-bar {
+  position: fixed; left: 50%; top: 10px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 4px; padding: 5px 6px; max-width: calc(100vw - 16px);
+  border-radius: 999px; pointer-events: auto; white-space: nowrap; overflow-x: auto;
+}
+.device-bar .btn { border-radius: 999px; }
+.device-bar .btn.icon { padding: 0; width: 32px; justify-content: center; }
+.device-bar .btn.icon svg { display: block; }
+.device-bar .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--edge); flex: none; }
+.device-bar input[type=number] { width: 64px; padding: 4px 6px; text-align: center; -moz-appearance: textfield; }
+.device-bar input[type=number]::-webkit-inner-spin-button { display: none; }
+.device-bar .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
 .hover-box.extra { border-style: dashed; }
 .draw-live, .drawing { position: fixed; inset: 0; pointer-events: none; overflow: visible; }
 .draw-live.active { pointer-events: auto; cursor: crosshair; touch-action: none; }

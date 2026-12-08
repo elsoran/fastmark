@@ -52,7 +52,7 @@ Glassmark keys work on armed tabs when you're not typing in a field. Page shortc
 | `1`–`6` | Viewport presets (375, 430, 768, 1024, 1280, 1440) |
 | `[` `]` / `{` `}` | Narrower or wider by 10 / 100 px |
 | `O` | Swap width and height |
-| `W` | Exact width, optionally as a device (pixel ratio, touch, mobile layout) |
+| `W` | Viewport toolbar: Mobile / Tablet / Desktop presets, width × height, device mode, rotate, reset |
 | `0` | Restore the viewport |
 | `` ` `` | Pass the next key to the page |
 | `Alt+Shift+G` / `Alt+Shift+S` / `Alt+Shift+Q` | Arm or disarm the tab / send / end the session |

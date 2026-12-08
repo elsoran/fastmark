@@ -1,3 +1,4 @@
+import type { ViewportState } from "../background/viewport";
 // Tiny observable store for the overlay.
 import { useEffect, useState } from "preact/hooks";
 import type { Item, Rect, Stroke, StrokeTool } from "../shared/item";
@@ -38,9 +39,9 @@ export interface OverlayState {
   pick: { el: Element | null; extra: Element[] };
   draw: DrawState;
   /** Viewport emulation state for this tab. */
-  vp: { emulated: boolean; mobile: boolean };
-  /** The exact-width input (W) is open. */
-  widthInput: boolean;
+  vp: ViewportState;
+  /** The viewport toolbar (W) is open. */
+  deviceBar: boolean;
   /** Text mode: show original text instead of edits (\\ toggles). */
   showOriginal: boolean;
   openItem: string | null;
@@ -82,7 +83,7 @@ export class Store {
     draw: { tool: "pen", strokes: [], current: null },
     showOriginal: false,
     vp: { emulated: false, mobile: false },
-    widthInput: false,
+    deviceBar: false,
     openItem: null,
     panel: false,
     panelSrc: null,
