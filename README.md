@@ -44,7 +44,7 @@ Glassmark keys work on armed tabs when you're not typing in a field. Page shortc
 | `C` | Comment: click anywhere to pin a comment |
 | `P` | Pick an element: `↑` parent, `↓` child, `←` `→` siblings, `Shift`+click adds elements, click or `Enter` locks |
 | `D` | Draw: `F` pen, `R` box, `A` arrow, `Z` undo, `Enter` to comment, `Esc` discards |
-| `T` | Text: select text and type the replacement in place. `Enter` saves, `Esc` reverts, `Tab` adds a note, `\` shows the original |
+| `T` | Text: click any text (headings, labels, links, buttons) and type the replacement; the page updates as you type. `Enter` saves, `Esc` reverts, `Tab` adds a note, `\` shows the original |
 | `S` | Send drafts |
 | `L` | Panel (slides over from the right) |
 | `H` | Hide or show markup |

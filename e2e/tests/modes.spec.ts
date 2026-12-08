@@ -100,13 +100,16 @@ test("draw: strokes, undo, a comment on the drawing, hidden once resolved", asyn
   await expect(root.locator(".draw-live .ink")).toHaveCount(0);
 });
 
-test("text: live edit with before/after images, re-applied after a re-render, toggled with backslash", async () => {
+test("text: pick any text, live edit with before/after images, re-applied after a re-render, toggled with backslash", async () => {
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   await page.keyboard.press("t");
-  await page.locator("#title").dblclick({ position: { x: 20, y: 12 } });
+  // Hover shows what would be edited; a click opens the whole text.
+  await page.locator("#title").hover({ position: { x: 20, y: 12 }, force: true });
+  await expect(root.locator(".hover-label")).toContainText("click to edit");
+  await page.locator("#title").click({ position: { x: 20, y: 12 }, force: true });
   const editor = root.getByRole("dialog", { name: "Edit text" });
   const field = editor.locator("input");
   await expect(field).toHaveValue("Tickets");
@@ -139,9 +142,25 @@ test("text: live edit with before/after images, re-applied after a re-render, to
 
   // Esc reverts an edit in progress.
   await page.keyboard.press("t");
-  await page.locator("#dark-text").dblclick({ position: { x: 10, y: 8 } });
+  await page.locator("#dark-text").click({ position: { x: 10, y: 8 }, force: true });
   await root.getByRole("dialog", { name: "Edit text" }).locator("input").fill("Light");
-  await expect(page.locator("#dark-text")).toHaveText(/^Light/);
+  await expect(page.locator("#dark-text")).toHaveText("Light");
   await page.keyboard.press("Escape");
   await expect(page.locator("#dark-text")).toHaveText("Dark section");
+
+  // Button labels are text too, and clicking one to edit it doesn't press it.
+  const pressed = await page.evaluate(() => {
+    const b = document.querySelector<HTMLButtonElement>('[data-testid="ticket-save"]')!;
+    (window as unknown as { pressed: number }).pressed = 0;
+    b.addEventListener("click", () => (window as unknown as { pressed: number }).pressed++);
+    return 0;
+  });
+  await page.getByTestId("ticket-save").click({ force: true });
+  const label = root.getByRole("dialog", { name: "Edit text" }).locator("input");
+  await expect(label).toHaveValue("Save changes");
+  await label.fill("Save ticket");
+  await expect(page.getByTestId("ticket-save")).toHaveText("Save ticket");
+  expect(await page.evaluate(() => (window as unknown as { pressed: number }).pressed)).toBe(pressed);
+  await label.press("Escape");
+  await expect(page.getByTestId("ticket-save")).toHaveText("Save changes");
 });

@@ -4,7 +4,7 @@ export const HELP: [string, string][] = [
   ["C", "Comment: click anywhere to pin a comment"],
   ["P", "Pick: choose an element (↑ ↓ ← → to move)"],
   ["D", "Draw: F pen, R box, A arrow, Z undo, Enter to comment"],
-  ["T", "Text: select text and type the replacement"],
+  ["T", "Text: click any text and type the replacement"],
   ["S", "Send drafts"],
   ["L", "Panel"],
   ["H", "Hide or show markup"],

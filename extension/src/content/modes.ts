@@ -429,34 +429,59 @@ interface Session {
   before: Promise<Omit<Shot, "role"> | null>;
 }
 
-/** Selection inside one text node of the page, outside Glassmark. */
-function selectionSession(store: Store): Omit<Session, "before"> | null {
-  const sel = getSelection();
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
-  const r = sel.getRangeAt(0);
-  if (r.startContainer.nodeType !== Node.TEXT_NODE) return null;
-  const node = r.startContainer as Text;
-  if (store.host.contains(node) || !node.parentElement || isEditableTarget([node.parentElement])) return null;
-  // A double-click can end the range just past the text node (or on trailing
-  // space); accept it when the selected text is all inside this node.
-  let start = r.startOffset;
-  let end = r.endContainer === node ? r.endOffset : node.data.length;
-  const raw = node.data.slice(start, end);
-  start += raw.length - raw.trimStart().length;
-  end -= raw.length - raw.trimEnd().length;
-  const original = node.data.slice(start, end);
-  if (!original || (r.endContainer !== node && r.toString().trim() !== original)) return null;
-  const box = r.getBoundingClientRect();
+const NO_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE", "OPTION"]);
+
+/** A page text node with visible, non-blank text, outside Glassmark and form fields. */
+function editableText(n: Node, host: Element): n is Text {
+  if (n.nodeType !== Node.TEXT_NODE || !(n as Text).data.trim()) return false;
+  const el = n.parentElement;
+  if (!el || host.contains(el) || NO_TEXT.has(el.tagName) || isEditableTarget([el])) return false;
+  const r = document.createRange();
+  r.selectNodeContents(n);
+  const b = r.getBoundingClientRect();
+  return b.width > 0 && b.height > 0;
+}
+
+/** The visible text under a viewport point: a text node of the element there, else its only text. */
+export function textAt(x: number, y: number, host: Element): Text | null {
+  const el = elementAt(x, y, host);
+  if (!el) return null;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const found: Text[] = [];
+  for (let n = walker.nextNode(); n && found.length < 400; n = walker.nextNode()) {
+    if (!editableText(n, host)) continue;
+    found.push(n as Text);
+    const r = document.createRange();
+    r.selectNodeContents(n);
+    for (const b of r.getClientRects()) if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return n as Text;
+  }
+  // Padding around a label or button: its text, when it has just one piece.
+  return found.length === 1 ? found[0] : null;
+}
+
+/** Edit session for a whole text node (leading and trailing spaces kept out). */
+function nodeSession(node: Text, at: { x: number; y: number }): Omit<Session, "before"> {
+  const d = node.data;
+  const start = d.length - d.trimStart().length;
+  const original = d.trim();
+  const end = start + original.length;
   return {
     node,
     start,
     original,
-    full: node.data,
-    prefix: node.data.slice(Math.max(0, start - QUOTE), start),
-    suffix: node.data.slice(end, end + QUOTE),
-    rect: rectOf(node.parentElement),
-    at: { x: box.left, y: box.bottom },
+    full: d,
+    prefix: d.slice(Math.max(0, start - QUOTE), start),
+    suffix: d.slice(end, end + QUOTE),
+    rect: rectOf(node.parentElement!),
+    at,
   };
+}
+
+function textBox(node: Text): Rect {
+  const r = document.createRange();
+  r.selectNodeContents(node);
+  const b = r.getBoundingClientRect();
+  return { x: b.left, y: b.top, width: b.width, height: b.height };
 }
 
 function padded(r: Rect): Rect {
@@ -468,32 +493,20 @@ export function TextLayer({ store }: { store: Store }) {
   const edits = useRef<TextEdits | null>(null);
   edits.current ??= new TextEdits(store);
   const [session, setSession] = useState<Session | null>(null);
+  const [hover, setHover] = useState<Text | null>(null);
+
+  const open = (node: Text) => {
+    const box = textBox(node);
+    const base = nodeSession(node, { x: box.x, y: box.y + box.height });
+    const settings = store.state.snapshot.settings;
+    const shots = settings.screenshots && settings.sites[location.origin]?.screenshots !== false;
+    const before = shots ? screenshot(store.host, padded(base.rect)) : Promise.resolve(null);
+    setHover(null);
+    setSession({ ...base, before });
+  };
 
   useEffect(() => edits.current!.sync(s.items, s.showOriginal), [s.items, s.showOriginal]);
   useEffect(() => () => edits.current!.stop(), []);
-
-  useEffect(() => {
-    if (s.mode !== "text" || session) return;
-    let opened = false; // a double-click fires two mouseups
-    const open = () => {
-      if (opened) return;
-      const base = selectionSession(store);
-      if (!base) return;
-      opened = true;
-      const settings = store.state.snapshot.settings;
-      const shots = settings.screenshots && settings.sites[location.origin]?.screenshots !== false;
-      const before = shots ? screenshot(store.host, padded(base.rect)) : Promise.resolve(null);
-      setSession({ ...base, before });
-    };
-    const onUp = () => setTimeout(open, 0);
-    const onKeyUp = (e: KeyboardEvent) => e.shiftKey && onUp();
-    document.addEventListener("mouseup", onUp, true);
-    document.addEventListener("keyup", onKeyUp, true);
-    return () => {
-      document.removeEventListener("mouseup", onUp, true);
-      document.removeEventListener("keyup", onKeyUp, true);
-    };
-  }, [s.mode, session, store]);
 
   useEffect(() => {
     if (s.mode !== "text" && session) {
@@ -502,11 +515,41 @@ export function TextLayer({ store }: { store: Store }) {
     }
   }, [s.mode, session]);
 
-  return session ? h(TextEditor, { store, session, close: () => setSession(null) }) : null;
+  if (session) return h(TextEditor, { store, session, close: () => setSession(null) });
+  if (s.mode !== "text" || s.draft) return null;
+  // Like Pick: hover shows the text that would be edited; a click opens it (links and buttons don't fire).
+  const hb = hover?.isConnected ? textBox(hover) : null;
+  return h(
+    "div",
+    null,
+    h("div", {
+      class: "capture pick",
+      "data-testid": "text-capture",
+      onPointerMove: (e: PointerEvent) => {
+        const t = textAt(e.clientX, e.clientY, store.host);
+        if (t !== hover) setHover(t);
+      },
+      onPointerDown: (e: PointerEvent) => e.preventDefault(),
+      onClick: (e: MouseEvent) => {
+        e.preventDefault();
+        const t = textAt(e.clientX, e.clientY, store.host);
+        if (t) open(t);
+      },
+    }),
+    hb
+      ? h(
+          "div",
+          null,
+          h("div", { class: "hover-box", style: { left: `${hb.x - 3}px`, top: `${hb.y - 2}px`, width: `${hb.width + 6}px`, height: `${hb.height + 4}px` } }),
+          h("div", { class: "hover-label", style: { left: `${Math.max(0, hb.x)}px`, top: `${hb.y > 22 ? hb.y - 22 : hb.y + hb.height + 4}px` } }, `${shortLabel(hover!.parentElement!)} · click to edit`),
+        )
+      : null,
+  );
 }
 
 function TextEditor({ store, session, close }: { store: Store; session: Session; close: () => void }) {
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const long = session.original.length > 60 || session.original.includes("\n");
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const [note, setNote] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -529,7 +572,6 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
   };
   const revert = () => {
     session.node.data = session.full;
-    getSelection()?.removeAllRanges();
     close();
   };
   const save = async () => {
@@ -568,7 +610,6 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
       setErr(error);
       return;
     }
-    getSelection()?.removeAllRanges();
     close();
   };
   const onKey = (e: KeyboardEvent) => {
@@ -588,10 +629,17 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
   return h(
     "div",
     { class: "popover glass", role: "dialog", "aria-label": "Edit text", style: { left: `${left}px`, top: `${top}px` }, onKeyDown: onKey },
-    h("input", { ref: field, class: "field", "data-glassmark-field": true, onInput: (e: Event) => live((e.target as HTMLInputElement).value) }),
+    h(long ? "textarea" : "input", {
+      ref: field,
+      class: "field",
+      "data-glassmark-field": true,
+      "aria-label": "Text",
+      ...(long ? { rows: Math.min(6, Math.ceil(session.original.length / 40)) } : {}),
+      onInput: (e: Event) => live((e.target as HTMLInputElement).value),
+    }),
     note ? h("textarea", { ref: noteRef, class: "field", "data-glassmark-field": true, rows: 2, placeholder: "Note for the agent (optional)" }) : null,
     err ? h("div", { class: "meta", role: "alert" }, err) : null,
-    h("div", { class: "meta" }, "Tab adds a note"),
+    h("div", { class: "meta" }, "Enter saves · Esc reverts · Tab adds a note"),
   );
 }
 
