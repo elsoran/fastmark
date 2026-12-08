@@ -260,10 +260,27 @@ export function usefulTarget(el: Element, x: number, y: number, host: Element, r
   return best ?? el;
 }
 
-/** Topmost page element at a viewport point, skipping Glassmark's own UI. */
+const MEDIA = new Set(["IFRAME", "CANVAS", "VIDEO", "IMG", "svg", "EMBED", "OBJECT"]);
+
+/**
+ * A full-viewport overlay layer (a modal mask or backdrop) hit on its own empty
+ * area: fixed or absolute, covering the viewport, with no text of its own.
+ */
+export function isBackdrop(el: Element, vw = innerWidth, vh = innerHeight): boolean {
+  if (el === document.body || el === document.documentElement || MEDIA.has(el.tagName)) return false;
+  const r = el.getBoundingClientRect();
+  if (r.left > 1 || r.top > 1 || r.right < vw - 1 || r.bottom < vh - 1) return false;
+  const pos = getComputedStyle(el).position;
+  if (pos !== "fixed" && pos !== "absolute") return false;
+  for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) return false;
+  return true;
+}
+
+/** Topmost page element at a viewport point, skipping Glassmark's own UI and empty backdrop layers. */
 export function elementAt(x: number, y: number, host: Element): Element | null {
-  for (const el of document.elementsFromPoint(x, y)) {
-    if (el === host || host.contains(el)) continue;
+  const all = document.elementsFromPoint(x, y).filter((el) => el !== host && !host.contains(el));
+  for (const [i, el] of all.entries()) {
+    if (i < all.length - 1 && isBackdrop(el)) continue;
     if (el === document.documentElement && document.body) return document.body;
     // Descend into open shadow roots.
     let cur: Element = el;

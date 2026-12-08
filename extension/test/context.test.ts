@@ -89,3 +89,20 @@ describe("usefulTarget", () => {
     expect(usefulTarget(title, 120, 110, host, 150, 1000, 800)).toBe(title);
   });
 });
+
+describe("isBackdrop", () => {
+  const box = (el: Element, left: number, top: number, width: number, height: number) =>
+    (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect);
+
+  it("treats an empty full-viewport fixed layer as a backdrop, not a target", async () => {
+    const { isBackdrop } = await import("../src/content/context");
+    document.body.innerHTML = `<x-mask id="mask" style="position:fixed"></x-mask><div id="shell" style="position:fixed">Text</div><div id="flow"></div><canvas id="c" style="position:fixed"></canvas>`;
+    for (const id of ["mask", "shell", "flow", "c"]) box(document.getElementById(id)!, 0, 0, 1000, 800);
+    expect(isBackdrop(document.getElementById("mask")!, 1000, 800)).toBe(true);
+    expect(isBackdrop(document.getElementById("shell")!, 1000, 800)).toBe(false); // has its own text
+    expect(isBackdrop(document.getElementById("flow")!, 1000, 800)).toBe(false); // not positioned
+    expect(isBackdrop(document.getElementById("c")!, 1000, 800)).toBe(false); // media
+    box(document.getElementById("mask")!, 100, 100, 300, 200);
+    expect(isBackdrop(document.getElementById("mask")!, 1000, 800)).toBe(false); // not full-viewport
+  });
+});
