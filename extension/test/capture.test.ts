@@ -66,3 +66,37 @@ describe("drawing anchor", () => {
     expect(drawingTransform({ x: 0, y: 0, width: 10, height: 10 }, null, bbox, 5, 300)).toBe("translate(-5 -300)");
   });
 });
+
+describe("screenshot with the overlay root", () => {
+  it("hides only the overlay parts inside the crop, so the toolbar doesn't blink", async () => {
+    const { vi } = await import("vitest");
+    const { screenshot } = await import("../src/content/evidence");
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = host.attachShadow({ mode: "open" });
+    const at = (el: Element, left: number, top: number, width: number, height: number) =>
+      (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect);
+    const toolbar = document.createElement("div");
+    const pins = document.createElement("div");
+    const pin = document.createElement("button");
+    pins.append(pin);
+    root.append(toolbar, pins);
+    at(toolbar, 400, 700, 200, 40);
+    at(pins, 0, 0, innerWidth, innerHeight);
+    at(pin, 110, 110, 20, 20);
+    let during: Record<string, string> | null = null;
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => setTimeout(() => f(0), 0));
+    vi.stubGlobal("chrome", {
+      runtime: {
+        sendMessage: async () => {
+          during = { host: host.style.visibility, toolbar: toolbar.style.visibility, pins: pins.style.visibility, pin: pin.style.visibility };
+          return { dataUrl: "data:image/png;base64,", width: 1, height: 1 };
+        },
+      },
+    });
+    await screenshot(host, { x: 100, y: 100, width: 200, height: 100 }, { root });
+    expect(during).toEqual({ host: "", toolbar: "", pins: "", pin: "hidden" });
+    expect(pin.style.visibility).toBe("");
+    vi.unstubAllGlobals();
+  });
+});

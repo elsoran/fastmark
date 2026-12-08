@@ -261,6 +261,7 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
   const shotsOn = screenshotsOn(settings, location.origin);
   const ev = await collectEvidence(item, {
     host: store.host,
+    root: store.root,
     screenshots: shotsOn && d.kind !== "text",
     point: { x: d.x, y: d.y },
     target: el,

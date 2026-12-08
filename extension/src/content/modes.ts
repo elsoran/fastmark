@@ -3,7 +3,7 @@ import { h, type JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Item, Rect, Stroke, StrokeTool } from "../shared/item";
 import { isEditableTarget } from "../shared/keys";
-import { elementAt, rectOf, resolveSelector, shortLabel } from "./context";
+import { elementAt, resolveSelector, shortLabel } from "./context";
 import { screenshot, type Shot } from "./evidence";
 import { rpc } from "./rpc";
 import { saveDraft, upsert } from "./app";
@@ -472,7 +472,7 @@ function nodeSession(node: Text, at: { x: number; y: number }): Omit<Session, "b
     full: d,
     prefix: d.slice(Math.max(0, start - QUOTE), start),
     suffix: d.slice(end, end + QUOTE),
-    rect: rectOf(node.parentElement!),
+    rect: viewRect(node.parentElement!),
     at,
   };
 }
@@ -482,6 +482,12 @@ function textBox(node: Text): Rect {
   r.selectNodeContents(node);
   const b = r.getBoundingClientRect();
   return { x: b.left, y: b.top, width: b.width, height: b.height };
+}
+
+/** An element's box in viewport coordinates, as screenshots crop. */
+function viewRect(el: Element): Rect {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
 }
 
 function padded(r: Rect): Rect {
@@ -500,7 +506,7 @@ export function TextLayer({ store }: { store: Store }) {
     const base = nodeSession(node, { x: box.x, y: box.y + box.height });
     const settings = store.state.snapshot.settings;
     const shots = settings.screenshots && settings.sites[location.origin]?.screenshots !== false;
-    const before = shots ? screenshot(store.host, padded(base.rect)) : Promise.resolve(null);
+    const before = shots ? screenshot(store.host, padded(base.rect), { root: store.root }) : Promise.resolve(null);
     setHover(null);
     setSession({ ...base, before });
   };
@@ -582,7 +588,7 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
     const el = session.node.parentElement ?? document.body;
     const before = await session.before;
     await new Promise((r) => requestAnimationFrame(r));
-    const after = before ? await screenshot(store.host, padded(rectOf(el))) : null;
+    const after = before ? await screenshot(store.host, padded(viewRect(el)), { root: store.root }) : null;
     const shots: Shot[] = [];
     if (before) shots.push({ ...before, role: "before" });
     if (after) shots.push({ ...after, role: "after" });

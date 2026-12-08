@@ -105,16 +105,53 @@ const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 let hiding = 0;
 let shownVisibility = "";
+/** Overlay elements hidden for captures in progress, with how many captures hide each. */
+const hidden = new Map<HTMLElement | SVGElement, { count: number; prev: string }>();
+
+function overlaps(a: DOMRect, r: Rect): boolean {
+  return a.width > 0 && a.height > 0 && a.right > r.x && a.bottom > r.y && a.left < r.x + r.width && a.top < r.y + r.height;
+}
+
+/** Hide the overlay parts inside the crop, so the rest (toolbar, panel, other pins) doesn't blink. */
+function hideIn(root: ShadowRoot, rect: Rect, keep: HTMLElement | null | undefined): (HTMLElement | SVGElement)[] {
+  const out: (HTMLElement | SVGElement)[] = [];
+  for (const el of root.querySelectorAll<HTMLElement | SVGElement>("*")) {
+    if (keep && (el === keep || keep.contains(el))) continue;
+    const box = el.getBoundingClientRect();
+    if (el instanceof HTMLStyleElement || !overlaps(box, rect)) continue;
+    // Full-viewport layers (pins, drawings, the click catcher): hide what's in them, not the layer.
+    if (box.left <= 0 && box.top <= 0 && box.right >= innerWidth && box.bottom >= innerHeight && el !== keep) continue;
+    const h = hidden.get(el);
+    if (h) h.count++;
+    else hidden.set(el, { count: 1, prev: el.style.visibility });
+    el.style.visibility = "hidden";
+    out.push(el);
+  }
+  return out;
+}
+
+function unhide(els: (HTMLElement | SVGElement)[]): void {
+  for (const el of els) {
+    const h = hidden.get(el);
+    if (!h || --h.count > 0) continue;
+    el.style.visibility = h.prev;
+    hidden.delete(el);
+  }
+}
 
 /**
  * Capture the visible tab and crop. Glassmark UI is hidden during capture,
- * except an element passed in `keep` (draw strokes being captured).
+ * except an element passed in `keep` (draw strokes being captured). With the
+ * overlay's `root`, only the parts that overlap the crop are hidden.
  */
-export async function screenshot(host: HTMLElement, rect: Rect, opts: { keep?: HTMLElement | null; mark?: { x: number; y: number } } = {}): Promise<Omit<Shot, "role"> | null> {
+export async function screenshot(host: HTMLElement, rect: Rect, opts: { keep?: HTMLElement | null; mark?: { x: number; y: number }; root?: ShadowRoot | null } = {}): Promise<Omit<Shot, "role"> | null> {
   // Captures can overlap (a before-shot still running when another starts):
   // hide once, restore when the last one finishes.
-  if (hiding++ === 0) shownVisibility = host.style.visibility;
-  host.style.visibility = "hidden";
+  const parts = opts.root ? hideIn(opts.root, rect, opts.keep) : null;
+  if (!parts) {
+    if (hiding++ === 0) shownVisibility = host.style.visibility;
+    host.style.visibility = "hidden";
+  }
   const prevKeep = opts.keep?.style.visibility;
   if (opts.keep) opts.keep.style.visibility = "visible";
   try {
@@ -131,7 +168,8 @@ export async function screenshot(host: HTMLElement, rect: Rect, opts: { keep?: H
     return { dataUrl: r.dataUrl, width: r.width!, height: r.height! };
   } finally {
     if (opts.keep) opts.keep.style.visibility = prevKeep ?? "";
-    if (--hiding === 0) host.style.visibility = shownVisibility;
+    if (parts) unhide(parts);
+    else if (--hiding === 0) host.style.visibility = shownVisibility;
   }
 }
 
@@ -141,6 +179,8 @@ export interface EvidenceOptions {
   point: { x: number; y: number } | null;
   target: Element | null;
   keep?: HTMLElement | null;
+  /** The overlay's shadow root: hide only what overlaps the crop. */
+  root?: ShadowRoot | null;
   createdAt?: number;
   /** Crop around this viewport rect (+24px) instead of the target's box. */
   rect?: Rect;
@@ -152,7 +192,7 @@ export async function collectEvidence(item: Item, o: EvidenceOptions): Promise<E
   const box = o.rect ?? (item.kind === "comment" ? null : o.target?.getBoundingClientRect() ?? null);
   // A comment's crop is centred on the click; ring that point so the agent sees exactly where it was.
   const mark = item.kind === "comment" && !o.rect && o.point ? o.point : undefined;
-  const shot = await screenshot(o.host, cropRect(box, o.point), { keep: o.keep, mark });
+  const shot = await screenshot(o.host, cropRect(box, o.point), { keep: o.keep, mark, root: o.root });
   if (shot) out.screenshots.push({ role: "crop", ...shot });
   return out;
 }
