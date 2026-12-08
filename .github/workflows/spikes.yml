@@ -17,15 +17,15 @@ jobs:
         shell: bash
         working-directory: docs/spikes/code
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
-        with: { go-version: "1.24" }
-      - uses: actions/setup-node@v5
-        with: { node-version: "22" }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version: "1.27" }
+      - uses: actions/setup-node@v7
+        with: { node-version: "26" }
       - name: Install Chrome for Testing and playwright-core
         run: |
           if [ "$RUNNER_OS" = Windows ]; then echo "EXE=.exe" >> "$GITHUB_ENV"; echo "WRONG_MODE=win-cft" >> "$GITHUB_ENV"; else echo "WRONG_MODE=udd" >> "$GITHUB_ENV"; fi
-          npm i --no-save playwright-core@1.65.2 @puppeteer/browsers@2
+          npm i --no-save playwright-core@1.65.2 @puppeteer/browsers@3
           out=$(npx @puppeteer/browsers install chrome@stable --path "$RUNNER_TEMP/cft" | tail -1)
           echo "CHROME=${out#* }" >> "$GITHUB_ENV"
           echo "$out"

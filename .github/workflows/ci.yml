@@ -45,8 +45,8 @@ jobs:
         shell: bash
         working-directory: bridge
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: bridge/go.mod
           cache-dependency-path: bridge/go.sum
@@ -71,10 +71,10 @@ jobs:
       run:
         working-directory: extension
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
           cache: npm
           cache-dependency-path: extension/package-lock.json
       - run: npm ci
@@ -95,25 +95,25 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: bridge/go.mod
           cache-dependency-path: bridge/go.sum
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
       - name: Install dependencies and Chrome for Testing
         run: |
           (cd extension && npm ci)
           (cd e2e && npm ci)
-          out=$(cd e2e && npx --yes @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/cft" | tail -1)
+          out=$(cd e2e && npx --yes @puppeteer/browsers@3 install chrome@stable --path "$RUNNER_TEMP/cft" | tail -1)
           echo "CHROME=${out#* }" >> "$GITHUB_ENV"
       - name: e2e
         working-directory: e2e
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npx playwright test; else npx playwright test; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-report-${{ matrix.os }}
