@@ -43,8 +43,22 @@ func New(sess *session.Session, probe string) *Server {
 	return s
 }
 
-// Close releases waiting long-polls.
+// Close ends the session for agents: waiting long-polls and later requests
+// get a JSON 410 instead of hanging or hitting the tunnel's error page.
 func (s *Server) Close() { s.once.Do(func() { close(s.done) }) }
+
+// Ended reports whether Close was called.
+func (s *Server) Ended() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// EndedMessage is what agents get once the session is over.
+const EndedMessage = "the review session ended; this link no longer works. Ask the reviewer for a new link if there is more to do"
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -56,6 +70,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.NotFound(w, r)
+		return
+	}
+	if s.Ended() {
+		jsonError(w, http.StatusGone, EndedMessage)
 		return
 	}
 	// Browsers send Origin on cross-origin requests; agents don't.
@@ -283,7 +301,12 @@ func (s *Server) wait(w http.ResponseWriter, r *http.Request) {
 		}
 		since = n
 	}
-	writeJSON(w, http.StatusOK, s.Wait(timeout, r.Context().Done(), since))
+	res := s.Wait(timeout, r.Context().Done(), since)
+	if s.Ended() {
+		jsonError(w, http.StatusGone, EndedMessage)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // ErrorsFor returns up to 20 recent deduplicated errors for a page URL.

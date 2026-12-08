@@ -120,6 +120,9 @@ func (s *Server) newMCPServer() *mcp.Server {
 				timeout = MaxWait
 			}
 			res := s.Wait(timeout, ctx.Done(), since)
+			if s.Ended() {
+				return text("The review session ended; this link no longer works."), nil, nil
+			}
 			cursor := "cursor: " + strconv.FormatInt(res.Cursor, 10) + "\n"
 			if len(res.Items) == 0 && len(res.Replies) == 0 {
 				return text("Nothing new.\n" + cursor), nil, nil

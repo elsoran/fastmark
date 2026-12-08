@@ -190,6 +190,7 @@ GET  wait?timeout=45&since=<cursor>  JSON {"items", "replies": [{"id", "question
 POST items/<id>/resolve     {"summary": "...", "files": ["..."]}
 GET  errors?url=<page url>  recent browser errors for a page (its query and #fragment are ignored)
 MCP: POST mcp               same operations as MCP tools, if you prefer
+Session end: requests get 410 {"error": ...}; an HTML or 5xx reply also means the link is gone. Stop then.
 Statuses: sent (new) · claimed · needs_input (waiting on the reviewer) · reopened · resolved · accepted (reviewer approved)
 
 ## Items

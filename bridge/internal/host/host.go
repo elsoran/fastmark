@@ -312,9 +312,16 @@ func (b *bridge) run(ctx context.Context) (string, error) {
 		}
 	}
 	b.log.Info("session ending", "reason", reason)
+	// Tell agents first (waiting long-polls answer 410 through the tunnel), then close it.
+	b.api.Close()
+	if !settings.LocalOnly {
+		select {
+		case <-time.After(EndGrace):
+		case <-ctx.Done():
+		}
+	}
 	stopTunnel()
 	<-tunnelDone
-	b.api.Close()
 	if reason != "browser closed" {
 		b.setState(func(s *State) {
 			if s.Link != "" {
@@ -325,6 +332,9 @@ func (b *bridge) run(ctx context.Context) (string, error) {
 	}
 	return reason, nil
 }
+
+// EndGrace lets waiting agents receive the "session ended" reply before the tunnel closes.
+var EndGrace = 750 * time.Millisecond
 
 func (b *bridge) runTunnel(ctx context.Context) {
 	pattern := b.cfg.TunnelPattern

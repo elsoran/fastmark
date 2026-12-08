@@ -419,3 +419,26 @@ func TestMCP(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionEndAnswers410(t *testing.T) {
+	e := setup(t)
+	got := make(chan int, 1)
+	go func() {
+		code, _, _ := do(t, "GET", e.base+"wait?timeout=10", "", nil)
+		got <- code
+	}()
+	time.Sleep(100 * time.Millisecond)
+	e.api.Close()
+	select {
+	case code := <-got:
+		if code != http.StatusGone {
+			t.Fatalf("waiting long-poll got %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("long-poll not released")
+	}
+	code, body, _ := do(t, "GET", e.base, "", nil)
+	if code != http.StatusGone || !strings.Contains(body, "session ended") {
+		t.Fatalf("after end: %d %s", code, body)
+	}
+}

@@ -95,6 +95,7 @@ func renderIndex(items []*item.Item, allowAsk bool) string {
 	b.WriteString(`POST items/<id>/resolve     {"summary": "...", "files": ["..."]}` + "\n")
 	b.WriteString("GET  errors?url=<page url>  recent browser errors for a page (its query and #fragment are ignored)\n")
 	b.WriteString("MCP: POST mcp               same operations as MCP tools, if you prefer\n")
+	b.WriteString("Session end: requests get 410 {\"error\": ...}; an HTML or 5xx reply also means the link is gone. Stop then.\n")
 	b.WriteString("Statuses: sent (new) · claimed · needs_input (waiting on the reviewer) · reopened · resolved · accepted (reviewer approved)\n")
 	if len(items) > 0 {
 		b.WriteString("\n## Items\n")
