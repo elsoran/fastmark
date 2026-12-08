@@ -10,6 +10,7 @@
 - Agents: resolved and accepted items stay readable; `wait` returns a cursor (`since=`) to catch up on missed updates, and each answer names its question; unknown query parameters get a clear error; the index lists status names and `?detail=full`.
 - Comments and picks skip empty full-screen overlay layers (modal masks) and use what is under them.
 - The toolbar and panel no longer blink when a mark is saved.
+- Tunnel restarts back off further (up to 5 minutes) and stop after 8 failed tries, to go easy on Cloudflare's free service.
 - `glassmark update --prerelease` follows prereleases. The installer unpacks the extension into a fixed folder, so after an update you only click Reload.
 
 ## 0.1.1

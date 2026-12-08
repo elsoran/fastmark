@@ -77,7 +77,7 @@ func TestReportsURLAndStops(t *testing.T) {
 
 func TestRestartsAfterDrop(t *testing.T) {
 	rec := &recorder{ch: make(chan State, 16)}
-	m := &Manager{Binary: fake(t, "drop"), Target: "http://127.0.0.1:1", OnChange: rec.on}
+	m := &Manager{Binary: fake(t, "drop"), Target: "http://127.0.0.1:1", OnChange: rec.on, MinBackoff: 10 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go m.Run(ctx)
@@ -120,6 +120,22 @@ func TestProbeGatesUp(t *testing.T) {
 	defer mu.Unlock()
 	if calls != 2 {
 		t.Fatalf("probe calls %d", calls)
+	}
+}
+
+func TestGivesUpAfterRepeatedFailures(t *testing.T) {
+	rec := &recorder{ch: make(chan State, 64)}
+	m := &Manager{Binary: "/nonexistent/cloudflared", Target: "http://127.0.0.1:1", OnChange: rec.on,
+		MinBackoff: 10 * time.Millisecond, MaxBackoff: 40 * time.Millisecond, MaxFailures: 4}
+	done := make(chan struct{})
+	go func() { m.Run(context.Background()); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run kept retrying")
+	}
+	if st := m.State(); st.Up || !strings.Contains(st.Err, "gave up after 4 tries") {
+		t.Fatalf("state %+v", st)
 	}
 }
 

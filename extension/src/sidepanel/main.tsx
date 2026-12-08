@@ -237,7 +237,7 @@ function SessionCard({ snap }: { snap: Snapshot }) {
         </div>
       )}
       {live && se.tunnel === "starting" && <div class="muted">Opening the link…</div>}
-      {live && se.tunnel === "down" && <div class="muted">Reconnecting… {se.tunnelError}</div>}
+      {live && se.tunnel === "down" && <div class="muted">{se.tunnelError?.startsWith("gave up") ? `The link couldn't be opened: ${se.tunnelError}` : `Reconnecting… ${se.tunnelError ?? ""}`}</div>}
       {live && se.link && (
         <>
           <div class="prompt" data-testid="agent-prompt">{se.prompt}</div>

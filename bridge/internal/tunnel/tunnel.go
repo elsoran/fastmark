@@ -35,6 +35,12 @@ type Manager struct {
 	// StartTimeout bounds how long cloudflared may take to print a URL and
 	// for the URL to answer a probe.
 	StartTimeout time.Duration
+	// Restarts back off from MinBackoff (5 s) to MaxBackoff (5 min), and stop
+	// after MaxFailures (8) attempts in a row that never stayed up a minute:
+	// quick tunnels are a free Cloudflare service, so failures shouldn't hammer it.
+	MinBackoff  time.Duration
+	MaxBackoff  time.Duration
+	MaxFailures int
 
 	mu    sync.Mutex
 	state State
@@ -56,7 +62,9 @@ func (m *Manager) State() State {
 }
 
 // Run keeps a tunnel up until ctx is cancelled, then stops cloudflared and
-// returns. A dropped tunnel is restarted with backoff and reported as a new URL.
+// returns. A dropped tunnel is restarted with backoff and reported as a new
+// URL; after MaxFailures quick failures in a row it gives up and returns,
+// leaving the last error in State.
 func (m *Manager) Run(ctx context.Context) {
 	if m.Pattern == nil {
 		m.Pattern = QuickURL
@@ -64,24 +72,38 @@ func (m *Manager) Run(ctx context.Context) {
 	if m.StartTimeout == 0 {
 		m.StartTimeout = 90 * time.Second
 	}
-	backoff := time.Second
+	if m.MinBackoff == 0 {
+		m.MinBackoff = 5 * time.Second
+	}
+	if m.MaxBackoff == 0 {
+		m.MaxBackoff = 5 * time.Minute
+	}
+	if m.MaxFailures == 0 {
+		m.MaxFailures = 8
+	}
+	backoff := m.MinBackoff
+	failures := 0
 	for ctx.Err() == nil {
 		started := time.Now()
 		err := m.once(ctx)
 		if ctx.Err() != nil {
 			break
 		}
-		m.set(State{Err: errString(err)})
 		if time.Since(started) > time.Minute {
-			backoff = time.Second
+			// It ran for a while: a fresh drop, not a failing start.
+			backoff, failures = m.MinBackoff, 0
 		}
+		failures++
+		if failures >= m.MaxFailures {
+			m.set(State{Err: fmt.Sprintf("gave up after %d tries (%s); end the session and start a new one to try again", failures, errString(err))})
+			return
+		}
+		m.set(State{Err: errString(err)})
 		select {
 		case <-ctx.Done():
 		case <-time.After(backoff):
 		}
-		if backoff < 30*time.Second {
-			backoff *= 2
-		}
+		backoff = min(backoff*2, m.MaxBackoff)
 	}
 	m.set(State{})
 }
