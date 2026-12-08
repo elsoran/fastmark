@@ -2,7 +2,6 @@
 // content script and MAIN-world error collector (single-file IIFEs), the
 // manifest and icons.
 import { build } from "vite";
-import preact from "@preact/preset-vite";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +13,8 @@ const out = path.join(root, "dist");
 const e2e = process.argv.includes("--e2e");
 const dev = process.argv.includes("--dev") || e2e;
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+// Vite transforms the JSX with Oxc; no Babel or framework plugin needed.
+const oxc = { jsx: { runtime: "automatic", importSource: "preact" } };
 const define = { __DEV__: JSON.stringify(dev), __E2E__: JSON.stringify(e2e) };
 
 fs.rmSync(out, { recursive: true, force: true });
@@ -22,7 +23,7 @@ await build({
   root: src,
   configFile: false,
   logLevel: "warn",
-  plugins: [preact()],
+  oxc,
   define,
   build: {
     outDir: out,
@@ -49,7 +50,7 @@ for (const [entry, file] of [["content/index.tsx", "content.js"], ["main-world/e
   await build({
     configFile: false,
     logLevel: "warn",
-    plugins: [preact()],
+    oxc,
     define: { ...define, "process.env.NODE_ENV": JSON.stringify(dev ? "development" : "production") },
     build: {
       outDir: out,
