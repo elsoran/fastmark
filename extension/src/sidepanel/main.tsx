@@ -1,4 +1,4 @@
-// Panel: session and agent prompt, Batch/Live, marks for the current site, settings.
+// Panel: session and agent prompt, Batch/Live, marks for the current site; ☰ menu with Turn off, site options, shortcuts, settings.
 // Shown in the overlay's slide-over (framed, see ../shared/panel.ts) or as a tab (?tab=<id>).
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -18,6 +18,8 @@ document.head.append(style);
 const rpc = <T,>(r: Request) => chrome.runtime.sendMessage(r) as Promise<T>;
 
 const params = panelParams(location, window.top !== window);
+/** Opened as a tab to ask for "Always on": start with the menu and This site open. */
+const askSite = new URLSearchParams(location.search).get("menu") === "site";
 
 /** Close the slide-over this panel is framed in. */
 function closePanel(): void {
@@ -82,8 +84,22 @@ function Panel() {
   const [snap, setSnap] = useState<Snapshot>({ app: "unknown", session: null, settings: withDefaults(undefined) });
   const [items, setItems] = useState<Item[]>([]);
   const [filter, setFilter] = useState<Filter>("open");
+  const [menuOpen, setMenuOpen] = useState(askSite);
+  const headRef = useRef<HTMLDivElement>(null);
   const tab = useActiveTab();
   const site = originOf(tab?.url);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    // Esc and a click outside close the menu first, before Esc can close the panel.
+    escapeHandler = () => (setMenuOpen(false), true);
+    const outside = (e: PointerEvent) => headRef.current && !e.composedPath().includes(headRef.current) && setMenuOpen(false);
+    addEventListener("pointerdown", outside);
+    return () => {
+      escapeHandler = null;
+      removeEventListener("pointerdown", outside);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     // Opening the panel connects to the app (and so starts a session).
@@ -111,19 +127,41 @@ function Panel() {
 
   return (
     <div class="gm-page" data-appearance={dark ? "dark" : "light"} data-theme={s.theme} style={{ "--accent": s.accent }}>
-      {params.framed && (
-        <div class="row between panel-head">
-          <strong>Glassmark</strong>
+      <div class="panel-head" ref={headRef}>
+        <div class="row between">
           <span class="row">
-            <button class="btn" title="Turn Glassmark off on this tab (Alt+Shift+G)" onClick={() => params.tabId !== null && rpc({ t: "disarmTab", tabId: params.tabId })}>
-              Turn off
+            <button
+              class="btn menu-btn"
+              aria-label="Menu"
+              aria-haspopup="true"
+              aria-expanded={menuOpen}
+              aria-controls="gm-menu"
+              title="Menu"
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              ☰
             </button>
+            <strong>Glassmark</strong>
+          </span>
+          {params.framed && (
             <button class="btn" aria-label="Close panel" title="Close (Esc)" onClick={closePanel}>
               ✕
             </button>
-          </span>
+          )}
         </div>
-      )}
+        {menuOpen && (
+          <div class="menu card" id="gm-menu" data-testid="panel-menu">
+            {params.framed && params.tabId !== null && (
+              <button class="btn" title="Turn Glassmark off on this tab (Alt+Shift+G)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
+                Turn off
+              </button>
+            )}
+            {site && <SiteSettings site={site} settings={s} />}
+            <Shortcuts />
+            <GeneralSettings settings={s} />
+          </div>
+        )}
+      </div>
       <div class="row between">
         <div class="seg glass" role="radiogroup" aria-label="Send mode">
           <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => setSettings({ sendMode: "batch" })}>
@@ -166,13 +204,10 @@ function Panel() {
               <ItemCard key={it.id} item={it} tabId={tab?.id} />
             ))}
           </div>
-          <SiteSettings site={site} settings={s} />
         </>
       ) : (
         <div class="muted small">No website open</div>
       )}
-      <Shortcuts />
-      <GeneralSettings settings={s} />
     </div>
   );
 }
@@ -342,7 +377,7 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
   const cur = settings.sites[site] ?? {};
   const patch = (p: Partial<NonNullable<Settings["sites"][string]>>) => rpc({ t: "setSettings", patch: { sites: { ...settings.sites, [site]: { ...cur, ...p } } } });
   return (
-    <details class="card glass">
+    <details class="card glass" open={askSite}>
       <summary>This site</summary>
       <label class="opt">
         <input
@@ -356,7 +391,7 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
               if (ok === null) {
                 // Some browsers refuse permission prompts from a framed page; ask from a tab instead.
                 (e.target as HTMLInputElement).checked = false;
-                chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${params.tabId ?? ""}`) });
+                chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${params.tabId ?? ""}&menu=site`) });
                 return;
               }
               if (!ok) return;
@@ -527,8 +562,13 @@ function KeyMap({ settings, set }: { settings: Settings; set: (p: Partial<Settin
   );
 }
 
+/** Set while the menu is open: Esc closes it instead of the panel. */
+let escapeHandler: (() => boolean) | null = null;
+
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.defaultPrevented) closePanel();
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (escapeHandler?.()) return;
+  closePanel();
 });
 
 // A framed panel renders only for the overlay that registered its token; on any other site it stays blank.

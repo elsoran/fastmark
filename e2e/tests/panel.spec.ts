@@ -39,6 +39,14 @@ test("Turn off in the panel disarms the tab", async () => {
   await arm(env, page);
   await waitForLink(env);
   const panel = await openPanel(env, page);
+  // Turn off, site options, shortcuts and settings live in the ☰ menu; Esc closes the menu, not the panel.
+  await expect(panel.getByRole("button", { name: "Turn off" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Menu" }).click();
+  await expect(panel.getByTestId("panel-menu").getByText("Shortcuts")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.getByTestId("panel-menu")).toHaveCount(0);
+  await expect(overlay(page).getByTestId("slideover")).toHaveAttribute("data-open", "");
+  await panel.getByRole("button", { name: "Menu" }).click();
   await panel.getByRole("button", { name: "Turn off" }).click();
   await expect(overlay(page)).toHaveCount(0);
   await page.keyboard.press("c");

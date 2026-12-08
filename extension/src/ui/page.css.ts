@@ -40,6 +40,16 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI Variable", "Segoe UI",
 .resolution { padding: 8px; border-radius: 10px; background: color-mix(in srgb, var(--resolved) 14%, transparent); }
 code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 details summary { cursor: pointer; }
+.panel-head { position: relative; z-index: 2; }
+.menu-btn { font-size: 16px; min-width: 32px; }
+.menu {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px);
+  max-height: calc(100vh - 70px); overflow: auto;
+  background: var(--surface-solid); border: 1px solid var(--edge); color: var(--text);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.28);
+}
+.menu > .btn { align-self: flex-start; }
+.menu > details.card { padding: 8px 10px; }
 label.opt { display: flex; gap: 8px; align-items: center; }
 .shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 8px 0 0; }
 .shortcuts dt, .shortcuts dd { margin: 0; }
