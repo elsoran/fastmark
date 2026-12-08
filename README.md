@@ -105,7 +105,7 @@ glassmark update   # install the latest release (verified like the installer)
 ## Development
 
 ```sh
-cd bridge && go test -race ./...                         # Go 1.25
+cd bridge && go test -race ./...                         # Go 1.27
 cd extension && npm ci && npm run lint && npm run typecheck && npm test && npm run build
 cd e2e && npm ci && npx playwright test                  # set CHROME to a Chrome for Testing binary
 ```

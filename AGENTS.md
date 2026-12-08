@@ -18,7 +18,7 @@ a new secret and tunnel; both end with the session.
 | --- | --- |
 | `docs/SPEC.md` | The specification. Behaviour must match it. |
 | `docs/DECISIONS.md` | Choices the spec left open, and why. Newest last. |
-| `bridge/` | Go module `github.com/elsoran/glassmark/bridge` (Go 1.25). |
+| `bridge/` | Go module `github.com/elsoran/glassmark/bridge` (Go 1.27). |
 | `bridge/cmd/glassmark` | The `glassmark` CLI and native messaging host. |
 | `bridge/cmd/tunnelstub` | Local stand-in for cloudflared, used by e2e tests. |
 | `bridge/internal/nm` | Native messaging framing (1 MB outgoing limit). |
