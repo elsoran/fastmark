@@ -61,6 +61,8 @@ function broadcastState(): void {
 
 function upsertCache(item: Item): void {
   const prev = items.get(item.id);
+  // Updates can arrive out of order (a pushed thread change after our own status change): keep the newest.
+  if (prev && item.updatedAt && prev.updatedAt && item.updatedAt < prev.updatedAt) return;
   if (item.status === "accepted") items.delete(item.id);
   else items.set(item.id, item);
   broadcast({ t: "item", item });
