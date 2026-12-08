@@ -86,7 +86,7 @@ func renderIndex(items []*item.Item, allowAsk bool) string {
 	fmt.Fprintf(&b, "%s · %s\n", head, plural(len(items), "open item", "open items"))
 	b.WriteString(Instructions(allowAsk) + "\n\n")
 	b.WriteString("## API (base: this URL)\n")
-	b.WriteString("GET  items/<id>             item details (markdown); images linked inside\n")
+	b.WriteString("GET  items/<id>             item details (markdown); images linked inside; ?detail=full adds styles and HTML\n")
 	b.WriteString("POST items/<id>/claim\n")
 	if allowAsk {
 		b.WriteString(`POST items/<id>/ask         {"question": "...", "choices": ["...", "..."]}  (choices optional, max 4)` + "\n")
