@@ -30,6 +30,11 @@ test("the panel slides over from the right and keeps keys from the page", async 
   await page.keyboard.press("Escape");
   await expect(overlay(page).getByTestId("slideover")).not.toHaveAttribute("data-open", "");
   const again = await openPanel(env, page);
+  // Esc on the page (switching tools) leaves the panel open.
+  await page.mouse.click(30, 400);
+  await page.keyboard.press("c");
+  await page.keyboard.press("Escape");
+  await expect(overlay(page).getByTestId("slideover")).toHaveAttribute("data-open", "");
   await again.getByRole("button", { name: "Close panel" }).click();
   await expect(overlay(page).getByTestId("slideover")).not.toHaveAttribute("data-open", "");
 });

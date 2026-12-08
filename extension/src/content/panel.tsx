@@ -16,8 +16,8 @@ export const panelCSS = /* css */ `
 }
 .slideover[data-open] { transform: none; visibility: visible; transition: transform 220ms var(--ease), visibility 0s; }
 .slideover iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
-/* Keep centred UI (toolbar, toasts, prompts) clear of the open panel. */
-.stage[data-panel] :is(.toolbar, .toast, .ask, .draw-hint, .help, .width-input) { left: calc((100% - 396px) / 2); }
+/* Centred UI (toolbar, toasts, prompts) stays put when the panel opens, and moves left only as far as it must to clear it (about 150px of half-width). */
+.stage[data-panel] :is(.toolbar, .toast, .ask, .draw-hint, .help, .width-input) { left: min(50%, calc(100% - 396px - 150px)); }
 @media (prefers-reduced-motion: reduce) { .slideover, .slideover[data-open] { transition: none; } }
 `;
 

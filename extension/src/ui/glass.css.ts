@@ -92,7 +92,7 @@ input.field, textarea.field, select.field {
   outline: none;
   text-shadow: none;
 }
-textarea.field { resize: vertical; min-height: 64px; }
+textarea.field { resize: vertical; min-height: 64px; field-sizing: content; max-height: 40vh; }
 .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-25); }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }

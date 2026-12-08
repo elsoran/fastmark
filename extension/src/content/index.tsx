@@ -291,8 +291,8 @@ class Overlay {
     const setMode = (mode: Mode) => this.store.setMode(mode);
     switch (action) {
       case "escape":
+        // Esc on the page never closes the panel, so switching tools keeps it open (L or ✕ close it).
         if (st.help) this.store.set({ help: false });
-        else if (st.panel) setPanel(this.store, false);
         else if (st.draft || st.openItem) this.store.set({ draft: null, openItem: null });
         else setMode("mouse");
         break;
