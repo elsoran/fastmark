@@ -1,5 +1,5 @@
 // The Fastmark panel: an in-page window, docked on the right edge by default
-// (spec 5.4). Drag its bar to float it, drag the corner to resize, pin it to
+// (ARCHITECTURE.md: Panel and threads). Drag its bar to float it, drag the corner to resize, pin it to
 // have it open by itself on this site. It frames the extension's panel page,
 // so its UI, keystrokes and data stay in the extension's origin; the page sees
 // neither its contents nor its keys.

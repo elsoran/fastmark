@@ -109,7 +109,7 @@ cd extension && npm ci && npm run lint && npm run typecheck && npm test && npm r
 cd e2e && npm ci && npx playwright test                  # set CHROME to a Chrome for Testing binary
 ```
 
-The e2e suite builds the app and an e2e build of the extension, registers the app with a temporary browser profile, and uses a local tunnel stub instead of Cloudflare. `docs/SPEC.md` is the specification, `docs/DECISIONS.md` records choices it left open, and `protocol/` holds the extension ⇄ app message fixtures both sides test against.
+The e2e suite builds the app and an e2e build of the extension, registers the app with a temporary browser profile, and uses a local tunnel stub instead of Cloudflare. [ARCHITECTURE.md](ARCHITECTURE.md) explains how it all works and why, and `protocol/` holds the extension ⇄ app message fixtures both sides test against.
 
 ### Releases
 

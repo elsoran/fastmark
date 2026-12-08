@@ -1,4 +1,4 @@
-// MAIN-world error collector (spec 6.3). Runs in the page's own world on
+// MAIN-world error collector (ARCHITECTURE.md: Captured data). Runs in the page's own world on
 // allowed sites: wraps console.error/warn, listens for errors and unhandled
 // rejections, and records failed fetch/XHR requests (method, URL without
 // query, status). No bodies, headers or cookies. Keeps the last 50 and hands

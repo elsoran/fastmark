@@ -15,7 +15,7 @@ import (
 	"github.com/elsoran/fastmark/bridge/internal/store"
 )
 
-// Settings the extension syncs to the bridge (spec 10).
+// Settings the extension syncs to the bridge (ARCHITECTURE.md: Settings).
 type Settings struct {
 	IdleMinutes    int  `json:"idleMinutes"`
 	AllowQuestions bool `json:"allowQuestions"`

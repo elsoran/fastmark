@@ -1,4 +1,4 @@
-// Viewport control (spec 5.3). Every width is rendered inside the tab with
+// Viewport control (ARCHITECTURE.md: Viewport). Every width is rendered inside the tab with
 // debugger emulation; the browser window is never resized. Widths wider than
 // the tab are scaled down to fit.
 import type { Action } from "../shared/keys";

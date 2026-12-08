@@ -1,4 +1,4 @@
-// Legibility guardrail (spec 5.7): raise a glass surface's alpha until text on
+// Legibility guardrail (ARCHITECTURE.md: Visual style): raise a glass surface's alpha until text on
 // it reaches 4.5:1 against the page colour behind it (cap 0.9).
 export type RGB = [number, number, number];
 

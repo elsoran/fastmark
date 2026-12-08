@@ -1,4 +1,4 @@
-// Settings and defaults (spec 10).
+// Settings and defaults (ARCHITECTURE.md: Settings).
 import type { BridgeSettings } from "./protocol";
 
 export type SendMode = "batch" | "live";

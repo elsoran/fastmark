@@ -1,4 +1,4 @@
-// Glass visual style (spec 5.7), shared by the overlay and extension pages.
+// Glass visual style (ARCHITECTURE.md: Visual style), shared by the overlay and extension pages.
 export const glassCSS = /* css */ `
 :host, .gm-page {
   --accent: #2f80ed;

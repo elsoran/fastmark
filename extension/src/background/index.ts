@@ -335,7 +335,7 @@ chrome.notifications?.onClicked.addListener(async (nid) => {
 /** Tabs whose overlay should open the panel as soon as it starts. */
 const panelPending = new Set<number>();
 
-/** Tokens the overlays registered for their panel frames, by tab (spec 5.4). */
+/** Tokens the overlays registered for their panel frames, by tab (ARCHITECTURE.md: Panel and threads). */
 async function panelTokens(): Promise<Record<string, string>> {
   return ((await chrome.storage.session.get("panelTokens")).panelTokens as Record<string, string> | undefined) ?? {};
 }

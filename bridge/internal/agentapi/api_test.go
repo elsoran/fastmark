@@ -75,7 +75,7 @@ func do(t *testing.T, method, url, body string, hdr map[string]string) (int, str
 	return resp.StatusCode, string(b), resp.Header
 }
 
-// --- rejection paths (spec 9) ---
+// --- rejection paths (ARCHITECTURE.md: Security) ---
 
 func TestRejectsWrongSecret(t *testing.T) {
 	e := setup(t)

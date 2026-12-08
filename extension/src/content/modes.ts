@@ -1,4 +1,4 @@
-// Pick, Draw and Text modes (spec 5.2), and their mode-specific keys.
+// Pick, Draw and Text modes (ARCHITECTURE.md: Modes), and their mode-specific keys.
 import { h, type JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Item, Rect, Stroke, StrokeTool } from "../shared/item";

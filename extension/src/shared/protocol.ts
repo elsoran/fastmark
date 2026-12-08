@@ -1,4 +1,4 @@
-// Extension ⇄ bridge native messaging protocol (spec 7).
+// Extension ⇄ bridge native messaging protocol (ARCHITECTURE.md: Protocol).
 import type { Item } from "./item";
 
 export const HOST_NAME = "dev.fastmark.bridge";

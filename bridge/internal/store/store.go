@@ -22,7 +22,7 @@ var (
 	ErrBadBlob    = errors.New("store: bad blob")
 )
 
-// MaxBlob caps one screenshot. Spec: PNG, long edge ≤ 1600px.
+// MaxBlob caps one screenshot. Screenshots are PNG, long edge ≤ 1600px.
 const MaxBlob = 16 << 20
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")

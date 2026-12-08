@@ -1,4 +1,4 @@
-// Screenshots (spec 6.1): captureVisibleTab in the service worker, queued to
+// Screenshots (ARCHITECTURE.md: Captured data): captureVisibleTab in the service worker, queued to
 // stay under Chrome's ~2 calls/second, cropped, redacted and scaled with
 // OffscreenCanvas, encoded as PNG.
 import type { Point, Rect } from "../shared/item";

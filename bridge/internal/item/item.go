@@ -1,4 +1,4 @@
-// Package item defines the review item model shared with the extension (spec 6.4).
+// Package item defines the review item model shared with the extension (ARCHITECTURE.md: Captured data).
 package item
 
 import (
@@ -51,7 +51,7 @@ type Viewport struct {
 	ColorScheme string  `json:"colorScheme"`
 }
 
-// ElementContext is spec 6.2. Fields after Frame are only shown with detail=full.
+// ElementContext is the element context in ARCHITECTURE.md (Captured data). Fields after Frame are only shown with detail=full.
 type ElementContext struct {
 	Selector    string            `json:"selector"`
 	Tag         string            `json:"tag"`

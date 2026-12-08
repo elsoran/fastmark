@@ -1,4 +1,4 @@
-// Welcome page (spec 3.1): checks for the Fastmark app every 2 seconds and
+// Welcome page (ARCHITECTURE.md: Install, updates and data): checks for the Fastmark app every 2 seconds and
 // switches to Ready as soon as it answers. The check doesn't start a session.
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";

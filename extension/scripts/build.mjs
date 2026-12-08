@@ -77,7 +77,7 @@ const manifest = {
   ...(fullVersion.includes("-") ? { version_name: fullVersion } : {}),
   description: "Mark up any live website and hand the feedback to your coding agent.",
   minimum_chrome_version: "116",
-  // Pins the extension ID for unpacked and release-zip installs (see docs/DECISIONS.md).
+  // Pins the extension ID for unpacked and release-zip installs (see ARCHITECTURE.md).
   key: fs.readFileSync(path.join(root, "manifest-key.txt"), "utf8").trim(),
   icons,
   action: { default_title: "Fastmark: arm this tab, or open its panel (Alt+Shift+G turns it off)", default_icon: icons },

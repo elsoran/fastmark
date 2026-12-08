@@ -8,9 +8,8 @@ every feature request will be taken on.
 
 - For anything bigger than a small fix, open an issue first so we can agree on
   the approach before you spend time on it.
-- `docs/SPEC.md` describes how Fastmark should behave. `docs/DECISIONS.md`
-  records choices the spec left open. A change in behaviour should update the
-  relevant one.
+- [ARCHITECTURE.md](ARCHITECTURE.md) describes how Fastmark works and why. A
+  change in behaviour should update it.
 - Report security problems privately; see [SECURITY.md](SECURITY.md).
 
 ## Development

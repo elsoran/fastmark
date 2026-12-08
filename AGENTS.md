@@ -16,8 +16,7 @@ a new secret and tunnel; both end with the session.
 
 | Path | What it holds |
 | --- | --- |
-| `docs/SPEC.md` | The specification. Behaviour must match it. |
-| `docs/DECISIONS.md` | Choices the spec left open, and why. Newest last. |
+| `ARCHITECTURE.md` | How Fastmark works and why. Behaviour must match it. |
 | `bridge/` | Go module `github.com/elsoran/fastmark/bridge` (Go 1.27). |
 | `bridge/cmd/fastmark` | The `fastmark` CLI and native messaging host. |
 | `bridge/cmd/tunnelstub` | Local stand-in for cloudflared, used by e2e tests. |
@@ -35,7 +34,6 @@ a new secret and tunnel; both end with the session.
 | `protocol/fixtures` | One JSON file per extension ⇄ bridge message. |
 | `e2e/` | Playwright end-to-end tests with a real Chrome and the real bridge. |
 | `install/` | `install.sh`, `install.ps1` and the pinned cloudflared version. |
-| `docs/spikes/` | Early experiments; not part of the product build. |
 
 ## Checks (the same ones CI runs)
 
@@ -69,8 +67,8 @@ Pushes to main and docs-only changes don't run CI.
 
 ## Rules
 
-- **Spec first.** If a change alters behaviour, update `docs/SPEC.md` or add a
-  line to `docs/DECISIONS.md` in the same change.
+- **Architecture first.** If a change alters behaviour, update
+  `ARCHITECTURE.md` in the same change; when the reason isn't obvious, say why.
 - **Protocol changes:** edit the fixture in `protocol/fixtures` first, then make
   both the Go and the TypeScript contract tests pass.
 - **Security-sensitive code:** the session secret, the `Origin` check, the

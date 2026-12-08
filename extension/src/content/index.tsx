@@ -129,7 +129,7 @@ class Overlay {
     this.watchBlurCost();
   }
 
-  /** Pause blur while scrolling if frames run long (spec 5.7 guardrail). */
+  /** Pause blur while scrolling if frames run long (ARCHITECTURE.md: Visual style). */
   private watchBlurCost(): void {
     let last = 0;
     let slow = 0;

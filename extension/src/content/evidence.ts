@@ -1,4 +1,4 @@
-// Screenshots and errors attached to new items (spec 6.1, 6.3).
+// Screenshots and errors attached to new items (ARCHITECTURE.md: Captured data).
 import type { CapturedError, Item, Rect, Viewport } from "../shared/item";
 import { rpc } from "./rpc";
 

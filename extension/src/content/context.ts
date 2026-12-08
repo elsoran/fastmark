@@ -1,4 +1,4 @@
-// Element context and selectors (spec 6.2).
+// Element context and selectors (ARCHITECTURE.md: Captured data).
 import type { ElementContext, Rect } from "../shared/item";
 
 const TEST_ATTRS = ["data-testid", "data-test", "data-cy"];
@@ -73,7 +73,7 @@ function nthPath(el: Element, root: ParentNode): string {
   return parts.join(" > ");
 }
 
-/** Best unique selector, following the spec's priority. */
+/** Best unique selector, following the priority in ARCHITECTURE.md. */
 export function selectorFor(el: Element): string {
   const root = rootOf(el);
   const tag = el.tagName.toLowerCase();

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { accessibleName, elementContext, looksGenerated, looksUtility, selectorFor } from "../src/content/context";
 
 describe("selectorFor", () => {
-  it("follows the spec's priority and stays unique", () => {
+  it("follows the selector priority and stays unique", () => {
     document.body.innerHTML = `
       <button data-testid="save" id="save-btn">Save</button>
       <div id="main"><span>One</span><span>Two</span></div>

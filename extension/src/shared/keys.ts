@@ -1,4 +1,4 @@
-// Keyboard rules (spec 5.5): pure helpers so they can be unit-tested.
+// Keyboard rules (see ARCHITECTURE.md): pure helpers so they can be unit-tested.
 
 export type Action =
   | "mouse"

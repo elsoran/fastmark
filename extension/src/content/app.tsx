@@ -468,7 +468,7 @@ const RESET = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5";
 const CLOSE = "M6 6l12 12M18 6L6 18";
 
 /**
- * The viewport toolbar (spec 5.3), like a browser's device toolbar: three
+ * The viewport toolbar (ARCHITECTURE.md: Viewport), like a browser's device toolbar: three
  * presets, width × height, device mode, rotate and reset. Sizes are emulated
  * inside the tab and scaled to fit; the window is never resized.
  */
