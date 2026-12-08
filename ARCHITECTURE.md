@@ -59,11 +59,6 @@ OS installers.
   extension zip into `<data dir>/extension`, in place, so a reviewer loads it
   once and only clicks Reload after updates. The manifest `key` keeps the ID
   stable. Unpacking is done in Go so no `unzip` is needed.
-- **Rename migration.** Fastmark was called Glassmark before 0.1.2.
-  `fastmark install` moves an old install's items, screenshots and update
-  channel into the new data folder, removes the `dev.glassmark.bridge`
-  registrations and deletes the old folder (on Windows, after the old app
-  exits).
 - **Data.** `~/.fastmark/` or `%LOCALAPPDATA%\Fastmark\`: `fastmark.db` (SQLite
   through a pure-Go driver, no CGO) and `blobs/` (screenshots). Resolved items
   older than the retention setting are purged. Nothing is written to the

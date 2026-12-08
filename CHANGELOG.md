@@ -2,7 +2,7 @@
 
 ## 0.1.2
 
-- Glassmark is now **Fastmark**. Installing or updating moves your saved items to the new folder and removes the old app; then remove the old extension and load the `extension` folder from the new location (Windows: `%LOCALAPPDATA%\Fastmark\extension`).
+- Renamed from Glassmark to **Fastmark**: new app and CLI name, data folder, native host and repository. Existing installs need a fresh install of the app and extension.
 - Viewport sizes have a toolbar at the top (`W` or the toolbar button): Mobile, Tablet and Desktop presets, width × height, Device mode, Rotate and Reset. Size changes keep working after the browser pauses the extension in the background, and failures say why.
 - One editor box for every tool, notes and Reopen: same heading, field and Cancel / Save buttons.
 - Panel window: drag it anywhere, resize it, pin it so it opens by itself on that site, or dock it back on the right.

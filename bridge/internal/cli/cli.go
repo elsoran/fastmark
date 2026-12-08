@@ -313,22 +313,6 @@ func installCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "Extension unpacked to %s\n", dir)
 	}
-	// Take over an install from before the rename (Glassmark).
-	m, errs := install.MigrateLegacy(install.DefaultEnv(), Home())
-	for _, err := range errs {
-		fmt.Fprintln(stderr, "warning: moving the old Glassmark install:", err)
-	}
-	if m.Found {
-		if !install.SamePath(filepath.Dir(self()), m.Dir) {
-			if err := removeLegacy(m.Dir); err != nil {
-				fmt.Fprintf(stderr, "warning: could not remove %s: %v\n", m.Dir, err)
-			}
-		}
-		if m.MovedData {
-			fmt.Fprintf(stdout, "Moved saved items from %s to %s\n", m.Dir, Home())
-		}
-		fmt.Fprintf(stdout, "Glassmark is now Fastmark. Remove the old extension and load %s instead.\n", install.ExtensionDir(Home()))
-	}
 	res, err := install.Install(install.DefaultEnv(), self(), *id)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

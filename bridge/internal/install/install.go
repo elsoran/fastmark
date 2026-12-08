@@ -21,7 +21,6 @@ type Browser struct {
 	UserData string // user data directory (profiles live here)
 	Manifest string // directory for the manifest file ("" on Windows)
 	RegKey   string // Windows: HKCU key path for the host ("" elsewhere)
-	Host     string // native host name ("" means HostName)
 }
 
 // Env lets tests point everything at a temporary directory.
@@ -37,17 +36,7 @@ func DefaultEnv() Env {
 }
 
 // Browsers lists the supported browsers for the environment's OS.
-func Browsers(e Env) []Browser { return browsersFor(e, HostName) }
-
-func browsersFor(e Env, host string) []Browser {
-	out := browserList(e, host)
-	for i := range out {
-		out[i].Host = host
-	}
-	return out
-}
-
-func browserList(e Env, host string) []Browser {
+func Browsers(e Env) []Browser {
 	switch e.GOOS {
 	case "darwin":
 		as := filepath.Join(e.Home, "Library", "Application Support")
@@ -76,7 +65,7 @@ func browserList(e Env, host string) []Browser {
 		}
 		var out []Browser
 		for _, b := range list {
-			out = append(out, Browser{Name: b.name, UserData: filepath.Join(e.LocalAppData, b.data), RegKey: b.reg + `\NativeMessagingHosts\` + host})
+			out = append(out, Browser{Name: b.name, UserData: filepath.Join(e.LocalAppData, b.data), RegKey: b.reg + `\NativeMessagingHosts\` + HostName})
 		}
 		return out
 	default:
@@ -107,14 +96,10 @@ func (b Browser) Installed() bool {
 // ManifestPath is where the manifest file goes. On Windows it sits next to
 // the binary and the registry points at it.
 func (b Browser) ManifestPath(binDir string) string {
-	host := b.Host
-	if host == "" {
-		host = HostName
-	}
 	if b.RegKey != "" {
-		return filepath.Join(binDir, host+".json")
+		return filepath.Join(binDir, HostName+".json")
 	}
-	return filepath.Join(b.Manifest, host+".json")
+	return filepath.Join(b.Manifest, HostName+".json")
 }
 
 // Manifest is the native messaging host manifest.
@@ -182,11 +167,9 @@ func Install(e Env, binary, extensionID string) ([]Result, error) {
 }
 
 // Uninstall removes manifests (and registry keys) for all browsers.
-func Uninstall(e Env, binDir string) []error { return uninstallHost(e, binDir, HostName) }
-
-func uninstallHost(e Env, binDir, host string) []error {
+func Uninstall(e Env, binDir string) []error {
 	var errs []error
-	for _, b := range browsersFor(e, host) {
+	for _, b := range Browsers(e) {
 		if b.RegKey != "" {
 			if err := deleteRegistry(b.RegKey); err != nil {
 				errs = append(errs, err)
@@ -234,7 +217,7 @@ func Inspect(e Env, binary, extensionID string) []Check {
 		}
 		c := Check{Browser: b, Path: b.ManifestPath(filepath.Dir(binary))}
 		if b.RegKey != "" {
-			if p, err := getRegistry(b.RegKey); err != nil || !SamePath(p, c.Path) {
+			if p, err := getRegistry(b.RegKey); err != nil || !samePath(p, c.Path) {
 				c.Problem = "registry key missing or points elsewhere"
 				out = append(out, c)
 				continue
@@ -249,7 +232,7 @@ func Inspect(e Env, binary, extensionID string) []Check {
 			c.Problem = "manifest is not valid JSON"
 		case m.Name != HostName || m.Type != "stdio":
 			c.Problem = "manifest has the wrong name or type"
-		case !SamePath(m.Path, binary):
+		case !samePath(m.Path, binary):
 			c.Problem = "manifest points to " + m.Path
 		case len(m.AllowedOrigins) != 1 || m.AllowedOrigins[0] != Origin(extensionID):
 			c.Problem = "manifest allows the wrong extension"
@@ -261,7 +244,7 @@ func Inspect(e Env, binary, extensionID string) []Check {
 	return out
 }
 
-func SamePath(a, b string) bool {
+func samePath(a, b string) bool {
 	ca, _ := filepath.Abs(a)
 	cb, _ := filepath.Abs(b)
 	if runtime.GOOS == "windows" {
