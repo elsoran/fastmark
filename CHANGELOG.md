@@ -2,6 +2,7 @@
 
 ## 0.1.2
 
+- Glassmark is now **Fastmark**. Installing or updating moves your saved items to the new folder and removes the old app; then remove the old extension and load the `extension` folder from the new location (Windows: `%LOCALAPPDATA%\Fastmark\extension`).
 - Viewport sizes have a toolbar at the top (`W` or the toolbar button): Mobile, Tablet and Desktop presets, width × height, Device mode, Rotate and Reset. Size changes keep working after the browser pauses the extension in the background, and failures say why.
 - One editor box for every tool, notes and Reopen: same heading, field and Cancel / Save buttons.
 - Panel window: drag it anywhere, resize it, pin it so it opens by itself on that site, or dock it back on the right.
@@ -15,17 +16,17 @@
 - Comments and picks skip empty full-screen overlay layers (modal masks) and use what is under them.
 - The toolbar and panel no longer blink when a mark is saved.
 - Tunnel restarts back off further (up to 5 minutes) and stop after 8 failed tries, to go easy on Cloudflare's free service.
-- `glassmark update --prerelease` follows prereleases. The installer unpacks the extension into a fixed folder, so after an update you only click Reload.
+- `fastmark update --prerelease` follows prereleases. The installer unpacks the extension into a fixed folder, so after an update you only click Reload.
 
 ## 0.1.1
 
-- Update notice: while a session runs, the app checks GitHub once a day and the side panel says when a newer release is out. `glassmark update` installs it after checking its signature. Rerun the installer once to get this command.
+- Update notice: while a session runs, the app checks GitHub once a day and the side panel says when a newer release is out. `fastmark update` installs it after checking its signature. Rerun the installer once to get this command.
 - Toolbar: modes are icon toggles; with none on, the page works as normal. The Mouse button, Send button and viewport size readout are gone (Send is in the panel and on `S`).
 - Shorter text in the panel, toasts and popovers.
 - Item details always show the full target selector, and selectors on deeply nested pages are much shorter.
 - Every item needs a comment, and item details label it `Comment:`.
 - Blur boxes no longer show their dashed outline in screenshots.
-- Shortcuts no longer fire while typing in Glassmark's own fields, the panel button opens the side panel, and viewport sizes render inside the tab instead of resizing the window.
+- Shortcuts no longer fire while typing in Fastmark's own fields, the panel button opens the side panel, and viewport sizes render inside the tab instead of resizing the window.
 
 ## 0.1.0
 

@@ -53,7 +53,7 @@ export function isEditableTarget(path: EventTarget[]): boolean {
       return false;
     }
     if (el.isContentEditable) return true;
-    if (el.dataset && el.dataset.glassmarkField !== undefined) return true;
+    if (el.dataset && el.dataset.fastmarkField !== undefined) return true;
   }
   return false;
 }
@@ -70,9 +70,9 @@ export function buildKeyMap(keys: Record<string, string>): Map<string, Action> {
 }
 
 /**
- * The event path for a key event, seen from outside Glassmark's shadow root.
+ * The event path for a key event, seen from outside Fastmark's shadow root.
  * A closed shadow root hides its nodes from composedPath() for listeners on
- * the page (the path starts at the host), so the focused Glassmark field is
+ * the page (the path starts at the host), so the focused Fastmark field is
  * added back from the root's activeElement, through nested shadow roots.
  */
 export function keyEventPath(
@@ -99,7 +99,7 @@ export interface KeyState {
 }
 
 /**
- * Decide whether Glassmark handles a keydown. Returns the action, or null to
+ * Decide whether Fastmark handles a keydown. Returns the action, or null to
  * leave the event to the page. Mode-specific keys (draw tools, pick arrows,
  * text toggle) are handled by the active mode before this.
  */

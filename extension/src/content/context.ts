@@ -276,7 +276,7 @@ export function isBackdrop(el: Element, vw = innerWidth, vh = innerHeight): bool
   return true;
 }
 
-/** Topmost page element at a viewport point, skipping Glassmark's own UI and empty backdrop layers. */
+/** Topmost page element at a viewport point, skipping Fastmark's own UI and empty backdrop layers. */
 export function elementAt(x: number, y: number, host: Element): Element | null {
   const all = document.elementsFromPoint(x, y).filter((el) => el !== host && !host.contains(el));
   for (const [i, el] of all.entries()) {

@@ -51,8 +51,8 @@ func releaseServer(t *testing.T, tag string, hits *int32) *httptest.Server {
 		fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://example.com/releases/%s"}`, tag, tag)
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("GLASSMARK_UPDATE_URL", srv.URL)
-	t.Setenv("GLASSMARK_NO_UPDATE_CHECK", "")
+	t.Setenv("FASTMARK_UPDATE_URL", srv.URL)
+	t.Setenv("FASTMARK_NO_UPDATE_CHECK", "")
 	return srv
 }
 
@@ -83,7 +83,7 @@ func TestCheckDisabled(t *testing.T) {
 	if Check(context.Background(), http.DefaultClient, t.TempDir(), "dev", time.Now()) != nil {
 		t.Fatal("dev build checked")
 	}
-	t.Setenv("GLASSMARK_NO_UPDATE_CHECK", "1")
+	t.Setenv("FASTMARK_NO_UPDATE_CHECK", "1")
 	if Check(context.Background(), http.DefaultClient, t.TempDir(), "0.1.0", time.Now()) != nil || hits != 0 {
 		t.Fatal("check ran while disabled")
 	}
@@ -92,7 +92,7 @@ func TestCheckDisabled(t *testing.T) {
 func TestCheckFailureIsQuiet(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
-	t.Setenv("GLASSMARK_UPDATE_URL", srv.URL)
+	t.Setenv("FASTMARK_UPDATE_URL", srv.URL)
 	if Check(context.Background(), http.DefaultClient, t.TempDir(), "0.1.0", time.Now()) != nil {
 		t.Fatal("expected nil")
 	}
@@ -171,7 +171,7 @@ func TestLatestPrerelease(t *testing.T) {
 			{"tag_name":"nightly","html_url":"https://example.com/n"}]`))
 	}))
 	defer srv.Close()
-	t.Setenv("GLASSMARK_RELEASES_URL", srv.URL)
+	t.Setenv("FASTMARK_RELEASES_URL", srv.URL)
 	rel, err := Latest(context.Background(), srv.Client(), true)
 	if err != nil || rel.Version != "0.1.2-rc.10" {
 		t.Fatalf("%+v %v", rel, err)

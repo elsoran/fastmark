@@ -22,18 +22,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/agentapi"
-	"github.com/elsoran/glassmark/bridge/internal/item"
-	"github.com/elsoran/glassmark/bridge/internal/nm"
-	"github.com/elsoran/glassmark/bridge/internal/session"
-	"github.com/elsoran/glassmark/bridge/internal/store"
-	"github.com/elsoran/glassmark/bridge/internal/tunnel"
-	"github.com/elsoran/glassmark/bridge/internal/update"
+	"github.com/elsoran/fastmark/bridge/internal/agentapi"
+	"github.com/elsoran/fastmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/nm"
+	"github.com/elsoran/fastmark/bridge/internal/session"
+	"github.com/elsoran/fastmark/bridge/internal/store"
+	"github.com/elsoran/fastmark/bridge/internal/tunnel"
+	"github.com/elsoran/fastmark/bridge/internal/update"
 )
 
 // Config for one run.
 type Config struct {
-	Home           string   // data dir (~/.glassmark)
+	Home           string   // data dir (~/.fastmark)
 	Cloudflared    string   // path to cloudflared
 	AllowedOrigins []string // chrome-extension://<id>/ values the bridge accepts
 	Origin         string   // origin Chrome passed as the first argument
@@ -53,7 +53,7 @@ type Config struct {
 	CheckUpdate func(ctx context.Context) *update.Release
 }
 
-var ErrOrigin = errors.New("caller is not the Glassmark extension")
+var ErrOrigin = errors.New("caller is not the Fastmark extension")
 
 // State is the session.state payload.
 type State struct {
@@ -73,7 +73,7 @@ type State struct {
 
 // Prompt is the agent prompt the extension copies.
 func Prompt(link string) string {
-	return "Connect to my Glassmark review session: " + link + " Read it with curl, follow the instructions there, and wait for my feedback."
+	return "Connect to my Fastmark review session: " + link + " Read it with curl, follow the instructions there, and wait for my feedback."
 }
 
 // Payloads of extension → bridge messages (see protocol/fixtures).

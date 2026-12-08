@@ -1,24 +1,24 @@
-# Glassmark app installer for Windows.
-#   irm https://github.com/elsoran/glassmark/releases/latest/download/install.ps1 | iex
+# Fastmark app installer for Windows.
+#   irm https://github.com/elsoran/fastmark/releases/latest/download/install.ps1 | iex
 # Downloads the bridge and a pinned cloudflared, verifies both against the
-# signed checksum file, installs them in %LOCALAPPDATA%\Glassmark and registers
+# signed checksum file, installs them in %LOCALAPPDATA%\Fastmark and registers
 # the native messaging host for every installed Chromium browser.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$Repo = if ($env:GLASSMARK_REPO) { $env:GLASSMARK_REPO } else { 'elsoran/glassmark' }
+$Repo = if ($env:FASTMARK_REPO) { $env:FASTMARK_REPO } else { 'elsoran/fastmark' }
 # The release this script came from (the release workflow fills in the tag).
-$Base = if ($env:GLASSMARK_RELEASE_BASE) { $env:GLASSMARK_RELEASE_BASE } else { "https://github.com/$Repo/releases/download/__RELEASE_TAG__" }
-$ExtensionId = if ($env:GLASSMARK_EXTENSION_ID) { $env:GLASSMARK_EXTENSION_ID } else { 'aflgfjllgfpgcapimgbblemfebaifbfj' }
+$Base = if ($env:FASTMARK_RELEASE_BASE) { $env:FASTMARK_RELEASE_BASE } else { "https://github.com/$Repo/releases/download/__RELEASE_TAG__" }
+$ExtensionId = if ($env:FASTMARK_EXTENSION_ID) { $env:FASTMARK_EXTENSION_ID } else { 'aflgfjllgfpgcapimgbblemfebaifbfj' }
 $StoreUrl = "https://chromewebstore.google.com/detail/$ExtensionId"
-$Home_ = if ($env:GLASSMARK_HOME) { $env:GLASSMARK_HOME } else { Join-Path $env:LOCALAPPDATA 'Glassmark' }
-$Signer = 'glassmark-release'
+$Home_ = if ($env:FASTMARK_HOME) { $env:FASTMARK_HOME } else { Join-Path $env:LOCALAPPDATA 'Fastmark' }
+$Signer = 'fastmark-release'
 $PubKey = '__RELEASE_PUBKEY__'
 
-function Fail($msg) { Write-Host "glassmark install: $msg" -ForegroundColor Red; exit 1 }
+function Fail($msg) { Write-Host "fastmark install: $msg" -ForegroundColor Red; exit 1 }
 
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' { 'amd64' } 'ARM64' { 'arm64' } default { Fail "unsupported CPU $env:PROCESSOR_ARCHITECTURE" } }
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("glassmark-" + [Guid]::NewGuid())
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("fastmark-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 
 function Fetch($url, $out) {
@@ -32,13 +32,13 @@ function Fetch($url, $out) {
 }
 
 try {
-  Write-Host "Downloading Glassmark for windows/$arch..."
+  Write-Host "Downloading Fastmark for windows/$arch..."
   Fetch "$Base/SHA256SUMS" "$tmp\SHA256SUMS"
   Fetch "$Base/SHA256SUMS.sig" "$tmp\SHA256SUMS.sig"
   Fetch "$Base/cloudflared-version" "$tmp\cloudflared-version"
 
-  if ($env:GLASSMARK_SKIP_SIGNATURE -eq '1') {
-    Write-Host 'warning: signature check skipped (GLASSMARK_SKIP_SIGNATURE=1)'
+  if ($env:FASTMARK_SKIP_SIGNATURE -eq '1') {
+    Write-Host 'warning: signature check skipped (FASTMARK_SKIP_SIGNATURE=1)'
   } else {
     $sshKeygen = Get-Command ssh-keygen -ErrorAction SilentlyContinue
     if (-not $sshKeygen) { Fail 'ssh-keygen (OpenSSH client) is required to verify the release signature' }
@@ -59,19 +59,19 @@ try {
     if ($got -ne $sums[$name]) { Fail "checksum mismatch for $name" }
   }
 
-  $bin = "glassmark_windows_$arch.exe"
-  Fetch "$Base/$bin" "$tmp\glassmark.exe"
-  Verify $bin "$tmp\glassmark.exe"
+  $bin = "fastmark_windows_$arch.exe"
+  Fetch "$Base/$bin" "$tmp\fastmark.exe"
+  Verify $bin "$tmp\fastmark.exe"
 
   $cfver = (Get-Content "$tmp\cloudflared-version" -Raw).Trim()
   # cloudflared ships no Windows arm64 build; the amd64 one runs under emulation.
   $cfasset = "cloudflared-windows-amd64.exe"
-  $cfBase = if ($env:GLASSMARK_CLOUDFLARED_BASE) { $env:GLASSMARK_CLOUDFLARED_BASE } else { "https://github.com/cloudflare/cloudflared/releases/download/$cfver" }
+  $cfBase = if ($env:FASTMARK_CLOUDFLARED_BASE) { $env:FASTMARK_CLOUDFLARED_BASE } else { "https://github.com/cloudflare/cloudflared/releases/download/$cfver" }
   Fetch "$cfBase/$cfasset" "$tmp\cloudflared.exe"
   Verify $cfasset "$tmp\cloudflared.exe"
 
   # The extension, for loading unpacked: the app unpacks it into a fixed folder.
-  $extZip = $sums.Keys | Where-Object { $_ -match '^glassmark-extension-.*\.zip$' } | Select-Object -First 1
+  $extZip = $sums.Keys | Where-Object { $_ -match '^fastmark-extension-.*\.zip$' } | Select-Object -First 1
   $extArgs = @()
   if ($extZip) {
     Fetch "$Base/$extZip" "$tmp\extension.zip"
@@ -80,25 +80,25 @@ try {
   }
 
   New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
-  Move-Item -Force "$tmp\glassmark.exe" (Join-Path $Home_ 'glassmark.exe')
+  Move-Item -Force "$tmp\fastmark.exe" (Join-Path $Home_ 'fastmark.exe')
   Move-Item -Force "$tmp\cloudflared.exe" (Join-Path $Home_ 'cloudflared.exe')
-  # glassmark update checks new releases against this key.
+  # fastmark update checks new releases against this key.
   Set-Content -Path (Join-Path $Home_ 'allowed_signers') -Value "$Signer $PubKey" -Encoding ascii
   Write-Host "Installed to $Home_"
 
-  & (Join-Path $Home_ 'glassmark.exe') install --extension-id $ExtensionId @extArgs
+  & (Join-Path $Home_ 'fastmark.exe') install --extension-id $ExtensionId @extArgs
   switch ($LASTEXITCODE) {
-    0 { Write-Host 'Glassmark is ready. Open the extension to start a review session.' }
+    0 { Write-Host 'Fastmark is ready. Open the extension to start a review session.' }
     4 {
-      Write-Host 'Install the Glassmark extension to finish setup.'
+      Write-Host 'Install the Fastmark extension to finish setup.'
       if ($extZip) { Write-Host "To load it unpacked: open your browser's extensions page, turn on Developer mode, choose Load unpacked and pick $Home_\extension. After each update, click Reload there." }
-      if ($env:GLASSMARK_NO_OPEN -ne '1') { Start-Process $StoreUrl }
+      if ($env:FASTMARK_NO_OPEN -ne '1') { Start-Process $StoreUrl }
       Write-Host $StoreUrl
     }
     3 { Fail 'no supported browser found (Chrome, Edge, Brave, Chromium, Vivaldi)' }
-    default { Fail "registering with the browser failed (run $Home_\glassmark.exe doctor)" }
+    default { Fail "registering with the browser failed (run $Home_\fastmark.exe doctor)" }
   }
-  Write-Host "Command line: $Home_\glassmark.exe status | doctor | update | quit | uninstall"
+  Write-Host "Command line: $Home_\fastmark.exe status | doctor | update | quit | uninstall"
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

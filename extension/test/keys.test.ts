@@ -41,7 +41,7 @@ describe("resolveKey", () => {
     const ta = root.firstElementChild!;
     expect(isEditableTarget([ta, root, host, document.body])).toBe(true);
     const field = document.createElement("button");
-    field.dataset.glassmarkField = "";
+    field.dataset.fastmarkField = "";
     expect(isEditableTarget([field])).toBe(true);
   });
 

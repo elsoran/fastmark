@@ -1,6 +1,6 @@
 // Command tunnelstub stands in for cloudflared in end-to-end tests: it prints
 // the local target as the "public" URL (the bridge accepts loopback URLs only
-// when GLASSMARK_TUNNEL_STUB=1) and runs until killed.
+// when FASTMARK_TUNNEL_STUB=1) and runs until killed.
 package main
 
 import (

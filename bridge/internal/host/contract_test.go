@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
-	"github.com/elsoran/glassmark/bridge/internal/nm"
-	"github.com/elsoran/glassmark/bridge/internal/session"
+	"github.com/elsoran/fastmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/nm"
+	"github.com/elsoran/fastmark/bridge/internal/session"
 )
 
 const fixtures = "../../../protocol/fixtures"

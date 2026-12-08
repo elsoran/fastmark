@@ -3,8 +3,8 @@ dist/
 .output/
 .wxt/
 *.test
-/bridge/glassmark
-/bridge/glassmark.exe
+/bridge/fastmark
+/bridge/fastmark.exe
 test-results/
 playwright-report/
 e2e/test-results/

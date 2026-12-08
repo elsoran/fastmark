@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/item"
 	_ "modernc.org/sqlite"
 )
 
@@ -40,7 +40,7 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(blobs, 0o700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "glassmark.db")+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "fastmark.db")+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return nil, err
 	}

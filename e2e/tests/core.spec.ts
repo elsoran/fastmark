@@ -14,22 +14,22 @@ test("comment, send, and a full agent round trip", async () => {
   const page = await openSite(env);
   await arm(env, page);
   const root = overlay(page);
-  await expect(root.getByRole("toolbar", { name: "Glassmark" })).toBeVisible();
+  await expect(root.getByRole("toolbar", { name: "Fastmark" })).toBeVisible();
 
   // Opening the extension starts a session with a link and prompt.
   const link = await waitForLink(env);
   const s = await session(env);
-  expect(s!.prompt).toBe(`Connect to my Glassmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
+  expect(s!.prompt).toBe(`Connect to my Fastmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
   expect(s!.tunnel).toBe("up");
 
-  // Typing in page inputs never triggers Glassmark.
+  // Typing in page inputs never triggers Fastmark.
   await page.locator("#subject").click();
   await page.keyboard.type("cms");
   await expect(page.locator("#subject")).toHaveValue("cms");
   await expect(root.getByRole("button", { name: "Comment" })).toHaveAttribute("aria-pressed", "false");
   await page.locator("h1").click();
 
-  // Glassmark keys don't reach page shortcuts; other keys do.
+  // Fastmark keys don't reach page shortcuts; other keys do.
   await page.evaluate(() => ((window as unknown as { pageKeys: string[] }).pageKeys = []));
   await page.keyboard.press("c");
   await page.keyboard.press("x");
@@ -129,10 +129,10 @@ test("reopen sends the item back with a note", async () => {
 test("toolbar stays above a modal dialog", async () => {
   const page = await openSite(env);
   await arm(env, page);
-  await expect(overlay(page).getByRole("toolbar", { name: "Glassmark" })).toBeVisible();
+  await expect(overlay(page).getByRole("toolbar", { name: "Fastmark" })).toBeVisible();
   await page.click("#open-dialog");
   await expect(page.locator("#dlg")).toBeVisible();
-  // Read the browser's top-layer order: Glassmark's stage must be last (topmost).
+  // Read the browser's top-layer order: Fastmark's stage must be last (topmost).
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
   await expect
@@ -155,9 +155,9 @@ test("hide markup and help", async () => {
   await arm(env, page);
   const root = overlay(page);
   await page.keyboard.press("?");
-  await expect(root.getByRole("dialog", { name: "Glassmark keys" })).toBeVisible();
+  await expect(root.getByRole("dialog", { name: "Fastmark keys" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(root.getByRole("dialog", { name: "Glassmark keys" })).toBeHidden();
+  await expect(root.getByRole("dialog", { name: "Fastmark keys" })).toBeHidden();
   await page.keyboard.press("h");
   await expect(root.locator(".stage")).toHaveAttribute("data-hidden", "");
 });

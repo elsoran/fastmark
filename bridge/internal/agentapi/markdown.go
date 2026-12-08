@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/item"
 )
 
 // Index and item text follow spec 8.1 and 8.2. Keep them this short.
@@ -79,7 +79,7 @@ func renderIndex(items []*item.Item, allowAsk bool) string {
 		names = append(names, s)
 	}
 	sort.Strings(names)
-	head := "# Glassmark review"
+	head := "# Fastmark review"
 	if len(names) > 0 {
 		head += " · " + oneLine(strings.Join(names, ", "), 120)
 	}

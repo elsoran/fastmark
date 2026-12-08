@@ -3,7 +3,7 @@ name: ci
 # Actions minutes are limited, so CI runs only when it is needed:
 # - pull requests to main that change code (not docs), on Linux only;
 # - by hand on all three OSes, before a release:
-#     gh workflow run ci -R elsoran/glassmark --ref main
+#     gh workflow run ci -R elsoran/fastmark --ref main
 # Pushes to main don't run it again (the pull request already did), draft pull
 # requests are skipped, and a new push cancels the run it replaces.
 on:
@@ -57,11 +57,11 @@ jobs:
       - name: test
         run: go test -race -count=1 ./...
       - name: build
-        run: go build -o "$RUNNER_TEMP/glassmark$([ "$RUNNER_OS" = Windows ] && echo .exe || true)" ./cmd/glassmark
+        run: go build -o "$RUNNER_TEMP/fastmark$([ "$RUNNER_OS" = Windows ] && echo .exe || true)" ./cmd/fastmark
       - name: install script
         if: runner.os != 'Windows'
         working-directory: .
-        run: install/test-install.sh "$RUNNER_TEMP/glassmark"
+        run: install/test-install.sh "$RUNNER_TEMP/fastmark"
 
   extension:
     if: ${{ !github.event.pull_request.draft }}

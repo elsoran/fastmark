@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests install.sh against a local fake release: happy path, then tampered
 # binary, tampered checksums and a bad signature must all be rejected.
-# Usage: install/test-install.sh <path-to-glassmark-binary>
+# Usage: install/test-install.sh <path-to-fastmark-binary>
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 bin="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -12,7 +12,7 @@ case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; *) arch=arm64 ;; esac
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
 rel="$work/release"; cf="$work/cf"; mkdir -p "$rel" "$cf"
-cp "$bin" "$rel/glassmark_${os}_${arch}"
+cp "$bin" "$rel/fastmark_${os}_${arch}"
 printf '#!/bin/sh\necho "cloudflared version test"\n' > "$work/cloudflared"
 chmod +x "$work/cloudflared"
 if [ "$os" = darwin ]; then
@@ -21,15 +21,15 @@ else
   cp "$work/cloudflared" "$cf/cloudflared-linux-$arch"; cfasset="cloudflared-linux-$arch"
 fi
 echo "2026.12.0" > "$rel/cloudflared-version"
-ssh-keygen -q -t ed25519 -N '' -C glassmark-release -f "$work/key"
+ssh-keygen -q -t ed25519 -N '' -C fastmark-release -f "$work/key"
 sign() {
   rm -f "$rel/SHA256SUMS.sig"
   ssh-keygen -q -Y sign -f "$work/key" -n file "$rel/SHA256SUMS" >/dev/null 2>&1
 }
 mkdir -p "$work/ext"; echo '{"manifest_version":3}' > "$work/ext/manifest.json"; echo 'x' > "$work/ext/background.js"
-(cd "$work/ext" && zip -q "$rel/glassmark-extension-0.0.1.zip" manifest.json background.js)
-printf '%s  %s\n%s  %s\n%s  %s\n' "$(sha "$rel/glassmark_${os}_${arch}")" "glassmark_${os}_${arch}" "$(sha "$cf/$cfasset")" "$cfasset" \
-  "$(sha "$rel/glassmark-extension-0.0.1.zip")" "glassmark-extension-0.0.1.zip" > "$rel/SHA256SUMS"
+(cd "$work/ext" && zip -q "$rel/fastmark-extension-0.0.1.zip" manifest.json background.js)
+printf '%s  %s\n%s  %s\n%s  %s\n' "$(sha "$rel/fastmark_${os}_${arch}")" "fastmark_${os}_${arch}" "$(sha "$cf/$cfasset")" "$cfasset" \
+  "$(sha "$rel/fastmark-extension-0.0.1.zip")" "fastmark-extension-0.0.1.zip" > "$rel/SHA256SUMS"
 sign
 pub="$(cut -d' ' -f1,2 "$work/key.pub")"
 sed "s|__RELEASE_PUBKEY__|$pub|" "$here/install.sh" > "$work/install.sh"
@@ -40,30 +40,30 @@ run() {
     darwin) mkdir -p "$home/Library/Application Support/Google/Chrome/Default" ;;
     *) mkdir -p "$home/.config/google-chrome/Default" ;;
   esac
-  HOME="$home" GLASSMARK_HOME="$home/.glassmark" GLASSMARK_RELEASE_BASE="file://$rel" \
-    GLASSMARK_CLOUDFLARED_BASE="file://$cf" GLASSMARK_NO_OPEN=1 sh "$work/install.sh" > "$work/out-$1" 2>&1
+  HOME="$home" FASTMARK_HOME="$home/.fastmark" FASTMARK_RELEASE_BASE="file://$rel" \
+    FASTMARK_CLOUDFLARED_BASE="file://$cf" FASTMARK_NO_OPEN=1 sh "$work/install.sh" > "$work/out-$1" 2>&1
 }
 fail() { echo "FAIL: $*"; cat "$work/out-$2" 2>/dev/null; exit 1; }
 
 run ok || fail "happy path" ok
-grep -q "Install the Glassmark extension to finish setup." "$work/out-ok" || fail "store prompt missing" ok
+grep -q "Install the Fastmark extension to finish setup." "$work/out-ok" || fail "store prompt missing" ok
 case "$os" in
-  darwin) m="$work/home-ok/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.glassmark.bridge.json" ;;
-  *) m="$work/home-ok/.config/google-chrome/NativeMessagingHosts/dev.glassmark.bridge.json" ;;
+  darwin) m="$work/home-ok/Library/Application Support/Google/Chrome/NativeMessagingHosts/dev.fastmark.bridge.json" ;;
+  *) m="$work/home-ok/.config/google-chrome/NativeMessagingHosts/dev.fastmark.bridge.json" ;;
 esac
 [ -f "$m" ] || fail "manifest not written" ok
 grep -q "chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/" "$m" || fail "manifest origin" ok
-[ -x "$work/home-ok/.glassmark/bin/cloudflared" ] || fail "cloudflared not installed" ok
-grep -q "^glassmark-release ssh-ed25519 " "$work/home-ok/.glassmark/bin/allowed_signers" || fail "release key not recorded" ok
-[ -f "$work/home-ok/.glassmark/extension/manifest.json" ] || fail "extension not unpacked" ok
+[ -x "$work/home-ok/.fastmark/bin/cloudflared" ] || fail "cloudflared not installed" ok
+grep -q "^fastmark-release ssh-ed25519 " "$work/home-ok/.fastmark/bin/allowed_signers" || fail "release key not recorded" ok
+[ -f "$work/home-ok/.fastmark/extension/manifest.json" ] || fail "extension not unpacked" ok
 grep -q "Load unpacked" "$work/out-ok" || fail "unpacked hint missing" ok
 echo "ok: happy path"
 
-cp "$rel/glassmark_${os}_${arch}" "$work/good"
-printf 'x' >> "$rel/glassmark_${os}_${arch}"
+cp "$rel/fastmark_${os}_${arch}" "$work/good"
+printf 'x' >> "$rel/fastmark_${os}_${arch}"
 if run tampered; then fail "tampered binary accepted" tampered; fi
 grep -q "checksum mismatch" "$work/out-tampered" || fail "wrong error for tampered binary" tampered
-cp "$work/good" "$rel/glassmark_${os}_${arch}"
+cp "$work/good" "$rel/fastmark_${os}_${arch}"
 echo "ok: tampered binary rejected"
 
 cp "$rel/SHA256SUMS" "$work/sums"
@@ -88,9 +88,9 @@ grep -q "checksum mismatch for $cfasset" "$work/out-badcf" || fail "wrong error 
 cp "$work/goodcf" "$cf/$cfasset"
 echo "ok: tampered cloudflared rejected"
 
-cp "$rel/glassmark-extension-0.0.1.zip" "$work/extzip"
-printf 'z' >> "$rel/glassmark-extension-0.0.1.zip"
+cp "$rel/fastmark-extension-0.0.1.zip" "$work/extzip"
+printf 'z' >> "$rel/fastmark-extension-0.0.1.zip"
 if run badext; then fail "tampered extension accepted" badext; fi
-grep -q "checksum mismatch for glassmark-extension-0.0.1.zip" "$work/out-badext" || fail "wrong error for extension" badext
-cp "$work/extzip" "$rel/glassmark-extension-0.0.1.zip"
+grep -q "checksum mismatch for fastmark-extension-0.0.1.zip" "$work/out-badext" || fail "wrong error for extension" badext
+cp "$work/extzip" "$rel/fastmark-extension-0.0.1.zip"
 echo "ok: tampered extension rejected"

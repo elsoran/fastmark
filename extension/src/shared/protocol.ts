@@ -1,7 +1,7 @@
 // Extension ⇄ bridge native messaging protocol (spec 7).
 import type { Item } from "./item";
 
-export const HOST_NAME = "dev.glassmark.bridge";
+export const HOST_NAME = "dev.fastmark.bridge";
 export const PROTOCOL_VERSION = 1;
 
 export type MessageType =

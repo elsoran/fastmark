@@ -1,11 +1,11 @@
-// Command glassmark is the Glassmark bridge: the native messaging host the
+// Command fastmark is the Fastmark bridge: the native messaging host the
 // extension starts, and a small CLI.
 package main
 
 import (
 	"os"
 
-	"github.com/elsoran/glassmark/bridge/internal/cli"
+	"github.com/elsoran/fastmark/bridge/internal/cli"
 )
 
 func main() {

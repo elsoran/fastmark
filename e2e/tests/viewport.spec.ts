@@ -17,7 +17,7 @@ test("presets below 500px emulate; steps, exact device, and restore", async () =
   await arm(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
-  const bar = root.getByRole("toolbar", { name: "Glassmark" });
+  const bar = root.getByRole("toolbar", { name: "Fastmark" });
   const start = await inner(page);
 
   await page.keyboard.press("1");
@@ -66,7 +66,7 @@ test("wide widths render inside the tab without resizing the window", async () =
   const page = await openSite(env);
   await arm(env, page);
   await waitForLink(env);
-  const bar = overlay(page).getByRole("toolbar", { name: "Glassmark" });
+  const bar = overlay(page).getByRole("toolbar", { name: "Fastmark" });
   const windowSize = () => env.sw.evaluate(async () => (await chrome.windows.getAll()).map((w) => [w.width, w.height, w.left, w.top, w.state]));
   const before = await windowSize();
   const start = await inner(page);

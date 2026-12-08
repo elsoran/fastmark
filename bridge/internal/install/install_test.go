@@ -22,7 +22,7 @@ func TestInstallWritesOnlyForInstalledBrowsers(t *testing.T) {
 			chrome, brave := bs[0], bs[4]
 			os.MkdirAll(filepath.Join(chrome.UserData, "Default", "Extensions", extID), 0o755)
 			os.MkdirAll(filepath.Join(brave.UserData, "Profile 2"), 0o755)
-			bin := filepath.Join(home, ".glassmark", "bin", "glassmark")
+			bin := filepath.Join(home, ".fastmark", "bin", "fastmark")
 			res, err := Install(e, bin, extID)
 			if err != nil {
 				t.Fatal(err)
@@ -69,7 +69,7 @@ func TestRejectsBadExtensionID(t *testing.T) {
 
 func TestWindowsLayout(t *testing.T) {
 	bs := Browsers(Env{GOOS: "windows", LocalAppData: `C:\Users\u\AppData\Local`})
-	if bs[0].RegKey != `Software\Google\Chrome\NativeMessagingHosts\dev.glassmark.bridge` {
+	if bs[0].RegKey != `Software\Google\Chrome\NativeMessagingHosts\dev.fastmark.bridge` {
 		t.Fatal(bs[0].RegKey)
 	}
 }

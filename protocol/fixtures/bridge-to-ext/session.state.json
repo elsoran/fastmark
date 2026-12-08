@@ -4,7 +4,7 @@
   "payload": {
     "sessionId": "9f2c1a7b3d4e5f60",
     "link": "https://quiet-river-1234.trycloudflare.com/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/",
-    "prompt": "Connect to my Glassmark review session: https://quiet-river-1234.trycloudflare.com/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/ Read it with curl, follow the instructions there, and wait for my feedback.",
+    "prompt": "Connect to my Fastmark review session: https://quiet-river-1234.trycloudflare.com/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/ Read it with curl, follow the instructions there, and wait for my feedback.",
     "tunnel": "up",
     "localOnly": false,
     "agentConnected": true,
@@ -14,7 +14,7 @@
     "ended": false,
     "update": {
       "version": "0.2.0",
-      "url": "https://github.com/elsoran/glassmark/releases/tag/v0.2.0"
+      "url": "https://github.com/elsoran/fastmark/releases/tag/v0.2.0"
     }
   }
 }

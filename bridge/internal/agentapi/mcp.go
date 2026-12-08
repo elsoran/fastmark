@@ -56,7 +56,7 @@ func toolErr(err error) (*mcp.CallToolResult, any, error) {
 
 func (s *Server) newMCPServer() *mcp.Server {
 	allowAsk := s.Sess.Settings().AllowQuestions
-	srv := mcp.NewServer(&mcp.Implementation{Name: "glassmark", Version: Version}, &mcp.ServerOptions{Instructions: Instructions(allowAsk)})
+	srv := mcp.NewServer(&mcp.Implementation{Name: "fastmark", Version: Version}, &mcp.ServerOptions{Instructions: Instructions(allowAsk)})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_feedback", Description: "The session's index: open items and how to work on them."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {

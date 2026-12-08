@@ -24,11 +24,11 @@ export function listenForErrors(): void {
   listening = true;
   addEventListener("message", (e) => {
     if (e.source !== window) return;
-    const d = e.data as { __glassmark?: string; entry?: CapturedError; entries?: CapturedError[] };
-    if (d?.__glassmark === "error" && d.entry) add([d.entry]);
-    if (d?.__glassmark === "errors" && d.entries) add(d.entries);
+    const d = e.data as { __fastmark?: string; entry?: CapturedError; entries?: CapturedError[] };
+    if (d?.__fastmark === "error" && d.entry) add([d.entry]);
+    if (d?.__fastmark === "errors" && d.entries) add(d.entries);
   });
-  window.postMessage({ __glassmark: "errors?" }, "*");
+  window.postMessage({ __fastmark: "errors?" }, "*");
 }
 
 function valid(e: CapturedError): boolean {
@@ -140,7 +140,7 @@ function unhide(els: (HTMLElement | SVGElement)[]): void {
 }
 
 /**
- * Capture the visible tab and crop. Glassmark UI is hidden during capture,
+ * Capture the visible tab and crop. Fastmark UI is hidden during capture,
  * except an element passed in `keep` (draw strokes being captured). With the
  * overlay's `root`, only the parts that overlap the crop are hidden.
  */
@@ -162,7 +162,7 @@ export async function screenshot(host: HTMLElement, rect: Rect, opts: { keep?: H
       req: { rect, viewportWidth: innerWidth, redact: redactions(), ...(opts.mark ? { mark: opts.mark } : {}) },
     });
     if (!r?.dataUrl) {
-      if (__DEV__) console.warn("glassmark: screenshot skipped:", r?.error);
+      if (__DEV__) console.warn("fastmark: screenshot skipped:", r?.error);
       return null;
     }
     return { dataUrl: r.dataUrl, width: r.width!, height: r.height! };

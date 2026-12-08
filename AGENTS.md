@@ -3,7 +3,7 @@
 Onboarding for coding agents (and humans) working on this repository. Read this
 first, then the docs it points to for the part you are changing.
 
-## What Glassmark is
+## What Fastmark is
 
 A Chrome MV3 extension for marking up live websites (comments, picks, drawings,
 text edits, viewport sizes, screenshots, browser errors), plus a small Go
@@ -18,8 +18,8 @@ a new secret and tunnel; both end with the session.
 | --- | --- |
 | `docs/SPEC.md` | The specification. Behaviour must match it. |
 | `docs/DECISIONS.md` | Choices the spec left open, and why. Newest last. |
-| `bridge/` | Go module `github.com/elsoran/glassmark/bridge` (Go 1.27). |
-| `bridge/cmd/glassmark` | The `glassmark` CLI and native messaging host. |
+| `bridge/` | Go module `github.com/elsoran/fastmark/bridge` (Go 1.27). |
+| `bridge/cmd/fastmark` | The `fastmark` CLI and native messaging host. |
 | `bridge/cmd/tunnelstub` | Local stand-in for cloudflared, used by e2e tests. |
 | `bridge/internal/nm` | Native messaging framing (1 MB outgoing limit). |
 | `bridge/internal/host` | Host runtime; `contract_test.go` checks `protocol/` fixtures. |
@@ -92,6 +92,6 @@ Pushes to main and docs-only changes don't run CI.
 ## Testing the product by hand
 
 `cd extension && npm run build:dev` builds an unpacked extension with an open
-shadow root for inspection. `go build ./cmd/glassmark` in `bridge/` builds the
-app; `glassmark install` (what the install scripts run) registers it with your browsers. See the README for
+shadow root for inspection. `go build ./cmd/fastmark` in `bridge/` builds the
+app; `fastmark install` (what the install scripts run) registers it with your browsers. See the README for
 sessions, keys and handing off to an agent.

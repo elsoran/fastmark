@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const repo = path.resolve(here, "..", "..");
 const exe = process.platform === "win32" ? ".exe" : "";
 export const EXTENSION_ID = "aflgfjllgfpgcapimgbblemfebaifbfj";
-const HOST = "dev.glassmark.bridge";
+const HOST = "dev.fastmark.bridge";
 
 export interface Env {
   ctx: BrowserContext;
@@ -25,13 +25,13 @@ export interface Env {
 
 let built = false;
 export function buildAll(): { bridge: string; stub: string; ext: string } {
-  const bin = path.join(os.tmpdir(), "glassmark-e2e-bin");
-  const bridge = path.join(bin, `glassmark${exe}`);
+  const bin = path.join(os.tmpdir(), "fastmark-e2e-bin");
+  const bridge = path.join(bin, `fastmark${exe}`);
   const stub = path.join(bin, `tunnelstub${exe}`);
   const ext = path.join(repo, "extension", "dist");
   if (!built && !process.env.E2E_SKIP_BUILD) {
     fs.mkdirSync(bin, { recursive: true });
-    execFileSync("go", ["build", "-o", bridge, "./cmd/glassmark"], { cwd: path.join(repo, "bridge"), stdio: "inherit" });
+    execFileSync("go", ["build", "-o", bridge, "./cmd/fastmark"], { cwd: path.join(repo, "bridge"), stdio: "inherit" });
     execFileSync("go", ["build", "-o", stub, "./cmd/tunnelstub"], { cwd: path.join(repo, "bridge"), stdio: "inherit" });
     execFileSync("npm", ["run", "build:e2e"], { cwd: path.join(repo, "extension"), stdio: "inherit", shell: process.platform === "win32" });
     built = true;
@@ -80,7 +80,7 @@ export function registerHost(env: Env): void {
 }
 
 function register(udd: string, bridge: string, extensionId = EXTENSION_ID): void {
-  const manifest = JSON.stringify({ name: HOST, description: "Glassmark bridge (test)", path: bridge, type: "stdio", allowed_origins: [`chrome-extension://${extensionId}/`] });
+  const manifest = JSON.stringify({ name: HOST, description: "Fastmark bridge (test)", path: bridge, type: "stdio", allowed_origins: [`chrome-extension://${extensionId}/`] });
   const dir = path.join(udd, "NativeMessagingHosts");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${HOST}.json`);
@@ -105,9 +105,9 @@ export async function launch(opts: { extensionId?: string; settings?: Record<str
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-size=1280,900", "--host-resolver-rules=MAP *.test 127.0.0.1"],
     env: {
       ...process.env,
-      GLASSMARK_HOME: home,
-      GLASSMARK_CLOUDFLARED: stub,
-      GLASSMARK_TUNNEL_STUB: "1",
+      FASTMARK_HOME: home,
+      FASTMARK_CLOUDFLARED: stub,
+      FASTMARK_TUNNEL_STUB: "1",
       TUNNELSTUB_PIDFILE: path.join(home, "stub.pid"),
       ...opts.env,
     } as Record<string, string>,
@@ -116,7 +116,7 @@ export async function launch(opts: { extensionId?: string; settings?: Record<str
   sw ??= await ctx.waitForEvent("serviceworker");
   if (opts.settings) {
     // Through the service worker, so its in-memory settings change too.
-    await sw.evaluate((s) => (self as unknown as { glassmarkTest: { settings(p: object): Promise<void> } }).glassmarkTest.settings(s), opts.settings);
+    await sw.evaluate((s) => (self as unknown as { fastmarkTest: { settings(p: object): Promise<void> } }).fastmarkTest.settings(s), opts.settings);
   }
   return {
     ctx,
@@ -147,12 +147,12 @@ export async function arm(env: Env, page: Page): Promise<void> {
   const id = await tabIdOf(env, page);
   // The welcome tab opens on install and takes focus; captures need the page in front.
   await page.bringToFront();
-  await env.sw.evaluate((tabId) => (self as unknown as { glassmarkTest: { toggleArm(id: number): Promise<void> } }).glassmarkTest.toggleArm(tabId), id);
-  await page.locator("glassmark-root").waitFor({ state: "attached" });
+  await env.sw.evaluate((tabId) => (self as unknown as { fastmarkTest: { toggleArm(id: number): Promise<void> } }).fastmarkTest.toggleArm(tabId), id);
+  await page.locator("fastmark-root").waitFor({ state: "attached" });
 }
 
 export async function session(env: Env): Promise<{ link: string; prompt: string; tunnel: string; agentConnected: boolean; ended: boolean; reason?: string } | null> {
-  return env.sw.evaluate(() => (self as unknown as { glassmarkTest: { session(): unknown } }).glassmarkTest.session() as never);
+  return env.sw.evaluate(() => (self as unknown as { fastmarkTest: { session(): unknown } }).fastmarkTest.session() as never);
 }
 
 export async function waitForLink(env: Env): Promise<string> {
@@ -188,5 +188,5 @@ export async function openPanelTab(env: Env, page: Page): Promise<Page> {
 
 /** The overlay's shadow root is open in e2e builds. */
 export function overlay(page: Page) {
-  return page.locator("glassmark-root");
+  return page.locator("fastmark-root");
 }

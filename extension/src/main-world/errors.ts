@@ -2,10 +2,10 @@
 // allowed sites: wraps console.error/warn, listens for errors and unhandled
 // rejections, and records failed fetch/XHR requests (method, URL without
 // query, status). No bodies, headers or cookies. Keeps the last 50 and hands
-// them to the Glassmark content script on request.
+// them to the Fastmark content script on request.
 type Entry = { type: "console" | "exception" | "rejection" | "request"; message: string; source?: string; status?: number; at: string };
 
-const KEY = "__glassmarkErrors";
+const KEY = "__fastmarkErrors";
 const w = window as unknown as Record<string, unknown>;
 
 if (!w[KEY]) {
@@ -16,7 +16,7 @@ if (!w[KEY]) {
     if (e.source) e.source = String(e.source).slice(0, 200);
     buf.push(e);
     if (buf.length > 50) buf.shift();
-    window.postMessage({ __glassmark: "error", entry: e }, "*");
+    window.postMessage({ __fastmark: "error", entry: e }, "*");
   };
   const now = () => new Date().toISOString();
   const text = (a: unknown): string => {
@@ -95,8 +95,8 @@ if (!w[KEY]) {
 
   // The content script asks for the buffer when it starts.
   addEventListener("message", (e) => {
-    if (e.source === window && (e.data as { __glassmark?: string })?.__glassmark === "errors?") {
-      window.postMessage({ __glassmark: "errors", entries: buf }, "*");
+    if (e.source === window && (e.data as { __fastmark?: string })?.__fastmark === "errors?") {
+      window.postMessage({ __fastmark: "errors", entries: buf }, "*");
     }
   });
 }

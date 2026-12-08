@@ -141,7 +141,7 @@ function Panel() {
             >
               ☰
             </button>
-            <strong>Glassmark</strong>
+            <strong>Fastmark</strong>
           </span>
           {params.framed && (
             <button class="btn" aria-label="Close panel" title="Close (Esc)" onClick={closePanel}>
@@ -152,7 +152,7 @@ function Panel() {
         {menuOpen && (
           <div class="menu card" id="gm-menu" data-testid="panel-menu">
             {params.framed && params.tabId !== null && (
-              <button class="btn" title="Turn Glassmark off on this tab (Alt+Shift+G)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
+              <button class="btn" title="Turn Fastmark off on this tab (Alt+Shift+G)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
                 Turn off
               </button>
             )}
@@ -270,7 +270,7 @@ function SessionCard({ snap }: { snap: Snapshot }) {
       )}
       {se?.update && (
         <div class="small muted" data-testid="update-notice">
-          Glassmark {se.update.version} is available: run <code>glassmark update</code>.{" "}
+          Fastmark {se.update.version} is available: run <code>fastmark update</code>.{" "}
           <a href={se.update.url} target="_blank" rel="noreferrer">
             What's new
           </a>

@@ -1,7 +1,7 @@
-// "Install the Glassmark app" block shared by the welcome page and panel.
+// "Install the Fastmark app" block shared by the welcome page and panel.
 import { useState } from "preact/hooks";
 
-export const RELEASES = "https://github.com/elsoran/glassmark/releases/latest/download";
+export const RELEASES = "https://github.com/elsoran/fastmark/releases/latest/download";
 
 export type OS = "mac" | "windows" | "linux";
 
@@ -22,9 +22,9 @@ export function InstallApp() {
   const [copied, setCopied] = useState(false);
   return (
     <div class="card glass">
-      <h2>Install the Glassmark app</h2>
+      <h2>Install the Fastmark app</h2>
       <div class="small muted">
-        Glassmark needs a small app on this computer to hand your feedback to agents. Run this in {os === "windows" ? "PowerShell" : "a terminal"}:
+        Fastmark needs a small app on this computer to hand your feedback to agents. Run this in {os === "windows" ? "PowerShell" : "a terminal"}:
       </div>
       <div class="prompt" data-testid="install-command">{cmd}</div>
       <div class="row">

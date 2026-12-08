@@ -57,7 +57,7 @@ for (const [entry, file] of [["content/index.tsx", "content.js"], ["main-world/e
       emptyOutDir: false,
       minify: !dev,
       sourcemap: dev ? "inline" : false,
-      lib: { entry: path.join(src, entry), formats: ["iife"], name: "glassmark", fileName: () => file },
+      lib: { entry: path.join(src, entry), formats: ["iife"], name: "fastmark", fileName: () => file },
       rollupOptions: { output: { extend: true } },
     },
   });
@@ -67,12 +67,12 @@ fs.mkdirSync(path.join(out, "icons"), { recursive: true });
 for (const s of [16, 32, 48, 128]) fs.writeFileSync(path.join(out, "icons", `${s}.png`), beadPNG(s));
 
 const icons = { 16: "icons/16.png", 32: "icons/32.png", 48: "icons/48.png", 128: "icons/128.png" };
-// Releases pass the tag (without the leading v) as GLASSMARK_VERSION. Chrome's
+// Releases pass the tag (without the leading v) as FASTMARK_VERSION. Chrome's
 // version is numbers only, so a prerelease like 0.1.2-rc.1 shows as version_name.
-const fullVersion = process.env.GLASSMARK_VERSION || pkg.version;
+const fullVersion = process.env.FASTMARK_VERSION || pkg.version;
 const manifest = {
   manifest_version: 3,
-  name: "Glassmark",
+  name: "Fastmark",
   version: fullVersion.split("-")[0],
   ...(fullVersion.includes("-") ? { version_name: fullVersion } : {}),
   description: "Mark up any live website and hand the feedback to your coding agent.",
@@ -80,7 +80,7 @@ const manifest = {
   // Pins the extension ID for unpacked and release-zip installs (see docs/DECISIONS.md).
   key: fs.readFileSync(path.join(root, "manifest-key.txt"), "utf8").trim(),
   icons,
-  action: { default_title: "Glassmark: arm this tab, or open its panel (Alt+Shift+G turns it off)", default_icon: icons },
+  action: { default_title: "Fastmark: arm this tab, or open its panel (Alt+Shift+G turns it off)", default_icon: icons },
   background: { service_worker: "background.js", type: "module" },
   permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite"],
   // The overlay frames the panel page in its slide-over. A framed panel renders
@@ -89,7 +89,7 @@ const manifest = {
   optional_permissions: ["debugger"],
   optional_host_permissions: ["<all_urls>"],
   commands: {
-    arm: { suggested_key: { default: "Alt+Shift+G" }, description: "Arm or disarm Glassmark on this tab" },
+    arm: { suggested_key: { default: "Alt+Shift+G" }, description: "Arm or disarm Fastmark on this tab" },
     send: { suggested_key: { default: "Alt+Shift+S" }, description: "Send drafts" },
     "end-session": { suggested_key: { default: "Alt+Shift+Q" }, description: "End the review session" },
   },

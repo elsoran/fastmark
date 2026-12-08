@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/nm"
-	"github.com/elsoran/glassmark/bridge/internal/tunnel"
-	"github.com/elsoran/glassmark/bridge/internal/update"
+	"github.com/elsoran/fastmark/bridge/internal/nm"
+	"github.com/elsoran/fastmark/bridge/internal/tunnel"
+	"github.com/elsoran/fastmark/bridge/internal/update"
 )
 
 const origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/"
@@ -155,7 +155,7 @@ func TestLocalSessionLifecycle(t *testing.T) {
 	resp.Body.Close()
 	h.next("item.update", func(p json.RawMessage) bool { return strings.Contains(string(p), `"status":"claimed"`) })
 
-	// Quit through the control endpoint, as `glassmark quit` does.
+	// Quit through the control endpoint, as `fastmark quit` does.
 	raw, err := os.ReadFile(RuntimePath(h.home))
 	if err != nil {
 		t.Fatal(err)

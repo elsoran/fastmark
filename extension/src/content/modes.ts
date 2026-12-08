@@ -306,7 +306,7 @@ function locate(item: Item): { node: Text; start: number; edited: boolean } | nu
     { text: q.prefix + te.replacement + q.suffix, edited: true },
     { text: q.prefix + te.original + q.suffix, edited: false },
   ];
-  const skip = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE", "GLASSMARK-ROOT"]);
+  const skip = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE", "FASTMARK-ROOT"]);
   const search = (root: Node) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => {
@@ -432,7 +432,7 @@ interface Session {
 
 const NO_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE", "OPTION"]);
 
-/** A page text node with visible, non-blank text, outside Glassmark and form fields. */
+/** A page text node with visible, non-blank text, outside Fastmark and form fields. */
 function editableText(n: Node, host: Element): n is Text {
   if (n.nodeType !== Node.TEXT_NODE || !(n as Text).data.trim()) return false;
   const el = n.parentElement;

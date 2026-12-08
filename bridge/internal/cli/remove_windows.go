@@ -22,3 +22,15 @@ func removeAll(home, bin string) error {
 	}
 	return err
 }
+
+// removeLegacy deletes an old install's folder. An old app that started this
+// update may still be running from it, so if that fails, a detached cmd tries
+// again after about 15 seconds.
+func removeLegacy(dir string) error {
+	if err := os.RemoveAll(dir); err == nil {
+		return nil
+	}
+	cmd := exec.Command("cmd", "/C", "ping -n 16 127.0.0.1 >NUL & rmdir /S /Q \""+dir+"\"")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000008} // DETACHED_PROCESS
+	return cmd.Start()
+}

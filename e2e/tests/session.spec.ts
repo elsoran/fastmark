@@ -58,8 +58,8 @@ async function expectEnded(env: Env, link: string, p: { bridge: number; stub: nu
 /** Re-open the extension on the tab and check the new session lists the open item. */
 async function reopen(env: Env, page: Page, old: string): Promise<void> {
   const id = await tabIdOf(env, page);
-  await env.sw.evaluate((tabId) => (self as unknown as { glassmarkTest: { toggleArm(id: number): Promise<void> } }).glassmarkTest.toggleArm(tabId), id);
-  await page.locator("glassmark-root").waitFor({ state: "detached" });
+  await env.sw.evaluate((tabId) => (self as unknown as { fastmarkTest: { toggleArm(id: number): Promise<void> } }).fastmarkTest.toggleArm(tabId), id);
+  await page.locator("fastmark-root").waitFor({ state: "detached" });
   await arm(env, page);
   await expect.poll(async () => (await session(env))?.link ?? "").not.toBe(old);
   const link = await waitForLink(env);
@@ -71,7 +71,7 @@ async function reopen(env: Env, page: Page, old: string): Promise<void> {
 test("welcome page finds the app without a reload once it's installed", async () => {
   env = await launch({ register: false });
   const welcome = env.ctx.pages().find((p) => p.url().includes("/welcome/")) ?? (await env.ctx.waitForEvent("page", (p) => p.url().includes("/welcome/")));
-  await expect(welcome.getByRole("heading", { name: "Install the Glassmark app" })).toBeVisible();
+  await expect(welcome.getByRole("heading", { name: "Install the Fastmark app" })).toBeVisible();
   await expect(welcome.getByTestId("install-command")).toContainText(process.platform === "win32" ? "install.ps1 | iex" : "install.sh | sh");
   registerHost(env);
   await expect(welcome.getByTestId("ready")).toBeVisible({ timeout: 10_000 });
@@ -87,7 +87,7 @@ test("session start copies the agent prompt", async () => {
   const link = await waitForLink(env);
   await expect(overlay(page).getByText("Agent prompt copied")).toBeVisible();
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
-  expect(prompt).toBe(`Connect to my Glassmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
+  expect(prompt).toBe(`Connect to my Fastmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
 });
 
 test("End session in the panel, then a fresh session with the open item", async () => {
@@ -111,19 +111,19 @@ test("Alt+Shift+Q ends the session", async () => {
   const link = await waitForLink(env);
   await leaveOpenItem(page);
   const p = pids(env);
-  await env.sw.evaluate(() => (self as unknown as { glassmarkTest: { command(n: string): Promise<void> } }).glassmarkTest.command("end-session"));
+  await env.sw.evaluate(() => (self as unknown as { fastmarkTest: { command(n: string): Promise<void> } }).fastmarkTest.command("end-session"));
   await expectEnded(env, link, p);
   await reopen(env, page, link);
 });
 
-test("glassmark quit ends the session", async () => {
+test("fastmark quit ends the session", async () => {
   env = await launch();
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);
   await leaveOpenItem(page);
   const p = pids(env);
-  execFileSync(buildAll().bridge, ["quit"], { env: { ...process.env, GLASSMARK_HOME: env.home } });
+  execFileSync(buildAll().bridge, ["quit"], { env: { ...process.env, FASTMARK_HOME: env.home } });
   await expectEnded(env, link, p);
   await expect.poll(async () => (await session(env))?.ended ?? true).toBe(true);
   await reopen(env, page, link);

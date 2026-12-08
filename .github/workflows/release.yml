@@ -46,8 +46,8 @@ jobs:
             os="${target%/*}"; arch="${target#*/}"; ext=""
             [ "$os" = windows ] && ext=".exe"
             GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X github.com/elsoran/glassmark/bridge/internal/cli.Version=$VERSION" \
-              -o "../dist/glassmark_${os}_${arch}${ext}" ./cmd/glassmark
+              -ldflags "-s -w -X github.com/elsoran/fastmark/bridge/internal/cli.Version=$VERSION" \
+              -o "../dist/fastmark_${os}_${arch}${ext}" ./cmd/fastmark
           done
 
       - name: Pinned cloudflared
@@ -63,11 +63,11 @@ jobs:
       - name: Extension zip
         working-directory: extension
         env:
-          GLASSMARK_VERSION: ${{ env.VERSION }}
+          FASTMARK_VERSION: ${{ env.VERSION }}
         run: |
           npm ci
           npm run build
-          (cd dist && zip -qr "../../dist/glassmark-extension-$VERSION.zip" .)
+          (cd dist && zip -qr "../../dist/fastmark-extension-$VERSION.zip" .)
 
       - name: Install scripts
         run: |
@@ -82,15 +82,15 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           [ -n "$RELEASE_SIGNING_KEY" ] || { echo "Set the RELEASE_SIGNING_KEY secret (see README, Releases)"; exit 1; }
-          (cd dist && sha256sum glassmark_* "glassmark-extension-$VERSION.zip" install.sh install.ps1) > SHA256SUMS
+          (cd dist && sha256sum fastmark_* "fastmark-extension-$VERSION.zip" install.sh install.ps1) > SHA256SUMS
           (cd cf && sha256sum cloudflared-*) >> SHA256SUMS
           mv SHA256SUMS dist/SHA256SUMS
           umask 077
           printf '%s\n' "$RELEASE_SIGNING_KEY" | tr -d '\r' > "$RUNNER_TEMP/release_key"
           ssh-keygen -q -Y sign -f "$RUNNER_TEMP/release_key" -n file dist/SHA256SUMS
           rm -f "$RUNNER_TEMP/release_key"
-          printf 'glassmark-release %s\n' "$PUBKEY" > "$RUNNER_TEMP/allowed_signers"
-          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I glassmark-release -n file -s dist/SHA256SUMS.sig < dist/SHA256SUMS
+          printf 'fastmark-release %s\n' "$PUBKEY" > "$RUNNER_TEMP/allowed_signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I fastmark-release -n file -s dist/SHA256SUMS.sig < dist/SHA256SUMS
           cat dist/SHA256SUMS
 
       - name: Check the installer against this release
@@ -98,21 +98,21 @@ jobs:
           # Serve the release and the cloudflared assets locally and run the real installer.
           # A browser profile directory so the installer registers the host (it exits 4: extension not found).
           mkdir -p "$RUNNER_TEMP/home/.config/google-chrome"
-          GLASSMARK_RELEASE_BASE="file://$PWD/dist" GLASSMARK_CLOUDFLARED_BASE="file://$PWD/cf" \
-          GLASSMARK_HOME="$RUNNER_TEMP/home" GLASSMARK_NO_OPEN=1 HOME="$RUNNER_TEMP/home" \
+          FASTMARK_RELEASE_BASE="file://$PWD/dist" FASTMARK_CLOUDFLARED_BASE="file://$PWD/cf" \
+          FASTMARK_HOME="$RUNNER_TEMP/home" FASTMARK_NO_OPEN=1 HOME="$RUNNER_TEMP/home" \
             sh dist/install.sh
-          "$RUNNER_TEMP/home/bin/glassmark" version | grep -q "$VERSION"
-          test -f "$RUNNER_TEMP/home/.config/google-chrome/NativeMessagingHosts/dev.glassmark.bridge.json"
+          "$RUNNER_TEMP/home/bin/fastmark" version | grep -q "$VERSION"
+          test -f "$RUNNER_TEMP/home/.config/google-chrome/NativeMessagingHosts/dev.fastmark.bridge.json"
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="dist/glassmark_* dist/glassmark-extension-*.zip dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version"
+          files="dist/fastmark_* dist/fastmark-extension-*.zip dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version"
           # The release may already exist if it was created on GitHub (which also creates the tag).
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber $files
           else
             pre=""; case "$VERSION" in *-*) pre="--prerelease" ;; esac
-            gh release create "$GITHUB_REF_NAME" --title "Glassmark $VERSION" --generate-notes $pre $files
+            gh release create "$GITHUB_REF_NAME" --title "Fastmark $VERSION" --generate-notes $pre $files
           fi

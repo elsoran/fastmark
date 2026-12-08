@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/elsoran/glassmark/bridge/internal/update"
+	"github.com/elsoran/fastmark/bridge/internal/update"
 )
 
 func latestServer(t *testing.T, tag string) {
@@ -22,7 +22,7 @@ func latestServer(t *testing.T, tag string) {
 		fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://example.com/releases/%s"}`, tag, tag)
 	}))
 	t.Cleanup(srv.Close)
-	t.Setenv("GLASSMARK_UPDATE_URL", srv.URL)
+	t.Setenv("FASTMARK_UPDATE_URL", srv.URL)
 }
 
 func withVersion(t *testing.T, v string) {
@@ -32,7 +32,7 @@ func withVersion(t *testing.T, v string) {
 }
 
 func TestUpdateUpToDate(t *testing.T) {
-	t.Setenv("GLASSMARK_HOME", t.TempDir())
+	t.Setenv("FASTMARK_HOME", t.TempDir())
 	latestServer(t, "v0.1.1")
 	withVersion(t, "0.1.1")
 	var out bytes.Buffer
@@ -44,7 +44,7 @@ func TestUpdateUpToDate(t *testing.T) {
 func TestUpdateCheckFails(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
-	t.Setenv("GLASSMARK_UPDATE_URL", srv.URL)
+	t.Setenv("FASTMARK_UPDATE_URL", srv.URL)
 	withVersion(t, "0.1.0")
 	var out bytes.Buffer
 	if code := Main([]string{"update"}, nil, &out, &out); code != 1 || !strings.Contains(out.String(), "Couldn't check") {
@@ -61,7 +61,7 @@ func TestUpdateRunsTheVerifiedScript(t *testing.T) {
 		t.Skip("ssh-keygen not available")
 	}
 	home := t.TempDir()
-	t.Setenv("GLASSMARK_HOME", home)
+	t.Setenv("FASTMARK_HOME", home)
 	latestServer(t, "v0.2.0")
 	withVersion(t, "0.1.1")
 
@@ -80,7 +80,7 @@ func TestUpdateRunsTheVerifiedScript(t *testing.T) {
 	t.Cleanup(func() { os.Remove(allowed) })
 
 	rel := t.TempDir()
-	script := "printf '%s' \"$GLASSMARK_RELEASE_BASE\" > \"$GLASSMARK_HOME/ran\"\n"
+	script := "printf '%s' \"$FASTMARK_RELEASE_BASE\" > \"$FASTMARK_HOME/ran\"\n"
 	os.WriteFile(filepath.Join(rel, "install.sh"), []byte(script), 0o644)
 	sum := sha256.Sum256([]byte(script))
 	os.WriteFile(filepath.Join(rel, "SHA256SUMS"), []byte(hex.EncodeToString(sum[:])+"  install.sh\n"), 0o644)
@@ -89,7 +89,7 @@ func TestUpdateRunsTheVerifiedScript(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.FileServer(http.Dir(rel)))
 	defer srv.Close()
-	t.Setenv("GLASSMARK_RELEASE_BASE", srv.URL)
+	t.Setenv("FASTMARK_RELEASE_BASE", srv.URL)
 
 	var out bytes.Buffer
 	if code := Main([]string{"update"}, nil, &out, &out); code != 0 {
@@ -101,7 +101,7 @@ func TestUpdateRunsTheVerifiedScript(t *testing.T) {
 
 	// A tampered script never runs.
 	os.Remove(filepath.Join(home, "ran"))
-	os.WriteFile(filepath.Join(rel, "install.sh"), []byte("touch \"$GLASSMARK_HOME/ran\"\n"), 0o644)
+	os.WriteFile(filepath.Join(rel, "install.sh"), []byte("touch \"$FASTMARK_HOME/ran\"\n"), 0o644)
 	out.Reset()
 	if code := Main([]string{"update"}, nil, &out, &out); code != 1 || !strings.Contains(out.String(), "checksum mismatch") {
 		t.Fatalf("%d %q", code, out.String())

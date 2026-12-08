@@ -86,7 +86,7 @@ test("an MCP client does the whole workflow, with images and a question", async 
 });
 
 test("with questions off, ask is gone from the index and the tool list", async () => {
-  await env.sw.evaluate(() => (self as unknown as { glassmarkTest: { settings(p: object): Promise<void> } }).glassmarkTest.settings({ allowQuestions: false }));
+  await env.sw.evaluate(() => (self as unknown as { fastmarkTest: { settings(p: object): Promise<void> } }).fastmarkTest.settings({ allowQuestions: false }));
   const page = await openSite(env);
   await arm(env, page);
   const link = await waitForLink(env);

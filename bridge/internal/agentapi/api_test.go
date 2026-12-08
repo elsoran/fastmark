@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
-	"github.com/elsoran/glassmark/bridge/internal/session"
-	"github.com/elsoran/glassmark/bridge/internal/store"
+	"github.com/elsoran/fastmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/session"
+	"github.com/elsoran/fastmark/bridge/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -201,7 +201,7 @@ func TestIndexAndDetails(t *testing.T) {
 		t.Fatal("agent connected not reported")
 	}
 	for _, want := range []string{
-		"# Glassmark review · staging.example.dev · 1 open item\n",
+		"# Fastmark review · staging.example.dev · 1 open item\n",
 		instructionsLine1, instructionsLine2,
 		"POST items/<id>/ask",
 		"1. " + id1 + " · pick · /tickets/42 · Card padding is cramped on mobile.",

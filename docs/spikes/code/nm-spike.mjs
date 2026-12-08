@@ -25,7 +25,7 @@ sw ??= await ctx.waitForEvent("serviceworker");
 const id = new URL(sw.url()).host;
 const origin = wrongId ? "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/" : `chrome-extension://${id}/`;
 const where = (process.argv.find((a) => a.startsWith("--register=")) ?? "--register=udd").split("=")[1];
-const manifest = JSON.stringify({ name: "dev.glassmark.spike", description: "spike", path: host, type: "stdio", allowed_origins: [origin] });
+const manifest = JSON.stringify({ name: "dev.fastmark.spike", description: "spike", path: host, type: "stdio", allowed_origins: [origin] });
 const home = os.homedir();
 const userDirs = {
   linux: path.join(home, ".config/google-chrome-for-testing/NativeMessagingHosts"),
@@ -33,9 +33,9 @@ const userDirs = {
 };
 let dir = where === "udd" ? path.join(udd, "NativeMessagingHosts") : where === "user" ? userDirs[process.platform] : udd;
 fs.mkdirSync(dir, { recursive: true });
-const manifestPath = path.join(dir, "dev.glassmark.spike.json");
+const manifestPath = path.join(dir, "dev.fastmark.spike.json");
 fs.writeFileSync(manifestPath, manifest);
-const regKeys = { "win-chrome": "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\dev.glassmark.spike", "win-cft": "HKCU\\Software\\Google\\Chrome for Testing\\NativeMessagingHosts\\dev.glassmark.spike" };
+const regKeys = { "win-chrome": "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\dev.fastmark.spike", "win-cft": "HKCU\\Software\\Google\\Chrome for Testing\\NativeMessagingHosts\\dev.fastmark.spike" };
 for (const k of Object.values(regKeys)) if (process.platform === "win32") try { execFileSync("reg", ["delete", k, "/f"], { stdio: "ignore" }); } catch {}
 if (regKeys[where]) execFileSync("reg", ["add", regKeys[where], "/ve", "/t", "REG_SZ", "/d", manifestPath, "/f"]);
 const t0 = Date.now();

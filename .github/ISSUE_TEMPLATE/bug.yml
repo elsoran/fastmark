@@ -12,8 +12,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Glassmark version
-      description: Output of `glassmark version`, and the extension version.
+      label: Fastmark version
+      description: Output of `fastmark version`, and the extension version.
     validations:
       required: true
   - type: input

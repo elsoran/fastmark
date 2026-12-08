@@ -1,4 +1,4 @@
-// Welcome page (spec 3.1): checks for the Glassmark app every 2 seconds and
+// Welcome page (spec 3.1): checks for the Fastmark app every 2 seconds and
 // switches to Ready as soon as it answers. The check doesn't start a session.
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -74,9 +74,9 @@ function Welcome() {
 
   return (
     <main>
-      <h1>Welcome to Glassmark</h1>
+      <h1>Welcome to Fastmark</h1>
       <div class="muted">Mark up any page and hand the feedback to your coding agent with one link.</div>
-      {s.status === "checking" && <div class="card glass muted">Looking for the Glassmark app…</div>}
+      {s.status === "checking" && <div class="card glass muted">Looking for the Fastmark app…</div>}
       {s.status === "missing" && (
         <>
           <InstallApp />
@@ -87,20 +87,20 @@ function Welcome() {
       )}
       {s.status === "error" && (
         <div class="card glass" role="status">
-          <h2>The Glassmark app didn't start</h2>
+          <h2>The Fastmark app didn't start</h2>
           <div class="small muted">{s.error}</div>
           <div class="small muted">
-            Run <code>glassmark doctor</code> in a terminal for details. Retrying…
+            Run <code>fastmark doctor</code> in a terminal for details. Retrying…
           </div>
         </div>
       )}
       {s.status === "ready" && (
         <div class="card glass" data-testid="ready">
           <h2>Ready</h2>
-          <div class="small muted">Glassmark app {s.version} is installed.</div>
+          <div class="small muted">Fastmark app {s.version} is installed.</div>
           <ol>
             <li>
-              Open a page and click the Glassmark button, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>.
+              Open a page and click the Fastmark button, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>.
             </li>
             <li>The agent prompt is copied for you: paste it to your coding agent.</li>
             <li>

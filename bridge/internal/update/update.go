@@ -1,4 +1,4 @@
-// Package update finds newer Glassmark releases on GitHub and installs them
+// Package update finds newer Fastmark releases on GitHub and installs them
 // by running the release's own signed install script.
 package update
 
@@ -23,7 +23,7 @@ import (
 )
 
 // Signer is the principal the release workflow signs SHA256SUMS as.
-const Signer = "glassmark-release"
+const Signer = "fastmark-release"
 
 // AllowedSigners is the file, next to the binary, where the install script
 // records the release public key. Updates are only run when it verifies.
@@ -39,32 +39,32 @@ type Release struct {
 }
 
 func repo() string {
-	if r := os.Getenv("GLASSMARK_REPO"); r != "" {
+	if r := os.Getenv("FASTMARK_REPO"); r != "" {
 		return r
 	}
-	return "elsoran/glassmark"
+	return "elsoran/fastmark"
 }
 
-// APIURL is GitHub's latest-release endpoint (GLASSMARK_UPDATE_URL overrides it).
+// APIURL is GitHub's latest-release endpoint (FASTMARK_UPDATE_URL overrides it).
 func APIURL() string {
-	if u := os.Getenv("GLASSMARK_UPDATE_URL"); u != "" {
+	if u := os.Getenv("FASTMARK_UPDATE_URL"); u != "" {
 		return u
 	}
 	return "https://api.github.com/repos/" + repo() + "/releases/latest"
 }
 
-// DownloadBase is where a release's assets live (GLASSMARK_RELEASE_BASE overrides it).
+// DownloadBase is where a release's assets live (FASTMARK_RELEASE_BASE overrides it).
 func DownloadBase(version string) string {
-	if b := os.Getenv("GLASSMARK_RELEASE_BASE"); b != "" {
+	if b := os.Getenv("FASTMARK_RELEASE_BASE"); b != "" {
 		return strings.TrimRight(b, "/")
 	}
 	return "https://github.com/" + repo() + "/releases/download/v" + version
 }
 
 // Disabled reports whether update checks are off: development builds, or
-// GLASSMARK_NO_UPDATE_CHECK=1.
+// FASTMARK_NO_UPDATE_CHECK=1.
 func Disabled(current string) bool {
-	return os.Getenv("GLASSMARK_NO_UPDATE_CHECK") == "1" || parse(current) == nil
+	return os.Getenv("FASTMARK_NO_UPDATE_CHECK") == "1" || parse(current) == nil
 }
 
 // version is a parsed release version: 1.2.3, or 1.2.3-rc.1 for a prerelease.
@@ -146,9 +146,9 @@ func Newer(current, candidate string) bool {
 	return a.less(b)
 }
 
-// ReleasesURL lists recent releases, prereleases included (GLASSMARK_RELEASES_URL overrides it).
+// ReleasesURL lists recent releases, prereleases included (FASTMARK_RELEASES_URL overrides it).
 func ReleasesURL() string {
-	if u := os.Getenv("GLASSMARK_RELEASES_URL"); u != "" {
+	if u := os.Getenv("FASTMARK_RELEASES_URL"); u != "" {
 		return u
 	}
 	return "https://api.github.com/repos/" + repo() + "/releases?per_page=30"
@@ -166,7 +166,7 @@ func getJSON(ctx context.Context, c *http.Client, url string, v any) error {
 		return err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "glassmark")
+	req.Header.Set("User-Agent", "fastmark")
 	resp, err := c.Do(req)
 	if err != nil {
 		return err
@@ -213,7 +213,7 @@ func Latest(ctx context.Context, c *http.Client, prerelease bool) (*Release, err
 }
 
 // ChannelFile, in the data directory, holds "prerelease" when updates should
-// include prereleases (glassmark update --prerelease) or "stable".
+// include prereleases (fastmark update --prerelease) or "stable".
 const ChannelFile = "update-channel"
 
 // Prerelease reports whether updates follow prereleases: as set with
@@ -289,7 +289,7 @@ func fetch(ctx context.Context, c *http.Client, base, name, dir string) (string,
 		if err != nil {
 			return "", err
 		}
-		req.Header.Set("User-Agent", "glassmark")
+		req.Header.Set("User-Agent", "fastmark")
 		resp, err := c.Do(req)
 		if err != nil {
 			return "", fmt.Errorf("download %s: %w", name, err)
@@ -401,6 +401,6 @@ func Command(ctx context.Context, script, base string) *exec.Cmd {
 	} else {
 		cmd = exec.CommandContext(ctx, "sh", script)
 	}
-	cmd.Env = append(os.Environ(), "GLASSMARK_RELEASE_BASE="+base, "GLASSMARK_NO_OPEN=1")
+	cmd.Env = append(os.Environ(), "FASTMARK_RELEASE_BASE="+base, "FASTMARK_NO_OPEN=1")
 	return cmd
 }

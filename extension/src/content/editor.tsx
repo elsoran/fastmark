@@ -54,13 +54,13 @@ export function EditorBox(p: EditorProps) {
       <textarea
         ref={field}
         class="field"
-        data-glassmark-field
+        data-fastmark-field
         aria-label={p.label}
         rows={2}
         placeholder={p.placeholder}
         onInput={(e) => p.onInput?.((e.target as HTMLTextAreaElement).value)}
       />
-      {p.note && <textarea ref={note} class="field note" data-glassmark-field rows={1} aria-label={p.note.label} placeholder={p.note.placeholder} />}
+      {p.note && <textarea ref={note} class="field note" data-fastmark-field rows={1} aria-label={p.note.label} placeholder={p.note.placeholder} />}
       {p.error && (
         <div class="meta" role="alert">
           {p.error}

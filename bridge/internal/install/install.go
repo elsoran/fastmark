@@ -13,7 +13,7 @@ import (
 )
 
 // HostName is the native messaging host name.
-const HostName = "dev.glassmark.bridge"
+const HostName = "dev.fastmark.bridge"
 
 // Browser describes where one browser keeps its user data and host manifests.
 type Browser struct {
@@ -21,6 +21,7 @@ type Browser struct {
 	UserData string // user data directory (profiles live here)
 	Manifest string // directory for the manifest file ("" on Windows)
 	RegKey   string // Windows: HKCU key path for the host ("" elsewhere)
+	Host     string // native host name ("" means HostName)
 }
 
 // Env lets tests point everything at a temporary directory.
@@ -36,7 +37,17 @@ func DefaultEnv() Env {
 }
 
 // Browsers lists the supported browsers for the environment's OS.
-func Browsers(e Env) []Browser {
+func Browsers(e Env) []Browser { return browsersFor(e, HostName) }
+
+func browsersFor(e Env, host string) []Browser {
+	out := browserList(e, host)
+	for i := range out {
+		out[i].Host = host
+	}
+	return out
+}
+
+func browserList(e Env, host string) []Browser {
 	switch e.GOOS {
 	case "darwin":
 		as := filepath.Join(e.Home, "Library", "Application Support")
@@ -65,7 +76,7 @@ func Browsers(e Env) []Browser {
 		}
 		var out []Browser
 		for _, b := range list {
-			out = append(out, Browser{Name: b.name, UserData: filepath.Join(e.LocalAppData, b.data), RegKey: b.reg + `\NativeMessagingHosts\` + HostName})
+			out = append(out, Browser{Name: b.name, UserData: filepath.Join(e.LocalAppData, b.data), RegKey: b.reg + `\NativeMessagingHosts\` + host})
 		}
 		return out
 	default:
@@ -96,10 +107,14 @@ func (b Browser) Installed() bool {
 // ManifestPath is where the manifest file goes. On Windows it sits next to
 // the binary and the registry points at it.
 func (b Browser) ManifestPath(binDir string) string {
-	if b.RegKey != "" {
-		return filepath.Join(binDir, HostName+".json")
+	host := b.Host
+	if host == "" {
+		host = HostName
 	}
-	return filepath.Join(b.Manifest, HostName+".json")
+	if b.RegKey != "" {
+		return filepath.Join(binDir, host+".json")
+	}
+	return filepath.Join(b.Manifest, host+".json")
 }
 
 // Manifest is the native messaging host manifest.
@@ -128,7 +143,7 @@ func ValidExtensionID(id string) bool {
 }
 
 func NewManifest(binary, extensionID string) Manifest {
-	return Manifest{Name: HostName, Description: "Glassmark bridge", Path: binary, Type: "stdio", AllowedOrigins: []string{Origin(extensionID)}}
+	return Manifest{Name: HostName, Description: "Fastmark bridge", Path: binary, Type: "stdio", AllowedOrigins: []string{Origin(extensionID)}}
 }
 
 // Result of installing for one browser.
@@ -167,9 +182,11 @@ func Install(e Env, binary, extensionID string) ([]Result, error) {
 }
 
 // Uninstall removes manifests (and registry keys) for all browsers.
-func Uninstall(e Env, binDir string) []error {
+func Uninstall(e Env, binDir string) []error { return uninstallHost(e, binDir, HostName) }
+
+func uninstallHost(e Env, binDir, host string) []error {
 	var errs []error
-	for _, b := range Browsers(e) {
+	for _, b := range browsersFor(e, host) {
 		if b.RegKey != "" {
 			if err := deleteRegistry(b.RegKey); err != nil {
 				errs = append(errs, err)
@@ -217,7 +234,7 @@ func Inspect(e Env, binary, extensionID string) []Check {
 		}
 		c := Check{Browser: b, Path: b.ManifestPath(filepath.Dir(binary))}
 		if b.RegKey != "" {
-			if p, err := getRegistry(b.RegKey); err != nil || !samePath(p, c.Path) {
+			if p, err := getRegistry(b.RegKey); err != nil || !SamePath(p, c.Path) {
 				c.Problem = "registry key missing or points elsewhere"
 				out = append(out, c)
 				continue
@@ -232,7 +249,7 @@ func Inspect(e Env, binary, extensionID string) []Check {
 			c.Problem = "manifest is not valid JSON"
 		case m.Name != HostName || m.Type != "stdio":
 			c.Problem = "manifest has the wrong name or type"
-		case !samePath(m.Path, binary):
+		case !SamePath(m.Path, binary):
 			c.Problem = "manifest points to " + m.Path
 		case len(m.AllowedOrigins) != 1 || m.AllowedOrigins[0] != Origin(extensionID):
 			c.Problem = "manifest allows the wrong extension"
@@ -244,7 +261,7 @@ func Inspect(e Env, binary, extensionID string) []Check {
 	return out
 }
 
-func samePath(a, b string) bool {
+func SamePath(a, b string) bool {
 	ca, _ := filepath.Abs(a)
 	cb, _ := filepath.Abs(b)
 	if runtime.GOOS == "windows" {

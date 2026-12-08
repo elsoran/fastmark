@@ -162,7 +162,7 @@ function CaptureLayer({ store }: { store: Store }) {
 
 declare global {
   interface Window {
-    __glassmark?: boolean;
+    __fastmark?: boolean;
   }
 }
 
@@ -242,7 +242,7 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
   });
   const shots = shotsOn ? [...ev.screenshots, ...extraShots] : [];
   const res = await rpc<{ item?: Item; error?: string }>({ t: "save", item: { ...item, errors: ev.errors }, screenshots: shots });
-  if (!res || res.error) return res?.error ?? "Glassmark couldn't save this item";
+  if (!res || res.error) return res?.error ?? "Fastmark couldn't save this item";
   store.set((st) => ({
     draft: null,
     items: upsert(st.items, res.item!),
@@ -365,7 +365,7 @@ function Toolbar({ store }: { store: Store }) {
   else if (session?.tunnel === "down") status = "Link down, retrying";
   else if (session?.ended) status = "Session ended";
   return (
-    <div class="toolbar glass" role="toolbar" aria-label="Glassmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
+    <div class="toolbar glass" role="toolbar" aria-label="Fastmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
       {MODES.map((m) => (
         <button
           class="btn icon"
@@ -509,7 +509,7 @@ function DeviceBar({ store }: { store: Store }) {
       min={200}
       max={4000}
       placeholder={placeholder}
-      data-glassmark-field
+      data-fastmark-field
       aria-label={label}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
@@ -570,8 +570,8 @@ export async function sendAll(store: Store): Promise<void> {
 
 function Help({ store }: { store: Store }) {
   return (
-    <div class="help glass" role="dialog" aria-label="Glassmark keys" onClick={() => store.set({ help: false })}>
-      <h2>Glassmark keys</h2>
+    <div class="help glass" role="dialog" aria-label="Fastmark keys" onClick={() => store.set({ help: false })}>
+      <h2>Fastmark keys</h2>
       <dl>
         {HELP.map(([k, v]) => (
           <>

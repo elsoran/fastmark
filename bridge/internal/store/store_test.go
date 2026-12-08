@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/item"
 )
 
 const id1 = "01JF8Q7Z3K4M5N6P7Q8R9S0T1V"
@@ -86,7 +86,7 @@ func TestBlobs(t *testing.T) {
 	if _, err := s.BlobPath(name); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BlobPath("../glassmark.db"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.BlobPath("../fastmark.db"); !errors.Is(err, ErrNotFound) {
 		t.Fatal("want not found for traversal")
 	}
 }

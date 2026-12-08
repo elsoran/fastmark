@@ -10,7 +10,7 @@ test.afterEach(async () => {
 test("remapped keys work and the old key goes to the page", async () => {
   env = await launch();
   await env.sw.evaluate(async () => {
-    const t = (self as unknown as { glassmarkTest: { settings(p: object): Promise<void> } }).glassmarkTest;
+    const t = (self as unknown as { fastmarkTest: { settings(p: object): Promise<void> } }).fastmarkTest;
     const { settings } = (await chrome.storage.local.get("settings")) as { settings?: { keys?: Record<string, string> } };
     await t.settings({ keys: { ...settings?.keys, comment: "k" } });
   });

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
-	"github.com/elsoran/glassmark/bridge/internal/store"
+	"github.com/elsoran/fastmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/store"
 )
 
 const id1 = "01JF8Q7Z3K4M5N6P7Q8R9S0T1V"

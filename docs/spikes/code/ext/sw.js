@@ -2,7 +2,7 @@ let port;
 globalThis.spike = (msg) => new Promise((resolve) => {
   try {
     if (!port) {
-      port = chrome.runtime.connectNative("dev.glassmark.spike");
+      port = chrome.runtime.connectNative("dev.fastmark.spike");
       port.onDisconnect.addListener(() => { globalThis.lastDisconnect = chrome.runtime.lastError?.message || "disconnected"; port = undefined; });
     }
     port.onMessage.addListener(function h(m) { port.onMessage.removeListener(h); resolve({ ok: true, m }); });

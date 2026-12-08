@@ -126,7 +126,7 @@ async function arm(tab: chrome.tabs.Tab): Promise<void> {
   if (tab.id === undefined) return;
   const origin = originOf(tab.url);
   if (!origin) {
-    chrome.notifications?.create({ type: "basic", iconUrl: "icons/128.png", title: "Glassmark", message: "Glassmark works on http and https pages." });
+    chrome.notifications?.create({ type: "basic", iconUrl: "icons/128.png", title: "Fastmark", message: "Fastmark works on http and https pages." });
     return;
   }
   await settingsReady;
@@ -139,7 +139,7 @@ async function arm(tab: chrome.tabs.Tab): Promise<void> {
     }
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
   } catch (e) {
-    console.warn("glassmark: inject failed", e);
+    console.warn("fastmark: inject failed", e);
     armed.delete(tab.id);
     await persistArmed();
     return;
@@ -208,7 +208,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   const origin = originOf(tab.url);
   if (origin && settings.sites[origin]?.alwaysOn) return; // registered scripts handle it
   try {
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!(window as unknown as { __glassmark?: boolean }).__glassmark });
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!(window as unknown as { __fastmark?: boolean }).__fastmark });
     if (!result) await arm(tab);
   } catch {
     armed.delete(tabId);
@@ -262,7 +262,7 @@ function itemsFor(site?: string): Item[] {
 }
 
 async function save(req: Extract<Request, { t: "save" }>): Promise<{ item?: Item; error?: string }> {
-  if (!(await startSession())) return { error: "The Glassmark app is not running" };
+  if (!(await startSession())) return { error: "The Fastmark app is not running" };
   const item: Item = { ...req.item, screenshots: [...(req.item.screenshots ?? [])] };
   for (const s of req.screenshots ?? []) {
     const name = `${item.id}-${s.role}.png`;
@@ -281,7 +281,7 @@ async function save(req: Extract<Request, { t: "save" }>): Promise<{ item?: Item
 }
 
 async function sendDrafts(site?: string): Promise<{ sent: number; error?: string }> {
-  if (!(await startSession())) return { sent: 0, error: "The Glassmark app is not running" };
+  if (!(await startSession())) return { sent: 0, error: "The Fastmark app is not running" };
   const ids = itemsFor(site).filter((i) => i.status === "draft").map((i) => i.id);
   if (!ids.length) return { sent: 0 };
   const r = await bridge.request("item.send", { ids });
@@ -291,7 +291,7 @@ async function sendDrafts(site?: string): Promise<{ sent: number; error?: string
 async function setStatus(id: string, status: Item["status"]): Promise<{ error?: string }> {
   const it = items.get(id);
   if (!it) return { error: "no such item" };
-  if (!(await startSession())) return { error: "The Glassmark app is not running" };
+  if (!(await startSession())) return { error: "The Fastmark app is not running" };
   const r = await bridge.request("item.upsert", { ...it, status });
   if (r.error) return { error: r.error };
   upsertCache(r.item as Item);
@@ -299,7 +299,7 @@ async function setStatus(id: string, status: Item["status"]): Promise<{ error?: 
 }
 
 async function reply(id: string, body: string): Promise<{ error?: string }> {
-  if (!(await startSession())) return { error: "The Glassmark app is not running" };
+  if (!(await startSession())) return { error: "The Fastmark app is not running" };
   const r = await bridge.request("thread.append", { id, body });
   return { error: r.error };
 }
@@ -401,7 +401,7 @@ async function copyText(text: string): Promise<boolean> {
     const r = await chrome.runtime.sendMessage({ t: "offscreen-copy", text });
     return !!r?.ok;
   } catch (e) {
-    console.warn("glassmark: copy failed", e);
+    console.warn("fastmark: copy failed", e);
     return false;
   }
 }
@@ -560,7 +560,7 @@ chrome.runtime.onConnect.addListener((port) => {
 // Test seam for e2e builds only (Playwright can't click the toolbar or press
 // browser-level shortcuts). Compiled out of release builds.
 if (__E2E__) {
-  (self as unknown as { glassmarkTest: unknown }).glassmarkTest = {
+  (self as unknown as { fastmarkTest: unknown }).fastmarkTest = {
     toggleArm: async (tabId: number) => toggleArm(await chrome.tabs.get(tabId)),
     command: async (name: string) => {
       if (name === "send") return sendDrafts();

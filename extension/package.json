@@ -1,8 +1,8 @@
 {
-  "name": "glassmark-extension",
+  "name": "fastmark-extension",
   "version": "0.1.1",
   "private": true,
-  "description": "Glassmark browser extension: mark up live websites and hand the feedback to coding agents.",
+  "description": "Fastmark browser extension: mark up live websites and hand the feedback to coding agents.",
   "license": "MIT",
   "type": "module",
   "scripts": {

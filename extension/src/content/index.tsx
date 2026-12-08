@@ -35,7 +35,7 @@ class Overlay {
   private cleanups: (() => void)[] = [];
 
   constructor() {
-    this.host = document.createElement("glassmark-root");
+    this.host = document.createElement("fastmark-root");
     this.host.setAttribute("style", "all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483647;");
     this.root = this.host.attachShadow({ mode: __DEV__ ? "open" : "closed" });
     const css = [glassCSS, overlayCSS, panelCSS];
@@ -81,7 +81,7 @@ class Overlay {
     }
   }
 
-  /** Keep page handlers from seeing events that start inside Glassmark UI. */
+  /** Keep page handlers from seeing events that start inside Fastmark UI. */
   private isolateEvents(): void {
     const stop = (e: Event) => e.stopPropagation();
     for (const t of ["keydown", "keyup", "keypress", "input", "focusin", "focusout", "pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "wheel", "touchstart", "touchend"]) {
@@ -270,7 +270,7 @@ class Overlay {
   private onKey(e: KeyboardEvent): void {
     const st = this.store.state;
     const site = st.snapshot.settings.sites[location.origin];
-    // Typing in an editable field (the page's or Glassmark's own) is never a shortcut.
+    // Typing in an editable field (the page's or Fastmark's own) is never a shortcut.
     if (isEditableTarget(keyEventPath(e, this.host, this.root))) return;
     // Mode-specific keys first (draw tools, pick navigation, text toggle).
     if (handleModeKey(this, e)) {
@@ -334,16 +334,16 @@ class Overlay {
     for (const c of this.cleanups) c();
     render(null, this.stage);
     this.host.remove();
-    window.__glassmark = false;
+    window.__fastmark = false;
   }
 }
 
 async function boot(): Promise<void> {
-  if (window.__glassmark) return;
-  window.__glassmark = true;
+  if (window.__fastmark) return;
+  window.__fastmark = true;
   const r = await rpc<{ arm: boolean; panel?: boolean }>({ t: "shouldArm" }).catch(() => ({ arm: false, panel: false }));
   if (!r?.arm) {
-    window.__glassmark = false;
+    window.__fastmark = false;
     return;
   }
   const start = () => new Overlay().mount(!!r.panel);

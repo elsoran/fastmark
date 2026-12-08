@@ -3,8 +3,8 @@
 ## Reporting a vulnerability
 
 Please report security problems privately through GitHub's
-[private vulnerability reporting](https://github.com/elsoran/glassmark/security/advisories/new)
-rather than in a public issue. Include the version (`glassmark version`), your
+[private vulnerability reporting](https://github.com/elsoran/fastmark/security/advisories/new)
+rather than in a public issue. Include the version (`fastmark version`), your
 operating system and browser, and steps to reproduce.
 
 This is a small volunteer project, so there is no bug bounty and no fixed

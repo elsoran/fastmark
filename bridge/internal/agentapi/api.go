@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/elsoran/glassmark/bridge/internal/item"
-	"github.com/elsoran/glassmark/bridge/internal/session"
-	"github.com/elsoran/glassmark/bridge/internal/store"
+	"github.com/elsoran/fastmark/bridge/internal/item"
+	"github.com/elsoran/fastmark/bridge/internal/session"
+	"github.com/elsoran/fastmark/bridge/internal/store"
 )
 
 // MaxWait keeps long-polls under the quick tunnel's limits.
@@ -26,7 +26,7 @@ const MaxWait = 45 * time.Second
 
 // ProbeHeader marks the bridge's own reachability probe, which must not count
 // as an agent reading the link.
-const ProbeHeader = "X-Glassmark-Probe"
+const ProbeHeader = "X-Fastmark-Probe"
 
 type Server struct {
 	Sess  *session.Session
