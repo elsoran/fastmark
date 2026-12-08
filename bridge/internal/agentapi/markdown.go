@@ -91,7 +91,7 @@ func renderIndex(items []*item.Item, allowAsk bool) string {
 	if allowAsk {
 		b.WriteString(`POST items/<id>/ask         {"question": "...", "choices": ["...", "..."]}  (choices optional, max 4)` + "\n")
 	}
-	b.WriteString("GET  wait?timeout=45        returns new items and reviewer replies, or nothing\n")
+	b.WriteString(`GET  wait?timeout=45        JSON {"items": [...], "replies": [...]}; both empty on timeout` + "\n")
 	b.WriteString(`POST items/<id>/resolve     {"summary": "...", "files": ["..."]}` + "\n")
 	b.WriteString("GET  errors?url=<page url>  recent browser errors for a page\n")
 	b.WriteString("MCP: POST mcp               same operations as MCP tools, if you prefer\n")
@@ -206,7 +206,11 @@ func renderItem(it *item.Item, full bool) string {
 		fmt.Fprintf(&b, "Text change: %s → %q%s\n", page(fmt.Sprintf("%q", oneLine(te.Original, 300)), 320), te.Replacement, stale)
 	}
 	if d := it.Drawing; d != nil {
-		fmt.Fprintf(&b, "Drawing: %d strokes in box %d,%d %d×%d (document px)\n", len(d.Strokes), int(d.BBox.X), int(d.BBox.Y), int(d.BBox.Width), int(d.BBox.Height))
+		over := ""
+		if len(it.Targets) > 0 {
+			over = " over the Target"
+		}
+		fmt.Fprintf(&b, "Drawing: %d strokes%s, in box %d,%d %d×%d (document px)\n", len(d.Strokes), over, int(d.BBox.X), int(d.BBox.Y), int(d.BBox.Width), int(d.BBox.Height))
 	}
 	if errs := dedupErrors(it.Errors, 5); len(errs) > 0 {
 		fmt.Fprintf(&b, "Errors (last 60s): %s\n", page(strings.Join(errs, " · "), 1200))

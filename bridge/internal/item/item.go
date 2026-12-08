@@ -152,7 +152,7 @@ var (
 	kinds  = map[string]bool{"comment": true, "pick": true, "draw": true, "text": true}
 	chips  = map[string]bool{"": true, "bug": true, "copy": true, "layout": true, "style": true, "question": true}
 	roles  = map[string]bool{"crop": true, "before": true, "after": true}
-	tools  = map[string]bool{"pen": true, "rect": true, "arrow": true, "blur": true}
+	tools  = map[string]bool{"pen": true, "rect": true, "arrow": true}
 	errTyp = map[string]bool{"console": true, "exception": true, "rejection": true, "request": true}
 )
 
