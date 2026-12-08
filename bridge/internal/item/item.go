@@ -25,8 +25,9 @@ func (s Status) Open() bool {
 	return s == Sent || s == Claimed || s == NeedsInput || s == Reopened
 }
 
-// Visible reports whether agents may see the item at all.
-func (s Status) Visible() bool { return s != Draft && s != Accepted }
+// Visible reports whether agents may see the item at all. Resolved and
+// accepted items stay readable, so an agent can look back at its work.
+func (s Status) Visible() bool { return s != Draft }
 
 type Rect struct {
 	X      float64 `json:"x"`

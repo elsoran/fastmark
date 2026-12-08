@@ -73,7 +73,7 @@ The handoff link is the only connection method. No agent configuration is needed
 | Key | Mode | Behavior |
 |---|---|---|
 | `M` / `Esc` | Mouse | Normal page use. Pins stay visible; only pin dots are clickable. `Esc` first cancels any open popover or drawing. |
-| `C` | Comment | Click anywhere: pin + comment popover. Anchor = element under the point (`elementsFromPoint`, skipping Glassmark UI) + offset % within it + document coordinates fallback. When that element spans nearly the whole viewport (`body`, a layout wrapper), the nearest visible element inside it within 150px is the target instead; the pin stays at the click point. |
+| `C` | Comment | Click anywhere: pin + comment popover. Anchor = element under the point (`elementsFromPoint`, skipping Glassmark UI) + offset % within it + document coordinates fallback. An empty full-viewport overlay layer (a modal mask or backdrop: fixed or absolute, no text of its own) is skipped for what is under it. When the element spans nearly the whole viewport (`body`, a layout wrapper), the nearest visible element inside it within 150px is the target instead; the pin stays at the click point. |
 | `P` | Pick | Hover highlights element (box + `tag#id.class W×H` label). `↑` parent, `↓` first child, `←`/`→` siblings. Click locks it and opens the popover. `Shift+click` adds elements. |
 | `D` | Draw | Stage 1: draw on a document-anchored canvas. `F` freehand (default), `R` rectangle, `A` arrow, `Z` undo. Stage 2: `Enter` opens the popover anchored to the drawing's bounding box. `Esc` in stage 1 discards. A saved drawing is anchored to the element under its centre (the item's target): it moves with that element, scales with it when the element is about the drawing's size, and falls back to its document position when the element is gone. Drawings of resolved items are hidden; their pins stay. |
 | `T` | Text | Like Pick: hovering highlights the visible text under the pointer (headings, labels, link and button text, any rendered text node); a click opens it in a Glassmark editor, prefilled, without triggering the link or button. Typing replaces the text in the live DOM. Saving keeps the change on the page and queues a text item (target element, old text, new text), sent live or in the batch like other marks. `Enter` saves, `Esc` reverts, `Tab` adds a note. `\` toggles the whole page between original and edited text. If the app re-renders the node with the original text, re-apply; if the text changed otherwise, mark the edit `stale`. |
@@ -186,10 +186,11 @@ Workflow: read each item → claim it → if you are not confident you can deliv
 GET  items/<id>             item details (markdown); images linked inside; ?detail=full adds styles and HTML
 POST items/<id>/claim
 POST items/<id>/ask         {"question": "...", "choices": ["...", "..."]}  (choices optional, max 4)
-GET  wait?timeout=45        JSON {"items": [...], "replies": [...]}; both empty on timeout
+GET  wait?timeout=45&since=<cursor>  JSON {"items", "replies": [{"id", "question", "reply"}], "cursor"}; empty on timeout; since (optional) repeats what came after that cursor
 POST items/<id>/resolve     {"summary": "...", "files": ["..."]}
-GET  errors?url=<page url>  recent browser errors for a page
+GET  errors?url=<page url>  recent browser errors for a page (its query and #fragment are ignored)
 MCP: POST mcp               same operations as MCP tools, if you prefer
+Statuses: sent (new) · claimed · needs_input (waiting on the reviewer) · reopened · resolved · accepted (reviewer approved)
 
 ## Items
 1. 01JF8Q… · text · /tickets/42 · Change to "Save and close" and keep it on one line at 375px.
@@ -197,7 +198,7 @@ MCP: POST mcp               same operations as MCP tools, if you prefer
 3. 01JF8S… · draw · /tickets · Sort control overlaps the search box below 430px. (reopened)
 ```
 
-`ask` is omitted from the index (and the MCP tool list) when the reviewer turned questions off.
+`ask` is omitted from the index (and the MCP tool list) when the reviewer turned questions off. Every item except drafts stays readable at `items/<id>`, resolved and accepted ones included. An unknown query parameter gets a 400 that names the ones the endpoint takes; an unknown path gets a JSON 404 pointing at the index. `wait` returns a `cursor`; `since=<cursor>` returns everything after it again, so an agent that lost a response can catch up, and `timeout=0` checks without waiting.
 
 ### 8.2 Item details (`GET items/<id>`, `text/markdown`)
 Lean by default; `?detail=full` adds computed styles, trimmed outerHTML and ancestors.

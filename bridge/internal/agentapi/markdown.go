@@ -91,10 +91,11 @@ func renderIndex(items []*item.Item, allowAsk bool) string {
 	if allowAsk {
 		b.WriteString(`POST items/<id>/ask         {"question": "...", "choices": ["...", "..."]}  (choices optional, max 4)` + "\n")
 	}
-	b.WriteString(`GET  wait?timeout=45        JSON {"items": [...], "replies": [...]}; both empty on timeout` + "\n")
+	b.WriteString(`GET  wait?timeout=45&since=<cursor>  JSON {"items", "replies": [{"id", "question", "reply"}], "cursor"}; empty on timeout; since (optional) repeats what came after that cursor` + "\n")
 	b.WriteString(`POST items/<id>/resolve     {"summary": "...", "files": ["..."]}` + "\n")
-	b.WriteString("GET  errors?url=<page url>  recent browser errors for a page\n")
+	b.WriteString("GET  errors?url=<page url>  recent browser errors for a page (its query and #fragment are ignored)\n")
 	b.WriteString("MCP: POST mcp               same operations as MCP tools, if you prefer\n")
+	b.WriteString("Statuses: sent (new) · claimed · needs_input (waiting on the reviewer) · reopened · resolved · accepted (reviewer approved)\n")
 	if len(items) > 0 {
 		b.WriteString("\n## Items\n")
 		for i, it := range items {

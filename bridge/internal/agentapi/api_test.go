@@ -3,6 +3,7 @@ package agentapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -259,8 +260,17 @@ func TestAgentFlowHTTP(t *testing.T) {
 	code, body, _ = do(t, "GET", e.base+"wait?timeout=5", "", nil)
 	var w WaitResult
 	json.Unmarshal([]byte(body), &w)
-	if code != 200 || len(w.Replies) != 1 || w.Replies[0].Body != "yes" {
+	if code != 200 || len(w.Replies) != 1 || w.Replies[0].Reply != "yes" || w.Replies[0].Question != "Match 16px?" || w.Cursor == 0 {
 		t.Fatalf("wait %d %s", code, body)
+	}
+	// A cursor from before the reply gets it again; the latest cursor gets nothing new.
+	_, again, _ := do(t, "GET", e.base+"wait?timeout=0&since=0", "", nil)
+	if !strings.Contains(again, `"reply":"yes"`) {
+		t.Fatalf("since=0: %s", again)
+	}
+	_, none, _ := do(t, "GET", e.base+fmt.Sprintf("wait?timeout=0&since=%d", w.Cursor), "", nil)
+	if strings.Contains(none, `"reply"`) {
+		t.Fatalf("since=cursor: %s", none)
 	}
 	code, body, _ = do(t, "POST", e.base+"items/"+id1+"/resolve", `{"summary":"Padding now 16px.","files":["Card.tsx"]}`, nil)
 	if code != 200 || !strings.Contains(body, `"resolved"`) {
@@ -271,6 +281,16 @@ func TestAgentFlowHTTP(t *testing.T) {
 	}
 	if len(notified) != 3 {
 		t.Fatalf("notified %v", notified)
+	}
+	// Resolved, and later accepted, items stay readable.
+	if code, body, _ := do(t, "GET", e.base+"items/"+id1, "", nil); code != 200 || !strings.Contains(body, "· resolved") {
+		t.Fatalf("resolved item: %d %s", code, body)
+	}
+	if _, err := e.sess.Store.Update(id1, func(it *item.Item) error { it.Status = item.Accepted; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if code, body, _ := do(t, "GET", e.base+"items/"+id1, "", nil); code != 200 || !strings.Contains(body, "· accepted") {
+		t.Fatalf("accepted item: %d %s", code, body)
 	}
 	_, idx, _ := do(t, "GET", e.base, "", nil)
 	if !strings.Contains(idx, "0 open items") {
@@ -286,11 +306,29 @@ func TestWaitTimesOutEmpty(t *testing.T) {
 	e := setup(t)
 	start := time.Now()
 	code, body, _ := do(t, "GET", e.base+"wait?timeout=1", "", nil)
-	if code != 200 || body != "{\"items\":[],\"replies\":[]}\n" || time.Since(start) < time.Second {
+	if code != 200 || body != "{\"items\":[],\"replies\":[],\"cursor\":0}\n" || time.Since(start) < time.Second {
 		t.Fatalf("%d %q", code, body)
 	}
 	if code, _, _ := do(t, "GET", e.base+"wait?timeout=abc", "", nil); code != 400 {
 		t.Fatalf("bad timeout: %d", code)
+	}
+}
+
+func TestBadQueryParameters(t *testing.T) {
+	e := setup(t)
+	e.seed(t)
+	for path, want := range map[string]string{
+		"wait?timout=5":                `unknown query parameter \"timout\"; this endpoint takes timeout, since`,
+		"items/" + id1 + "?full=1":     `this endpoint takes detail`,
+		"items/" + id1 + "?detail=all": `detail takes only \"full\"`,
+		"?x=1":                         "this endpoint takes none",
+		"errors?page=x":                "this endpoint takes url",
+		"nothing":                      "no such endpoint",
+	} {
+		code, body, _ := do(t, "GET", e.base+path, "", nil)
+		if (code != 400 && code != 404) || !strings.Contains(body, want) {
+			t.Errorf("%s: %d %s", path, code, body)
+		}
 	}
 }
 

@@ -82,7 +82,7 @@ test("comment, send, and a full agent round trip", async () => {
   await q.locator("textarea").fill("Yes, 16px");
   await q.locator("textarea").press("Enter");
   const w = await waiting;
-  expect(w.replies).toEqual([{ id, body: "Yes, 16px" }]);
+  expect(w.replies).toEqual([{ id, question: "Match the list view's 16px padding?", reply: "Yes, 16px" }]);
   await expect(pin).toHaveClass(/tone-claimed/);
 
   // Resolve: the page shows the summary; Accept archives.

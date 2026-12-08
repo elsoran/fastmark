@@ -16,7 +16,7 @@ export class Agent {
     return this.get("");
   }
 
-  async wait(timeout = 10): Promise<{ items: { id: string; comment: string; status: string }[]; replies: { id: string; body: string }[] }> {
+  async wait(timeout = 10): Promise<{ items: { id: string; comment: string; status: string }[]; replies: { id: string; question?: string; reply: string }[]; cursor: number }> {
     const r = await this.get(`wait?timeout=${timeout}`);
     return JSON.parse(r.text);
   }

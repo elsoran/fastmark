@@ -166,29 +166,44 @@ func (s *Session) Connected() bool {
 // Wait blocks until there are events past the agent's cursor or the timeout
 // passes, then returns them and advances the cursor.
 func (s *Session) Wait(timeout time.Duration, done <-chan struct{}) []Event {
+	evs, _ := s.WaitSince(timeout, done, -1)
+	return evs
+}
+
+// WaitSince is Wait from a cursor the agent kept (a previous result's), so
+// updates missed between calls can be fetched again; since < 0 uses the
+// session's own cursor. It returns the events and the cursor to pass next.
+func (s *Session) WaitSince(timeout time.Duration, done <-chan struct{}, since int64) ([]Event, int64) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
 		s.mu.Lock()
+		from := since
+		if from < 0 {
+			from = s.cursor
+		}
 		var out []Event
 		for _, e := range s.events {
-			if e.Seq > s.cursor {
+			if e.Seq > from {
 				out = append(out, e)
 			}
 		}
 		wake := s.wake
+		seq := s.seq
 		if len(out) > 0 {
-			s.cursor = s.seq
+			if seq > s.cursor {
+				s.cursor = seq
+			}
 			s.mu.Unlock()
-			return out
+			return out, seq
 		}
 		s.mu.Unlock()
 		select {
 		case <-wake:
 		case <-deadline.C:
-			return nil
+			return nil, seq
 		case <-done:
-			return nil
+			return nil, seq
 		}
 	}
 }

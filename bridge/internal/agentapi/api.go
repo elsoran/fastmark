@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,7 +75,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(rest, "items/"):
 		s.items(w, r, strings.TrimPrefix(rest, "items/"))
 	default:
-		http.NotFound(w, r)
+		jsonError(w, http.StatusNotFound, "no such endpoint; the index (this link) lists them")
 	}
 }
 
@@ -106,6 +107,23 @@ func post(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		jsonError(w, http.StatusMethodNotAllowed, "use POST")
 		return false
+	}
+	return true
+}
+
+// query rejects query parameters the endpoint doesn't take, naming the ones it does.
+func query(w http.ResponseWriter, r *http.Request, allowed ...string) bool {
+	for k := range r.URL.Query() {
+		if !slices.Contains(allowed, k) {
+			msg := "unknown query parameter " + strconv.Quote(k)
+			if len(allowed) > 0 {
+				msg += "; this endpoint takes " + strings.Join(allowed, ", ")
+			} else {
+				msg += "; this endpoint takes none"
+			}
+			jsonError(w, http.StatusBadRequest, msg)
+			return false
+		}
 	}
 	return true
 }
@@ -142,6 +160,9 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	if !get(w, r) {
 		return
 	}
+	if !query(w, r) {
+		return
+	}
 	text, err := s.IndexText()
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "store error")
@@ -157,6 +178,8 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 type WaitResult struct {
 	Items   []WaitItem  `json:"items"`
 	Replies []WaitReply `json:"replies"`
+	// Cursor is passed back as wait?since= to get everything after this result again.
+	Cursor int64 `json:"cursor"`
 }
 
 type WaitItem struct {
@@ -167,33 +190,50 @@ type WaitItem struct {
 	Comment string `json:"comment"`
 }
 
+// WaitReply is a reviewer message on an item: the answer to the agent's
+// question when there is one, else a note.
 type WaitReply struct {
-	ID   string `json:"id"`
-	Body string `json:"body"`
+	ID       string `json:"id"`
+	Question string `json:"question,omitempty"`
+	Reply    string `json:"reply"`
+}
+
+// questionFor finds the agent question a reviewer reply answers: the last
+// agent question before that reply in the item's thread.
+func questionFor(it *item.Item, reply string) string {
+	q := ""
+	for _, m := range it.Thread {
+		if m.Author == "agent" && m.Kind == "question" {
+			q = m.Body
+		}
+		if m.Author == "reviewer" && m.Body == reply {
+			return q
+		}
+	}
+	return q
 }
 
 // Wait long-polls for new items and replies (shared by HTTP and MCP).
-func (s *Server) Wait(timeout time.Duration, cancel <-chan struct{}) WaitResult {
-	if timeout <= 0 || timeout > MaxWait {
+func (s *Server) Wait(timeout time.Duration, cancel <-chan struct{}, since int64) WaitResult {
+	// 0 checks without waiting.
+	if timeout < 0 || timeout > MaxWait {
 		timeout = MaxWait
 	}
 	merged := make(chan struct{})
+	finished := make(chan struct{})
+	var once sync.Once
+	stop := func() { once.Do(func() { close(merged) }) }
 	go func() {
 		select {
 		case <-cancel:
 		case <-s.done:
-		case <-merged:
-			return
+		case <-finished:
 		}
-		close(merged)
+		stop()
 	}()
-	evs := s.Sess.Wait(timeout, merged)
-	select {
-	case <-merged:
-	default:
-		close(merged)
-	}
-	res := WaitResult{Items: []WaitItem{}, Replies: []WaitReply{}}
+	evs, cursor := s.Sess.WaitSince(timeout, merged, since)
+	close(finished)
+	res := WaitResult{Items: []WaitItem{}, Replies: []WaitReply{}, Cursor: cursor}
 	seen := map[string]bool{}
 	for _, e := range evs {
 		switch e.Kind {
@@ -208,7 +248,11 @@ func (s *Server) Wait(timeout time.Duration, cancel <-chan struct{}) WaitResult 
 			seen[e.Item] = true
 			res.Items = append(res.Items, WaitItem{ID: it.ID, Kind: it.Kind, Status: string(it.Status), Path: pathOf(it.URL), Comment: oneLine(it.Comment, 500)})
 		case "reply":
-			res.Replies = append(res.Replies, WaitReply{ID: e.Item, Body: e.Body})
+			r := WaitReply{ID: e.Item, Reply: e.Body}
+			if it, err := s.Sess.Store.Get(e.Item); err == nil {
+				r.Question = oneLine(questionFor(it, e.Body), 500)
+			}
+			res.Replies = append(res.Replies, r)
 		}
 	}
 	return res
@@ -216,6 +260,9 @@ func (s *Server) Wait(timeout time.Duration, cancel <-chan struct{}) WaitResult 
 
 func (s *Server) wait(w http.ResponseWriter, r *http.Request) {
 	if !get(w, r) {
+		return
+	}
+	if !query(w, r, "timeout", "since") {
 		return
 	}
 	timeout := MaxWait
@@ -227,7 +274,16 @@ func (s *Server) wait(w http.ResponseWriter, r *http.Request) {
 		}
 		timeout = time.Duration(n) * time.Second
 	}
-	writeJSON(w, http.StatusOK, s.Wait(timeout, r.Context().Done()))
+	since := int64(-1)
+	if v := r.URL.Query().Get("since"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			jsonError(w, http.StatusBadRequest, "since must be a cursor from a previous wait")
+			return
+		}
+		since = n
+	}
+	writeJSON(w, http.StatusOK, s.Wait(timeout, r.Context().Done(), since))
 }
 
 // ErrorsFor returns up to 20 recent deduplicated errors for a page URL.
@@ -257,6 +313,9 @@ func normURL(raw string) string {
 
 func (s *Server) errors(w http.ResponseWriter, r *http.Request) {
 	if !get(w, r) {
+		return
+	}
+	if !query(w, r, "url") {
 		return
 	}
 	u := r.URL.Query().Get("url")
@@ -307,7 +366,15 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, rest string) {
 		if !get(w, r) {
 			return
 		}
-		_, text, err := s.ItemText(id, r.URL.Query().Get("detail") == "full")
+		if !query(w, r, "detail") {
+			return
+		}
+		detail := r.URL.Query().Get("detail")
+		if detail != "" && detail != "full" {
+			jsonError(w, http.StatusBadRequest, `detail takes only "full"`)
+			return
+		}
+		_, text, err := s.ItemText(id, detail == "full")
 		if err != nil {
 			jsonError(w, http.StatusNotFound, "no such item")
 			return

@@ -7,6 +7,9 @@
 - Drawings stay on the element under them when the page moves or resizes, and disappear once their item is resolved.
 - A comment on empty space in a page-wide container goes to the nearest element, and its screenshot rings the click point.
 - Blur boxes and the "Also hide in screenshots" setting are gone. Password fields are still hidden in screenshots.
+- Agents: resolved and accepted items stay readable; `wait` returns a cursor (`since=`) to catch up on missed updates, and each answer names its question; unknown query parameters get a clear error; the index lists status names and `?detail=full`.
+- Comments and picks skip empty full-screen overlay layers (modal masks) and use what is under them.
+- The toolbar and panel no longer blink when a mark is saved.
 - `glassmark update --prerelease` follows prereleases. The installer unpacks the extension into a fixed folder, so after an update you only click Reload.
 
 ## 0.1.1
