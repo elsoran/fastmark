@@ -2,6 +2,7 @@
 
 ## 0.1.2
 
+- Panel window: drag it anywhere, resize it, pin it so it opens by itself on that site, or dock it back on the right.
 - Panel: This site, Shortcuts, Settings and Turn off moved into a ☰ menu at the top.
 - Text mode works like Pick: hover any text (headings, labels, links, buttons), click it, and type; the page updates as you type.
 - Drawings stay on the element under them when the page moves or resizes, and disappear once their item is resolved.

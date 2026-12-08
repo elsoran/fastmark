@@ -12,7 +12,7 @@ import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
 import { listenForErrors, setZoom } from "./evidence";
-import { panelCSS, setPanel } from "./panel";
+import { panelCSS, restorePanel, setPanel } from "./panel";
 
 
 function sheet(css: string): CSSStyleSheet | null {
@@ -68,6 +68,7 @@ class Overlay {
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
     if (openPanel) setPanel(this.store, true);
+    restorePanel(this.store);
   }
 
   show(): void {
@@ -192,7 +193,8 @@ class Overlay {
 
   private lastHidden = false;
   private sync(): void {
-    this.stage.toggleAttribute("data-panel", this.store.state.panel);
+    // Centred UI only moves aside for the docked panel; a floating window goes where you put it.
+    this.stage.toggleAttribute("data-panel", this.store.state.panel && !this.store.state.panelWin.box);
     const h = this.store.state.hidden;
     if (h !== this.lastHidden) {
       this.lastHidden = h;

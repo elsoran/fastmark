@@ -47,10 +47,17 @@ export interface OverlayState {
   /** The slide-over panel is open; panelSrc is its frame URL once registered. */
   panel: boolean;
   panelSrc: string | null;
+  /** Where the panel window sits: null = docked on the right; pinned = opens by itself on this site. */
+  panelWin: PanelWin;
   hidden: boolean;
   help: boolean;
   toast: string | null;
   passNext: boolean;
+}
+
+export interface PanelWin {
+  box: { x: number; y: number; width: number; height: number } | null;
+  pinned: boolean;
 }
 
 type Listener = () => void;
@@ -79,6 +86,7 @@ export class Store {
     openItem: null,
     panel: false,
     panelSrc: null,
+    panelWin: { box: null, pinned: false },
     hidden: false,
     help: false,
     toast: null,
