@@ -50,6 +50,9 @@ details summary { cursor: pointer; }
 }
 .menu > .btn { align-self: flex-start; }
 .menu > details.card { padding: 8px 10px; }
+.editor { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.row.end { justify-content: flex-end; }
+.editor .hint { margin-right: auto; }
 label.opt { display: flex; gap: 8px; align-items: center; }
 .shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 8px 0 0; }
 .shortcuts dt, .shortcuts dd { margin: 0; }

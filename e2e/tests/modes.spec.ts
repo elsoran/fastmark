@@ -111,12 +111,13 @@ test("text: pick any text, live edit with before/after images, re-applied after 
   await expect(root.locator(".hover-label")).toContainText("click to edit");
   await page.locator("#title").click({ position: { x: 20, y: 12 }, force: true });
   const editor = root.getByRole("dialog", { name: "Edit text" });
-  const field = editor.locator("input");
+  const field = editor.getByRole("textbox", { name: "Edit text" });
   await expect(field).toHaveValue("Tickets");
   await field.fill("Support tickets");
   await expect(page.locator("#title")).toHaveText("Support tickets");
-  await field.press("Tab");
-  await editor.locator("textarea").fill("Say what kind of tickets these are");
+  // Same box as every mark: the field, an optional note, Cancel and Save.
+  await expect(editor.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await editor.getByRole("textbox", { name: "Note" }).fill("Say what kind of tickets these are");
   await field.press("Enter");
   await expect(editor).toBeHidden();
   await expect(root.locator(".pin")).toHaveCount(1);
@@ -143,7 +144,7 @@ test("text: pick any text, live edit with before/after images, re-applied after 
   // Esc reverts an edit in progress.
   await page.keyboard.press("t");
   await page.locator("#dark-text").click({ position: { x: 10, y: 8 }, force: true });
-  await root.getByRole("dialog", { name: "Edit text" }).locator("input").fill("Light");
+  await root.getByRole("dialog", { name: "Edit text" }).getByRole("textbox", { name: "Edit text" }).fill("Light");
   await expect(page.locator("#dark-text")).toHaveText("Light");
   await page.keyboard.press("Escape");
   await expect(page.locator("#dark-text")).toHaveText("Dark section");
@@ -156,7 +157,7 @@ test("text: pick any text, live edit with before/after images, re-applied after 
     return 0;
   });
   await page.getByTestId("ticket-save").click({ force: true });
-  const label = root.getByRole("dialog", { name: "Edit text" }).locator("input");
+  const label = root.getByRole("dialog", { name: "Edit text" }).getByRole("textbox", { name: "Edit text" });
   await expect(label).toHaveValue("Save changes");
   await label.fill("Save ticket");
   await expect(page.getByTestId("ticket-save")).toHaveText("Save ticket");

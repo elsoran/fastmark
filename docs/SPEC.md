@@ -80,7 +80,7 @@ The handoff link is the only connection method. No agent configuration is needed
 
 The toolbar shows Comment, Pick, Draw and Text as icon toggles (name and key in the tooltip); with none on, Glassmark is in Mouse mode.
 
-Popover: `Enter` save, `Shift+Enter` newline, `Esc` cancel. Every item needs a comment; there is no type field, since the agent infers the kind of change from the comment and the project.
+Every mark (Comment, Pick, Draw, Text), note and Reopen uses the same editor box: a heading, the field, then Cancel (`Esc`) and the main action (`Enter`) in the same place; `Shift+Enter` adds a line. Every item needs a comment; there is no type field, since the agent infers the kind of change from the comment and the project.
 
 ### 5.3 Viewport
 Keys: `1`–`6` presets (375, 430, 768, 1024, 1280, 1440; editable), `0` restore, `[`/`]` ±10px, `{`/`}` ±100px, `O` swap width/height, `W` exact width input. A drag handle on the viewport's right edge resizes live.

@@ -1,9 +1,9 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { TargetedKeyboardEvent } from "preact";
 import { STATUS_LABEL, tone, now, type Item } from "../shared/item";
 import { ulid } from "../shared/ulid";
-import { elementAt, elementContext, resolveSelector, selectorFor, usefulTarget } from "./context";
+import { elementAt, elementContext, resolveSelector, selectorFor, shortLabel, usefulTarget } from "./context";
+import { EditorBox } from "./editor";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
 import { SlideOver } from "./panel";
@@ -166,54 +166,38 @@ declare global {
   }
 }
 
+const KIND_TITLE: Record<Draft["kind"], string> = { comment: "Comment", pick: "Pick", draw: "Drawing", text: "Text" };
+
 function Composer({ store }: { store: Store }) {
   const s = useStore(store);
   const d = s.draft!;
-  const ref = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useLayoutEffect(() => ref.current?.focus(), []);
-  const pos = clampBox(d.x, d.y, 320, 170);
+  const pos = clampBox(d.x, d.y, 320, 190);
+  const extra = d.extra?.length ? ` +${d.extra.length}` : "";
+  const title = d.kind === "pick" ? `Pick · ${shortLabel(d.el)}${extra}` : KIND_TITLE[d.kind];
 
-  const doSave = async () => {
-    const comment = (ref.current?.value ?? "").trim();
+  const doSave = async (value: string) => {
+    const comment = value.trim();
     if (!comment || busy) return;
     setBusy(true);
     const error = await saveDraft(store, d, comment);
     setBusy(false);
     if (error) setErr(error);
   };
-  const save = () => store.track(doSave());
-
-  const onKey = (e: TargetedKeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      save();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      store.set({ draft: null });
-    }
-  };
-
   return (
-    <div class="popover glass" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="New comment">
-      <textarea
-        ref={ref}
-        class="field"
-        data-glassmark-field
-        placeholder="What should change?"
-        onKeyDown={onKey}
-      />
-      {err && <div class="meta" role="alert">{err}</div>}
-      <div class="row end">
-        <button class="btn" onClick={() => store.set({ draft: null })}>
-          Cancel <kbd>Esc</kbd>
-        </button>
-        <button class="btn primary" disabled={busy} onClick={save}>
-          Save <kbd>↵</kbd>
-        </button>
-      </div>
-    </div>
+    <EditorBox
+      label="New comment"
+      title={title}
+      left={pos.left}
+      top={pos.top}
+      placeholder="What should change?"
+      action="Save"
+      busy={busy}
+      error={err}
+      onSave={(v) => store.track(doSave(v))}
+      onCancel={() => store.set({ draft: null })}
+    />
   );
 }
 
@@ -276,29 +260,22 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
   const s = useStore(store);
   const item = s.items.find((i) => i.id === id);
   const [reopen, setReopen] = useState(false);
-  const replyRef = useRef<HTMLTextAreaElement>(null);
-  const noteRef = useRef<HTMLTextAreaElement>(null);
   if (!item) return null;
   const p = anchorPoint(item);
   const pos = clampBox(p.x, p.y, 320, 260);
   const close = () => store.set({ openItem: null });
   const question = item.status === "needs_input";
 
-  const sendReply = async () => {
-    const body = replyRef.current?.value.trim();
+  const sendReply = async (value: string) => {
+    const body = value.trim();
     if (!body) return;
     const r = await rpc<{ error?: string }>({ t: "reply", id: item.id, body });
     if (r?.error) store.toast(r.error);
-    else if (replyRef.current) replyRef.current.value = "";
+    else close();
   };
 
-  return (
-    <div class="popover glass" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="Item">
-      <div class="row">
-        <span class={`badge tone-${tone(item.status)}`}>
-          <span class="dot" /> {item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status]}
-        </span>
-      </div>
+  const head = (
+    <>
       <div>{item.comment}</div>
       {item.thread.length > 0 && (
         <div class="thread">
@@ -325,29 +302,46 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
           {item.resolution.summary}
         </div>
       )}
-      {item.status !== "draft" && item.status !== "resolved" && (
-        <textarea
-          ref={replyRef}
-          class="field"
-          data-glassmark-field
-          rows={2}
-          placeholder={question ? "Answer the agent" : "Note for the agent"}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              sendReply();
-            } else if (e.key === "Escape") close();
-          }}
-        />
-      )}
-      {item.status === "resolved" && reopen && (
-        <textarea ref={noteRef} class="field" data-glassmark-field rows={2} placeholder="What's still wrong? (optional)" />
-      )}
+    </>
+  );
+  const status = item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status];
+
+  // Open items take a note or an answer; a resolved one being reopened takes what's still wrong.
+  if (item.status !== "draft" && item.status !== "resolved") {
+    return (
+      <EditorBox label="Item" title={status} left={pos.left} top={pos.top} placeholder={question ? "Answer the agent" : "Note for the agent"} action="Send" onSave={sendReply} onCancel={close}>
+        {head}
+      </EditorBox>
+    );
+  }
+  if (item.status === "resolved" && reopen) {
+    return (
+      <EditorBox
+        label="Item"
+        title="Reopen"
+        left={pos.left}
+        top={pos.top}
+        placeholder="What's still wrong? (optional)"
+        action="Reopen"
+        onSave={async (v) => {
+          await rpc({ t: "reopen", id: item.id, note: v.trim() || undefined });
+          close();
+        }}
+        onCancel={() => setReopen(false)}
+      >
+        {head}
+      </EditorBox>
+    );
+  }
+  return (
+    <div class="popover glass editor" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="Item">
+      <div class="meta editor-title">{status}</div>
+      {head}
       <div class="row end">
         <button class="btn" onClick={close}>
-          Close
+          Close <kbd>Esc</kbd>
         </button>
-        {item.status === "resolved" && !reopen && (
+        {item.status === "resolved" && (
           <>
             <button class="btn" onClick={() => setReopen(true)}>
               Reopen
@@ -356,11 +350,6 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
               Accept
             </button>
           </>
-        )}
-        {item.status === "resolved" && reopen && (
-          <button class="btn primary" onClick={async () => { await rpc({ t: "reopen", id: item.id, note: noteRef.current?.value }); close(); }}>
-            Reopen
-          </button>
         )}
       </div>
     </div>

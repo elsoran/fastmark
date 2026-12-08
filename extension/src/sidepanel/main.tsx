@@ -323,24 +323,31 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
       )}
       {item.resolution && <div class="resolution">{item.resolution.summary}</div>}
       {["sent", "claimed", "needs_input", "reopened"].includes(item.status) && (
-        <textarea
-          ref={reply}
-          class="field"
-          rows={2}
-          placeholder={item.status === "needs_input" ? "Answer the agent" : "Note for the agent"}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
+        <div class="editor" onClick={(e) => e.stopPropagation()}>
+          <textarea
+            ref={reply}
+            class="field"
+            rows={2}
+            placeholder={item.status === "needs_input" ? "Answer the agent" : "Note for the agent"}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          <div class="row end">
+            <span class="small muted hint">Shift+↵ new line</span>
+            <button class="btn primary" onClick={send}>
+              Send <kbd>↵</kbd>
+            </button>
+          </div>
+        </div>
       )}
       {item.status === "resolved" && (
         <div class="row" onClick={(e) => e.stopPropagation()}>
           {reopen ? (
-            <>
+            <div class="editor">
               <textarea
                 ref={note}
                 class="field"
@@ -350,13 +357,22 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     rpc({ t: "reopen", id: item.id, note: note.current?.value });
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setReopen(false);
                   }
                 }}
               />
-              <button class="btn primary" onClick={() => rpc({ t: "reopen", id: item.id, note: note.current?.value })}>
-                Reopen
-              </button>
-            </>
+              <div class="row end">
+                <span class="small muted hint">Shift+↵ new line</span>
+                <button class="btn" onClick={() => setReopen(false)}>
+                  Cancel <kbd>Esc</kbd>
+                </button>
+                <button class="btn primary" onClick={() => rpc({ t: "reopen", id: item.id, note: note.current?.value })}>
+                  Reopen <kbd>↵</kbd>
+                </button>
+              </div>
+            </div>
           ) : (
             <>
               <button class="btn primary" onClick={() => rpc({ t: "accept", id: item.id })}>

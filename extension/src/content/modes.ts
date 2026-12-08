@@ -7,6 +7,7 @@ import { elementAt, resolveSelector, shortLabel } from "./context";
 import { screenshot, type Shot } from "./evidence";
 import { rpc } from "./rpc";
 import { saveDraft, upsert } from "./app";
+import { EditorBox } from "./editor";
 import { useStore, type Store } from "./store";
 
 const PAD = 24;
@@ -554,22 +555,8 @@ export function TextLayer({ store }: { store: Store }) {
 }
 
 function TextEditor({ store, session, close }: { store: Store; session: Session; close: () => void }) {
-  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  const long = session.original.length > 60 || session.original.includes("\n");
-  const noteRef = useRef<HTMLTextAreaElement>(null);
-  const [note, setNote] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-
-  useEffect(() => {
-    // Set once: a value prop would reset the field on every re-render.
-    if (field.current) field.current.value = session.original;
-    field.current?.focus();
-    field.current?.select();
-  }, [session]);
-  useEffect(() => {
-    if (note) noteRef.current?.focus();
-  }, [note]);
 
   const live = (value: string) => {
     const { node, start, original, full } = session;
@@ -580,9 +567,9 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
     session.node.data = session.full;
     close();
   };
-  const save = async () => {
-    const replacement = field.current?.value ?? "";
-    if (busy || replacement === session.original) return;
+  const save = async (replacement: string, typed: string) => {
+    if (busy) return;
+    if (replacement === session.original) return revert();
     setBusy(true);
     live(replacement);
     const el = session.node.parentElement ?? document.body;
@@ -592,7 +579,6 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
     const shots: Shot[] = [];
     if (before) shots.push({ ...before, role: "before" });
     if (after) shots.push({ ...after, role: "after" });
-    const typed = noteRef.current?.value.trim() ?? "";
     const comment = typed || `Change "${session.original}" to "${replacement}".`;
     const r = el.getBoundingClientRect();
     const error = await store.track(
@@ -618,35 +604,23 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
     }
     close();
   };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      save();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      revert();
-    } else if (e.key === "Tab" && !note && e.target === field.current) {
-      e.preventDefault();
-      setNote(true);
-    }
-  };
   const left = Math.max(12, Math.min(session.at.x, innerWidth - 332));
-  const top = session.at.y + 8 + 150 > innerHeight ? Math.max(12, session.at.y - 170) : session.at.y + 8;
-  return h(
-    "div",
-    { class: "popover glass", role: "dialog", "aria-label": "Edit text", style: { left: `${left}px`, top: `${top}px` }, onKeyDown: onKey },
-    h(long ? "textarea" : "input", {
-      ref: field,
-      class: "field",
-      "data-glassmark-field": true,
-      "aria-label": "Text",
-      ...(long ? { rows: Math.min(6, Math.ceil(session.original.length / 40)) } : {}),
-      onInput: (e: Event) => live((e.target as HTMLInputElement).value),
-    }),
-    note ? h("textarea", { ref: noteRef, class: "field", "data-glassmark-field": true, rows: 2, placeholder: "Note for the agent (optional)" }) : null,
-    err ? h("div", { class: "meta", role: "alert" }, err) : null,
-    h("div", { class: "meta" }, "Enter saves · Esc reverts · Tab adds a note"),
-  );
+  const top = session.at.y + 8 + 200 > innerHeight ? Math.max(12, session.at.y - 220) : session.at.y + 8;
+  return h(EditorBox, {
+    label: "Edit text",
+    title: `Text · ${shortLabel(session.node.parentElement ?? document.body)}`,
+    left,
+    top,
+    placeholder: "New text",
+    initial: session.original,
+    note: { label: "Note", placeholder: "Note for the agent (optional)" },
+    action: "Save",
+    busy,
+    error: err,
+    onInput: live,
+    onSave: save,
+    onCancel: revert,
+  });
 }
 
 // ---------- keys ----------

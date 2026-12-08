@@ -45,6 +45,9 @@ export const overlayCSS = /* css */ `
 @keyframes gm-pop { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
 .popover .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .popover .row.end { justify-content: flex-end; }
+.editor .editor-title { font-weight: 600; }
+.editor .hint { margin-right: auto; font-size: 11px; }
+.editor textarea.note { min-height: 34px; }
 .chip { min-height: 22px; padding: 0 8px; font-size: 12px; border-radius: 999px; }
 .meta { color: var(--muted); font-size: 12px; }
 .thread { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
