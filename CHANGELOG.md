@@ -6,7 +6,7 @@
 - Viewport sizes have a toolbar at the top (`W` or the toolbar button): Mobile, Tablet and Desktop presets, width × height, Device mode, Rotate and Reset. Size changes keep working after the browser pauses the extension in the background, and failures say why.
 - One editor box for every tool, notes and Reopen: same heading, field and Cancel / Save buttons.
 - Panel window: drag it anywhere, resize it, pin it so it opens by itself on that site, or dock it back on the right.
-- Panel: This site, Shortcuts, Settings and Turn off moved into a ☰ menu at the top.
+- Panel: ✕ sits on the window bar, Batch/Live in the header, and a connected session shrinks to a status dot (hover for the prompt and End session). ☰ opens menu pages (This site, Shortcuts, Settings, Turn off) with a back arrow; Esc goes back.
 - Text mode works like Pick: hover any text (headings, labels, links, buttons), click it, and type; the page updates as you type.
 - Drawings stay on the element under them when the page moves or resizes, and disappear once their item is resolved.
 - A comment on empty space in a page-wide container goes to the nearest element, and its screenshot rings the click point.

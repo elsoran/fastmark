@@ -173,7 +173,7 @@ export async function openPanel(_env: Env, page: Page): Promise<FrameLocator> {
   // Wait for the slide-in to finish so clicks land where the buttons end up.
   await expect.poll(() => slide.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
   const frame = slide.frameLocator("iframe");
-  await expect(frame.getByTestId("session-card")).toBeVisible();
+  await expect(frame.getByTestId("session-card").or(frame.getByTestId("session-indicator")).first()).toBeVisible();
   return frame;
 }
 

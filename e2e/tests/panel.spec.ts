@@ -14,7 +14,11 @@ test("the panel slides over from the right and keeps keys from the page", async 
   await arm(env, page);
   await waitForLink(env);
   const panel = await openPanel(env, page);
+  // Connected, the session folds into an indicator in the header; hovering shows the card.
+  await expect(panel.getByTestId("session-card")).toBeHidden();
+  await panel.getByTestId("session-indicator").click();
   await expect(panel.getByTestId("agent-prompt")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "End session" })).toBeVisible();
 
   const box = await overlay(page).getByTestId("slideover").boundingBox();
   const width = page.viewportSize()?.width ?? (await page.evaluate(() => innerWidth));
@@ -29,13 +33,13 @@ test("the panel slides over from the right and keeps keys from the page", async 
   // Escape in the panel closes it; L reopens; the close button closes it.
   await page.keyboard.press("Escape");
   await expect(overlay(page).getByTestId("slideover")).not.toHaveAttribute("data-open", "");
-  const again = await openPanel(env, page);
+  await openPanel(env, page);
   // Esc on the page (switching tools) leaves the panel open.
   await page.mouse.click(30, 400);
   await page.keyboard.press("c");
   await page.keyboard.press("Escape");
   await expect(overlay(page).getByTestId("slideover")).toHaveAttribute("data-open", "");
-  await again.getByRole("button", { name: "Close panel" }).click();
+  await overlay(page).getByTestId("panel-bar").getByRole("button", { name: "Close panel" }).click();
   await expect(overlay(page).getByTestId("slideover")).not.toHaveAttribute("data-open", "");
 });
 
@@ -44,12 +48,24 @@ test("Turn off in the panel disarms the tab", async () => {
   await arm(env, page);
   await waitForLink(env);
   const panel = await openPanel(env, page);
-  // Turn off, site options, shortcuts and settings live in the ☰ menu; Esc closes the menu, not the panel.
+  // ☰ swaps the marks for menu pages: each opens its own page, and Back or Esc goes up one level, not closing the panel.
   await expect(panel.getByRole("button", { name: "Turn off" })).toHaveCount(0);
   await panel.getByRole("button", { name: "Menu" }).click();
-  await expect(panel.getByTestId("panel-menu").getByText("Shortcuts")).toBeVisible();
+  await expect(panel.getByText("No marks yet")).toHaveCount(0);
+  await panel.getByRole("button", { name: /^Settings/ }).click();
+  await panel.getByRole("button", { name: /^Advanced/ }).click();
+  await panel.getByRole("button", { name: /^Keys/ }).click();
+  await expect(panel.getByRole("textbox", { name: "Key for Comment" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("button", { name: /^Keys/ })).toBeVisible();
+  await panel.getByRole("button", { name: "Back" }).click();
+  await panel.getByRole("button", { name: "Back" }).click();
+  await panel.getByRole("button", { name: /^Shortcuts/ }).click();
+  await expect(panel.getByText("Viewport presets, restore")).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(panel.getByTestId("panel-menu")).toHaveCount(0);
+  await expect(panel.getByText("No marks yet")).toBeVisible();
   await expect(overlay(page).getByTestId("slideover")).toHaveAttribute("data-open", "");
   await panel.getByRole("button", { name: "Menu" }).click();
   await panel.getByRole("button", { name: "Turn off" }).click();
@@ -80,6 +96,7 @@ test("the panel still works as a tab", async () => {
   await arm(env, page);
   await waitForLink(env);
   const panel = await openPanelTab(env, page);
+  await panel.getByTestId("session-indicator").click();
   await expect(panel.getByTestId("agent-prompt")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Close panel" })).toHaveCount(0);
 });

@@ -1,4 +1,4 @@
-// Panel: session and agent prompt, Batch/Live, marks for the current site; ☰ menu with Turn off, site options, shortcuts, settings.
+// Panel: session indicator, Batch/Live, marks for the current site; ☰ opens menu pages (This site, Shortcuts, Settings, Turn off) with a back button.
 // Shown in the overlay's slide-over (framed, see ../shared/panel.ts) or as a tab (?tab=<id>).
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -18,13 +18,24 @@ document.head.append(style);
 const rpc = <T,>(r: Request) => chrome.runtime.sendMessage(r) as Promise<T>;
 
 const params = panelParams(location, window.top !== window);
-/** Opened as a tab to ask for "Always on": start with the menu and This site open. */
+/** Opened as a tab to ask for "Always on": start on the This site page. */
 const askSite = new URLSearchParams(location.search).get("menu") === "site";
 
 /** Close the slide-over this panel is framed in. */
 function closePanel(): void {
   if (params.framed && params.tabId !== null) chrome.tabs.sendMessage(params.tabId, { t: "panel", open: false } satisfies PanelMessage).catch(() => {});
 }
+
+/** Menu pages; the panel shows the last one of the stack, or the marks when it is empty. */
+type View = "menu" | "site" | "shortcuts" | "settings" | "advanced" | "keys";
+const VIEW_TITLE: Record<View, string> = {
+  menu: "Menu",
+  site: "This site",
+  shortcuts: "Shortcuts",
+  settings: "Settings",
+  advanced: "Advanced",
+  keys: "Keys",
+};
 
 type Filter = "open" | "needs" | "resolved" | "all";
 const FILTERS: [Filter, string][] = [
@@ -84,22 +95,21 @@ function Panel() {
   const [snap, setSnap] = useState<Snapshot>({ app: "unknown", session: null, settings: withDefaults(undefined) });
   const [items, setItems] = useState<Item[]>([]);
   const [filter, setFilter] = useState<Filter>("open");
-  const [menuOpen, setMenuOpen] = useState(askSite);
-  const headRef = useRef<HTMLDivElement>(null);
+  const [views, setViews] = useState<View[]>(askSite ? ["menu", "site"] : []);
   const tab = useActiveTab();
   const site = originOf(tab?.url);
+  const view = views[views.length - 1];
+  const go = (v: View) => setViews((vs) => [...vs, v]);
+  const back = () => setViews((vs) => vs.slice(0, -1));
 
   useEffect(() => {
-    if (!menuOpen) return;
-    // Esc and a click outside close the menu first, before Esc can close the panel.
-    escapeHandler = () => (setMenuOpen(false), true);
-    const outside = (e: PointerEvent) => headRef.current && !e.composedPath().includes(headRef.current) && setMenuOpen(false);
-    addEventListener("pointerdown", outside);
+    if (!view) return;
+    // Esc goes back one page before it can close the panel.
+    escapeHandler = () => (back(), true);
     return () => {
       escapeHandler = null;
-      removeEventListener("pointerdown", outside);
     };
-  }, [menuOpen]);
+  }, [view]);
 
   useEffect(() => {
     // Opening the panel connects to the app (and so starts a session).
@@ -124,91 +134,147 @@ function Panel() {
   const siteItems = site ? items.filter((i) => i.site === site) : [];
   const shown = filterItems(siteItems, filter);
   const setSettings = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
+  // Once the link is up the session folds into a small indicator, leaving room for the marks.
+  const connected = snap.app !== "missing" && isConnected(snap);
 
   return (
     <div class="gm-page" data-appearance={dark ? "dark" : "light"} data-theme={s.theme} style={{ "--accent": s.accent }}>
-      <div class="panel-head" ref={headRef}>
-        <div class="row between">
-          <span class="row">
-            <button
-              class="btn menu-btn"
-              aria-label="Menu"
-              aria-haspopup="true"
-              aria-expanded={menuOpen}
-              aria-controls="gm-menu"
-              title="Menu"
-              onClick={() => setMenuOpen((o) => !o)}
-            >
-              ☰
+      <div class="panel-head">
+        {view ? (
+          <div class="row">
+            <button class="btn menu-btn" aria-label="Back" title="Back (Esc)" onClick={back}>
+              ←
             </button>
-            <strong>Fastmark</strong>
-          </span>
-          {params.framed && (
-            <button class="btn" aria-label="Close panel" title="Close (Esc)" onClick={closePanel}>
-              ✕
+            <strong>{VIEW_TITLE[view]}</strong>
+          </div>
+        ) : (
+          <div class="row between">
+            <span class="row">
+              <button class="btn menu-btn" aria-label="Menu" title="Menu" onClick={() => go("menu")}>
+                ☰
+              </button>
+              <strong>Fastmark</strong>
+            </span>
+            <span class="row">
+              {connected && <SessionIndicator snap={snap} />}
+              <div class="seg glass" role="radiogroup" aria-label="Send mode">
+                <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => setSettings({ sendMode: "batch" })}>
+                  Batch
+                </button>
+                <button class="btn" aria-pressed={s.sendMode === "live"} onClick={() => setSettings({ sendMode: "live" })}>
+                  Live
+                </button>
+              </div>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {view === "menu" && (
+        <nav class="menu-page" data-testid="panel-menu">
+          {site && <NavRow label="This site" detail={new URL(site).host} onClick={() => go("site")} />}
+          <NavRow label="Shortcuts" onClick={() => go("shortcuts")} />
+          <NavRow label="Settings" onClick={() => go("settings")} />
+          {params.framed && params.tabId !== null && (
+            <button class="nav-row danger" title="Turn Fastmark off on this tab (Alt+Shift+G)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
+              <span>Turn off on this tab</span>
             </button>
           )}
-        </div>
-        {menuOpen && (
-          <div class="menu card" id="gm-menu" data-testid="panel-menu">
-            {params.framed && params.tabId !== null && (
-              <button class="btn" title="Turn Fastmark off on this tab (Alt+Shift+G)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
-                Turn off
-              </button>
-            )}
-            {site && <SiteSettings site={site} settings={s} />}
-            <Shortcuts />
-            <GeneralSettings settings={s} />
-          </div>
-        )}
-      </div>
-      <div class="row between">
-        <div class="seg glass" role="radiogroup" aria-label="Send mode">
-          <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => setSettings({ sendMode: "batch" })}>
-            Batch
-          </button>
-          <button class="btn" aria-pressed={s.sendMode === "live"} onClick={() => setSettings({ sendMode: "live" })}>
-            Live
-          </button>
-        </div>
-        {siteItems.some((i) => i.status === "draft") && (
-          <button class="btn primary" onClick={() => rpc({ t: "send", site: site ?? undefined })}>
-            Send drafts
-          </button>
-        )}
-      </div>
-
-      {snap.app === "missing" ? <InstallApp /> : <SessionCard snap={snap} />}
-
-      {site ? (
-        <>
-          <div class="row between">
-            <strong>Marks on {new URL(site).host}</strong>
-            {tab?.id !== undefined && !params.framed && (
-              <button class="btn" onClick={() => rpc({ t: "armTab", tabId: tab.id! })}>
-                Arm this tab
-              </button>
-            )}
-          </div>
-          <div class="seg glass" role="tablist">
-            {FILTERS.map(([f, label]) => (
-              <button class="btn" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                {label}
-                {f === "needs" && siteItems.some((i) => i.status === "needs_input") ? ` ${siteItems.filter((i) => i.status === "needs_input").length}` : ""}
-              </button>
-            ))}
-          </div>
-          <div class="list">
-            {shown.length === 0 && <div class="muted small">No marks yet</div>}
-            {shown.map((it) => (
-              <ItemCard key={it.id} item={it} tabId={tab?.id} />
-            ))}
-          </div>
-        </>
-      ) : (
-        <div class="muted small">No website open</div>
+        </nav>
       )}
+      {view === "site" && (site ? <SiteSettings site={site} settings={s} /> : <div class="muted small">No website open</div>)}
+      {view === "shortcuts" && <Shortcuts />}
+      {view === "settings" && <GeneralSettings settings={s} go={go} />}
+      {view === "advanced" && <AdvancedSettings settings={s} go={go} />}
+      {view === "keys" && <KeyMap settings={s} set={setSettings} />}
+      {!view && mainView()}
     </div>
+  );
+
+  function mainView() {
+    return (
+      <>
+        {siteItems.some((i) => i.status === "draft") && (
+          <div class="row end">
+            <button class="btn primary" onClick={() => rpc({ t: "send", site: site ?? undefined })}>
+              Send drafts
+            </button>
+          </div>
+        )}
+
+        {snap.app === "missing" ? <InstallApp /> : !connected && <SessionCard snap={snap} />}
+
+        {site ? (
+          <>
+            <div class="row between">
+              <strong>Marks on {new URL(site).host}</strong>
+              {tab?.id !== undefined && !params.framed && (
+                <button class="btn" onClick={() => rpc({ t: "armTab", tabId: tab.id! })}>
+                  Arm this tab
+                </button>
+              )}
+            </div>
+            <div class="seg glass" role="tablist">
+              {FILTERS.map(([f, label]) => (
+                <button class="btn" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                  {label}
+                  {f === "needs" && siteItems.some((i) => i.status === "needs_input") ? ` ${siteItems.filter((i) => i.status === "needs_input").length}` : ""}
+                </button>
+              ))}
+            </div>
+            <div class="list">
+              {shown.length === 0 && <div class="muted small">No marks yet</div>}
+              {shown.map((it) => (
+                <ItemCard key={it.id} item={it} tabId={tab?.id} />
+              ))}
+            </div>
+          </>
+        ) : (
+          <div class="muted small">No website open</div>
+        )}
+      </>
+    );
+  }
+}
+
+function NavRow({ label, detail, onClick }: { label: string; detail?: string; onClick: () => void }) {
+  return (
+    <button class="nav-row" onClick={onClick}>
+      <span>{label}</span>
+      <span class="muted small">
+        {detail} <span aria-hidden="true">›</span>
+      </span>
+    </button>
+  );
+}
+
+function isConnected(snap: Snapshot): boolean {
+  const se = snap.session;
+  return !!se && !se.ended && !!se.link && se.tunnel !== "down" && se.tunnel !== "starting";
+}
+
+/** The connected session as a status dot; hovering (or clicking) shows the full card. */
+function SessionIndicator({ snap }: { snap: Snapshot }) {
+  const [open, setOpen] = useState(false);
+  const se = snap.session!;
+  const label = se.agentConnected ? "Agent connected" : "Waiting for agent";
+  return (
+    <span class="session-ind" data-open={open ? "" : undefined} onMouseLeave={() => setOpen(false)}>
+      <button
+        class={`btn ind-btn${se.agentConnected ? " on" : ""}`}
+        data-testid="session-indicator"
+        aria-label={`Review session: ${label}`}
+        aria-expanded={open}
+        title={label}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span class="dot" />
+        {se.update && <span class="badge" aria-label="Update available" />}
+      </button>
+      <div class="session-pop">
+        <SessionCard snap={snap} />
+      </div>
+    </span>
   );
 }
 
@@ -237,10 +303,16 @@ function SessionCard({ snap }: { snap: Snapshot }) {
         </div>
       )}
       {live && se.tunnel === "starting" && <div class="muted">Opening the link…</div>}
-      {live && se.tunnel === "down" && <div class="muted">{se.tunnelError?.startsWith("gave up") ? `The link couldn't be opened: ${se.tunnelError}` : `Reconnecting… ${se.tunnelError ?? ""}`}</div>}
+      {live && se.tunnel === "down" && (
+        <div class="muted">
+          {se.tunnelError?.startsWith("gave up") ? `The link couldn't be opened: ${se.tunnelError}` : `Reconnecting… ${se.tunnelError ?? ""}`}
+        </div>
+      )}
       {live && se.link && (
         <>
-          <div class="prompt" data-testid="agent-prompt">{se.prompt}</div>
+          <div class="prompt" data-testid="agent-prompt">
+            {se.prompt}
+          </div>
           <div class="row">
             <button
               class="btn primary"
@@ -291,14 +363,17 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
     if (reply.current) reply.current.value = "";
   };
   return (
-    <div class={`card glass item tone-${tone(item.status)}`} data-item={item.id} onClick={() => tabId !== undefined && rpc({ t: "focusItem", tabId, id: item.id })}>
+    <div
+      class={`card glass item tone-${tone(item.status)}`}
+      data-item={item.id}
+      onClick={() => tabId !== undefined && rpc({ t: "focusItem", tabId, id: item.id })}
+    >
       <div class="row between small">
         <span class="row">
           <span class="dot" /> {item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status]}
         </span>
         <span class="muted">
-          {item.kind}
-          {" "}· {new URL(item.url).pathname}
+          {item.kind} · {new URL(item.url).pathname}
         </span>
       </div>
       <div class="comment">{item.comment}</div>
@@ -311,7 +386,13 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
               {m.choices && item.status === "needs_input" && (
                 <div class="row">
                   {m.choices.map((c) => (
-                    <button class="btn" onClick={(e) => { e.stopPropagation(); rpc({ t: "reply", id: item.id, body: c }); }}>
+                    <button
+                      class="btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        rpc({ t: "reply", id: item.id, body: c });
+                      }}
+                    >
                       {c}
                     </button>
                   ))}
@@ -391,10 +472,10 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
 
 function SiteSettings({ site, settings }: { site: string; settings: Settings }) {
   const cur = settings.sites[site] ?? {};
-  const patch = (p: Partial<NonNullable<Settings["sites"][string]>>) => rpc({ t: "setSettings", patch: { sites: { ...settings.sites, [site]: { ...cur, ...p } } } });
+  const patch = (p: Partial<NonNullable<Settings["sites"][string]>>) =>
+    rpc({ t: "setSettings", patch: { sites: { ...settings.sites, [site]: { ...cur, ...p } } } });
   return (
-    <details class="card glass" open={askSite}>
-      <summary>This site</summary>
+    <section class="card glass page">
       <label class="opt">
         <input
           type="checkbox"
@@ -429,14 +510,13 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
         <input type="checkbox" checked={!!cur.passKeysInMouse} onChange={(e) => patch({ passKeysInMouse: (e.target as HTMLInputElement).checked })} />
         Pass single keys to the page in Mouse mode
       </label>
-    </details>
+    </section>
   );
 }
 
 function Shortcuts() {
   return (
-    <details class="card glass">
-      <summary>Shortcuts</summary>
+    <section class="card glass page">
       <dl class="shortcuts small">
         {HELP.map(([k, v]) => (
           <>
@@ -447,11 +527,11 @@ function Shortcuts() {
           </>
         ))}
       </dl>
-    </details>
+    </section>
   );
 }
 
-function GeneralSettings({ settings }: { settings: Settings }) {
+function GeneralSettings({ settings, go }: { settings: Settings; go: (v: View) => void }) {
   const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
   const check = (key: keyof Settings, label: string) => (
     <label class="opt">
@@ -460,40 +540,61 @@ function GeneralSettings({ settings }: { settings: Settings }) {
     </label>
   );
   return (
-    <details class="card glass">
-      <summary>Settings</summary>
-      {check("allowQuestions", "Agents may ask questions")}
-      {check("notifyQuestions", "Desktop notification for questions")}
-      {check("copyPromptOnStart", "Copy agent prompt on session start")}
-      {check("screenshots", "Screenshots")}
-      <label class="opt">
-        Session idle timeout
-        <input
-          class="field"
-          style={{ width: "70px" }}
-          type="number"
-          min={2}
-          max={120}
-          value={settings.idleMinutes}
-          onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(120, Number((e.target as HTMLInputElement).value) || 10)) })}
-        />
-        min
-      </label>
-      <label class="opt">
-        Theme
-        <select class="field" style={{ width: "auto" }} value={settings.theme} onChange={(e) => set({ theme: (e.target as HTMLSelectElement).value as Settings["theme"] })}>
-          <option value="glass">Glass</option>
-          <option value="solid">Solid</option>
-        </select>
-        <select class="field" style={{ width: "auto" }} value={settings.appearance} onChange={(e) => set({ appearance: (e.target as HTMLSelectElement).value as Settings["appearance"] })}>
-          <option value="auto">Auto</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-        <input type="color" value={settings.accent} onChange={(e) => set({ accent: (e.target as HTMLInputElement).value })} aria-label="Accent colour" />
-      </label>
-      <details>
-        <summary>Advanced</summary>
+    <>
+      <section class="card glass page">
+        {check("allowQuestions", "Agents may ask questions")}
+        {check("notifyQuestions", "Desktop notification for questions")}
+        {check("copyPromptOnStart", "Copy agent prompt on session start")}
+        {check("screenshots", "Screenshots")}
+        <label class="opt">
+          Session idle timeout
+          <input
+            class="field"
+            style={{ width: "70px" }}
+            type="number"
+            min={2}
+            max={120}
+            value={settings.idleMinutes}
+            onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(120, Number((e.target as HTMLInputElement).value) || 10)) })}
+          />
+          min
+        </label>
+        <label class="opt">
+          Theme
+          <select
+            class="field"
+            style={{ width: "auto" }}
+            value={settings.theme}
+            onChange={(e) => set({ theme: (e.target as HTMLSelectElement).value as Settings["theme"] })}
+          >
+            <option value="glass">Glass</option>
+            <option value="solid">Solid</option>
+          </select>
+          <select
+            class="field"
+            style={{ width: "auto" }}
+            value={settings.appearance}
+            onChange={(e) => set({ appearance: (e.target as HTMLSelectElement).value as Settings["appearance"] })}
+          >
+            <option value="auto">Auto</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+          <input type="color" value={settings.accent} onChange={(e) => set({ accent: (e.target as HTMLInputElement).value })} aria-label="Accent colour" />
+        </label>
+      </section>
+      <nav class="menu-page">
+        <NavRow label="Advanced" onClick={() => go("advanced")} />
+      </nav>
+    </>
+  );
+}
+
+function AdvancedSettings({ settings, go }: { settings: Settings; go: (v: View) => void }) {
+  const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
+  return (
+    <>
+      <section class="card glass page">
         <label class="opt">
           <input type="checkbox" checked={settings.localOnly} onChange={(e) => set({ localOnly: (e.target as HTMLInputElement).checked })} />
           Local only (no tunnel; only agents on this computer). Applies to the next session.
@@ -515,30 +616,51 @@ function GeneralSettings({ settings }: { settings: Settings }) {
             }}
           />
         </label>
-        <KeyMap settings={settings} set={set} />
         <label class="opt">
           Keep resolved items for
-          <input class="field" style={{ width: "70px" }} type="number" min={1} value={settings.retentionDays} onChange={(e) => set({ retentionDays: Math.max(1, Number((e.target as HTMLInputElement).value) || 30) })} />
+          <input
+            class="field"
+            style={{ width: "70px" }}
+            type="number"
+            min={1}
+            value={settings.retentionDays}
+            onChange={(e) => set({ retentionDays: Math.max(1, Number((e.target as HTMLInputElement).value) || 30) })}
+          />
           days
         </label>
-      </details>
-    </details>
+      </section>
+      <nav class="menu-page">
+        <NavRow label="Keys" onClick={() => go("keys")} />
+      </nav>
+    </>
   );
 }
 
 const KEY_LABELS: Record<string, string> = {
-  mouse: "Mouse", comment: "Comment", pick: "Pick", draw: "Draw", text: "Text", send: "Send drafts", panel: "Panel",
-  hide: "Hide markup", help: "Key help", passthrough: "Pass next key", viewportRestore: "Restore viewport",
-  narrow10: "Narrower 10 px", widen10: "Wider 10 px", narrow100: "Narrower 100 px", widen100: "Wider 100 px",
-  swap: "Swap width and height", exactWidth: "Viewport toolbar",
+  mouse: "Mouse",
+  comment: "Comment",
+  pick: "Pick",
+  draw: "Draw",
+  text: "Text",
+  send: "Send drafts",
+  panel: "Panel",
+  hide: "Hide markup",
+  help: "Key help",
+  passthrough: "Pass next key",
+  viewportRestore: "Restore viewport",
+  narrow10: "Narrower 10 px",
+  widen10: "Wider 10 px",
+  narrow100: "Narrower 100 px",
+  widen100: "Wider 100 px",
+  swap: "Swap width and height",
+  exactWidth: "Viewport toolbar",
 };
 
 /** Remap single-key shortcuts. A key already used by another action is refused. */
 function KeyMap({ settings, set }: { settings: Settings; set: (p: Partial<Settings>) => void }) {
   const [err, setErr] = useState("");
   return (
-    <details>
-      <summary>Keys</summary>
+    <section class="card glass page">
       <div class="keymap">
         {Object.keys(KEY_LABELS).map((action) => (
           <label class="opt" key={action}>
@@ -563,12 +685,16 @@ function KeyMap({ settings, set }: { settings: Settings; set: (p: Partial<Settin
           </label>
         ))}
       </div>
-      {err && <div class="small muted" role="alert">{err}</div>}
-    </details>
+      {err && (
+        <div class="small muted" role="alert">
+          {err}
+        </div>
+      )}
+    </section>
   );
 }
 
-/** Set while the menu is open: Esc closes it instead of the panel. */
+/** Set while a menu page is open: Esc goes back instead of closing the panel. */
 let escapeHandler: (() => boolean) | null = null;
 
 addEventListener("keydown", (e) => {

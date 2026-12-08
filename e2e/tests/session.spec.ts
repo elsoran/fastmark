@@ -98,6 +98,7 @@ test("End session in the panel, then a fresh session with the open item", async 
   await leaveOpenItem(page);
   const p = pids(env);
   const panel = await openPanel(env, page);
+  await panel.getByTestId("session-indicator").click();
   await panel.getByRole("button", { name: "End session" }).click();
   await expect(overlay(page).locator(".toast", { hasText: "Session ended" })).toBeVisible();
   await expectEnded(env, link, p);

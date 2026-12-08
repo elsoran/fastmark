@@ -148,6 +148,9 @@ export function SlideOver({ store }: { store: Store }) {
             ⇥
           </button>
         )}
+        <button title="Close (Esc in the panel, or L)" aria-label="Close panel" onClick={() => setPanel(store, false)}>
+          ✕
+        </button>
       </div>
       <iframe ref={frame} src={s.panelSrc} title="Fastmark panel" allow="clipboard-write" tabIndex={s.panel ? 0 : -1} />
       {box && <div class="win-resize" data-testid="panel-resize" title="Drag to resize" onPointerDown={begin("resize")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />}
