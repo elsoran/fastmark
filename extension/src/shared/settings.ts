@@ -47,7 +47,7 @@ export const DEFAULT_KEYS: Record<string, string> = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  idleMinutes: 10,
+  idleMinutes: 60,
   allowQuestions: true,
   notifyQuestions: true,
   sendMode: "batch",

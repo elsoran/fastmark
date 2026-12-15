@@ -20,6 +20,7 @@ const panelPorts = new Map<number, chrome.runtime.Port>();
 let appStatus: AppStatus = "unknown";
 let appError: string | undefined;
 let lastPromptSession = "";
+let lastArmedSite: string | null = null;
 let active = false;
 
 const settingsReady = chrome.storage.local.get("settings").then((r) => {
@@ -80,13 +81,23 @@ async function startSession(): Promise<boolean> {
   return bridge.connect({ version: VERSION, settings: bridgeSettings(settings) });
 }
 
+async function ensureSiteLink(site: string): Promise<void> {
+  if (!(await startSession())) return;
+  if (!bridge.session?.sites?.[site]) {
+    await bridge.request("site.link", { site });
+  }
+}
+
 function onSession(state: SessionState | null): void {
   broadcastState();
   if (!state || state.ended || !state.link) return;
   if (state.sessionId !== lastPromptSession) {
+    // Wait for the active site's scoped prompt when we know which site was just armed.
+    if (lastArmedSite && !state.sites?.[lastArmedSite]?.prompt) return;
+    const promptText = (lastArmedSite && state.sites?.[lastArmedSite]?.prompt) || state.prompt;
     lastPromptSession = state.sessionId;
     if (settings.copyPromptOnStart) {
-      copyText(state.prompt).then((ok) => {
+      copyText(promptText).then((ok) => {
         broadcast({ t: "toast", text: ok ? "Agent prompt copied" : "Session ready" });
       });
     }
@@ -97,6 +108,7 @@ function onSession(state: SessionState | null): void {
 }
 
 function endSession(): void {
+  lastPromptSession = "";
   bridge.disconnect("ended");
   broadcast({ t: "toast", text: "Session ended" });
 }
@@ -148,7 +160,8 @@ async function arm(tab: chrome.tabs.Tab): Promise<void> {
     return;
   }
   updateBadge();
-  startSession();
+  lastArmedSite = origin;
+  void ensureSiteLink(origin);
 }
 
 // ---------- viewport ----------
@@ -425,7 +438,12 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       if (on && !armed.has(tab.id)) {
         armed.add(tab.id);
         await persistArmed();
-        startSession();
+        if (origin) {
+          lastArmedSite = origin;
+          void ensureSiteLink(origin);
+        } else {
+          startSession();
+        }
       }
       return { arm: on };
     }
@@ -502,8 +520,18 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
     case "focusWidth":
       chrome.runtime.sendMessage({ t: "focusWidth" } satisfies Broadcast).catch(() => {});
       return {};
-    case "copyPrompt":
-      return { ok: bridge.session?.prompt ? await copyText(bridge.session.prompt) : false };
+    case "copyPrompt": {
+      const p = (msg.site && bridge.session?.sites?.[msg.site]?.prompt) || bridge.session?.prompt;
+      return { ok: p ? await copyText(p) : false };
+    }
+    case "siteLink":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("site.link", { site: msg.site });
+    case "rotateSiteLink":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("site.rotate", { site: msg.site });
     case "capture":
       return capture(sender.tab, msg.req as CaptureRequest);
     case "zoom":

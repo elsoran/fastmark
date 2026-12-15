@@ -417,7 +417,6 @@ const DRAW_TOOLS: { tool: StrokeTool; label: string; key: string; icon: string }
 
 function Toolbar({ store }: { store: Store }) {
   const s = useStore(store);
-  const session = s.snapshot.session;
   const draftCount = s.items.filter((i) => i.status === "draft").length;
 
   // In drawing mode, replace the bottom toolbar cleanly with icon-only drawing tools.
@@ -459,11 +458,6 @@ function Toolbar({ store }: { store: Store }) {
     );
   }
 
-  let status = "";
-  if (s.snapshot.app === "missing") status = "App not installed";
-  else if (s.snapshot.app === "connecting" || session?.tunnel === "starting") status = "Starting…";
-  else if (session?.tunnel === "down") status = "Link down, retrying";
-  else if (session?.ended) status = "Session ended";
   return (
     <div class="toolbar surface" role="toolbar" aria-label="Fastmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
       {MODES.map((m) => (
@@ -485,7 +479,6 @@ function Toolbar({ store }: { store: Store }) {
           </button>
         </>
       )}
-      {status && <span class="label">{status}</span>}
     </div>
   );
 }

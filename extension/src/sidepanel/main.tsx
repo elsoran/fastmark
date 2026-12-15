@@ -163,6 +163,12 @@ function Panel() {
   }, [snap.session?.sessionId]);
 
   useEffect(() => {
+    if (site && snap.session && !snap.session.ended && !snap.session.sites?.[site]) {
+      rpc({ t: "siteLink", site }).catch(() => {});
+    }
+  }, [site, snap.session?.sessionId, snap.session?.ended, !!snap.session?.sites?.[site ?? ""]]);
+
+  useEffect(() => {
     if (tabId !== null) {
       rpc<ViewportState>({ t: "viewportState", tabId }).then((v) => v && setVp(v));
     }
@@ -209,7 +215,7 @@ function Panel() {
               </span>
             </span>
             <span class="row">
-              <SessionStatusPill snap={snap} />
+              <SessionStatusPill snap={snap} site={site} />
               <div class="seg" role="radiogroup" aria-label="Send mode">
                 <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => setSettings({ sendMode: "batch" })}>
                   Batch
@@ -464,10 +470,13 @@ function NavRow({ label, detail, onClick }: { label: string; detail?: string; on
 }
 
 /** Always-present header pill covering Pending, Copy link, Connected, and Ended states. */
-function SessionStatusPill({ snap }: { snap: Snapshot }) {
+function SessionStatusPill({ snap, site }: { snap: Snapshot; site: string | null }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const se = snap.session;
+  const siteSe = site ? se?.sites?.[site] : undefined;
+  const link = site ? (siteSe?.link ?? "") : (se?.link ?? "");
+  const connected = site ? !!siteSe?.agentConnected : !!se?.agentConnected;
 
   useEffect(() => {
     if (!open) return;
@@ -496,7 +505,7 @@ function SessionStatusPill({ snap }: { snap: Snapshot }) {
     );
   }
 
-  const pending = !se || snap.app === "connecting" || snap.app === "unknown" || !se.link || se.tunnel === "starting" || se.tunnel === "down";
+  const pending = !se || snap.app === "connecting" || snap.app === "unknown" || !link || se.tunnel === "starting" || se.tunnel === "down";
   let text = "Opening link…";
   let cls = "pending";
   let label = "Opening review link";
@@ -508,7 +517,7 @@ function SessionStatusPill({ snap }: { snap: Snapshot }) {
     text = "Reconnecting…";
     cls = "pending";
     label = se.tunnelError ?? "Reconnecting tunnel";
-  } else if (!pending && se?.agentConnected) {
+  } else if (!pending && connected) {
     text = "Connected";
     cls = "on";
     label = "Agent connected";
@@ -536,24 +545,40 @@ function SessionStatusPill({ snap }: { snap: Snapshot }) {
         {se?.update && <span class="badge" aria-label="Update available" />}
       </button>
       <div class="session-pop">
-        <SessionCard snap={snap} />
+        <SessionCard snap={snap} site={site} />
       </div>
     </span>
   );
 }
 
-function SessionCard({ snap }: { snap: Snapshot }) {
+function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
   const se = snap.session;
+  const siteSe = site ? se?.sites?.[site] : undefined;
+  const link = site ? (siteSe?.link ?? "") : (se?.link ?? "");
+  const prompt = site ? (siteSe?.prompt ?? "") : (se?.prompt ?? "");
+  const connected = site ? !!siteSe?.agentConnected : !!se?.agentConnected;
   const [copied, setCopied] = useState(false);
   const live = se && !se.ended;
+  const host = site ? (() => { try { return new URL(site).host; } catch { return site; } })() : "";
   return (
     <div class="card" data-testid="session-card">
       <div class="row between">
-        <h2>Review session</h2>
+        <h2>{host ? `Session · ${host}` : "Review session"}</h2>
         {live && (
-          <button class="btn" onClick={() => rpc({ t: "endSession" })}>
-            End session
-          </button>
+          <span class="row" style={{ gap: "4px" }}>
+            {site && link && (
+              <button
+                class="btn"
+                title="Rotate this site's secret without restarting the tunnel"
+                onClick={() => rpc({ t: "rotateSiteLink", site })}
+              >
+                New link
+              </button>
+            )}
+            <button class="btn" onClick={() => rpc({ t: "endSession" })}>
+              End session
+            </button>
+          </span>
         )}
       </div>
       {(!se || snap.app === "connecting") && <div class="muted small">Starting bridge…</div>}
@@ -572,18 +597,18 @@ function SessionCard({ snap }: { snap: Snapshot }) {
           {se.tunnelError?.startsWith("gave up") ? `The link couldn't be opened: ${se.tunnelError}` : `Reconnecting… ${se.tunnelError ?? ""}`}
         </div>
       )}
-      {live && se.link && (
+      {live && link && (
         <>
           <div class="prompt" data-testid="agent-prompt">
-            {se.prompt}
+            {prompt}
           </div>
           <div class="row">
             <button
               class="btn primary"
               onClick={async () => {
-                const ok = await navigator.clipboard.writeText(se.prompt).then(
+                const ok = await navigator.clipboard.writeText(prompt).then(
                   () => true,
-                  () => rpc<{ ok: boolean }>({ t: "copyPrompt" }).then((r) => !!r?.ok),
+                  () => rpc<{ ok: boolean }>({ t: "copyPrompt", site: site ?? undefined }).then((r) => !!r?.ok),
                 );
                 if (!ok) return;
                 setCopied(true);
@@ -593,13 +618,13 @@ function SessionCard({ snap }: { snap: Snapshot }) {
               {copied ? "Copied" : "Copy agent prompt"}
             </button>
             <span class="small muted" data-testid="agent-status">
-              {se.agentConnected ? "Agent connected" : "Waiting for agent"}
+              {connected ? "Agent connected" : "Waiting for agent"}
             </span>
           </div>
           <div class="small muted">
             {se.localOnly
-              ? "Local only: agents on this computer only."
-              : "Public but unguessable link through Cloudflare. Stops working when the session ends."}
+              ? "Local only: scoped to this site on your machine."
+              : "Unique link for this site on a shared persistent tunnel. Only sees this site's marks."}
           </div>
         </>
       )}
@@ -875,9 +900,9 @@ function GeneralSettings({ settings }: { settings: Settings }) {
             style={{ width: "68px" }}
             type="number"
             min={2}
-            max={120}
+            max={480}
             value={settings.idleMinutes}
-            onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(120, Number((e.target as HTMLInputElement).value) || 10)) })}
+            onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(480, Number((e.target as HTMLInputElement).value) || 60)) })}
           />
           <span class="muted small">min</span>
         </span>

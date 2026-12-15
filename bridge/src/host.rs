@@ -15,6 +15,7 @@ use axum::routing::{get, post};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::future::Future;
 use std::io::{Read, Write};
@@ -64,6 +65,14 @@ impl Default for Config {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SiteSession {
+    pub link: String,
+    pub prompt: String,
+    pub agent_connected: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct State {
     pub session_id: String,
     pub link: String,
@@ -80,6 +89,8 @@ pub struct State {
     pub reason: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<Release>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sites: BTreeMap<String, SiteSession>,
 }
 
 pub fn prompt(link: &str) -> String {
@@ -134,6 +145,13 @@ pub struct KeepalivePayload {
     pub active: bool,
 }
 
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SitePayload {
+    #[serde(default)]
+    pub site: String,
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
 }
@@ -172,6 +190,7 @@ pub fn check_origin(origin: &str, allowed: &[String]) -> Result<(), String> {
 struct SharedHost<W: Write + Send + 'static> {
     writer: Writer<W>,
     state: Mutex<State>,
+    tunnel_base: Mutex<String>,
     update: Mutex<Option<Release>>,
     store: Arc<Store>,
     end_tx: mpsc::UnboundedSender<String>,
@@ -182,6 +201,34 @@ impl<W: Write + Send + 'static> SharedHost<W> {
         if let Err(e) = self.writer.send(msg_type, id, Some(payload)) {
             eprintln!("fastmark: send {msg_type} failed: {e}");
         }
+    }
+
+    fn site_map(&self, sess: &Session) -> BTreeMap<String, SiteSession> {
+        let base = self.tunnel_base.lock().unwrap().clone();
+        let mut out = BTreeMap::new();
+        for (site, secret, agent_connected) in sess.site_entries() {
+            let (link, p) = if base.is_empty() {
+                (String::new(), String::new())
+            } else {
+                let l = format!("{base}/s/{secret}/");
+                let pr = prompt(&l);
+                (l, pr)
+            };
+            out.insert(
+                site,
+                SiteSession {
+                    link,
+                    prompt: p,
+                    agent_connected,
+                },
+            );
+        }
+        out
+    }
+
+    fn sync_sites(&self, sess: &Session) {
+        let sites = self.site_map(sess);
+        self.set_state(|s| s.sites = sites);
     }
 
     fn set_state(&self, f: impl FnOnce(&mut State)) {
@@ -259,6 +306,7 @@ where
     let shared = Arc::new(SharedHost {
         writer,
         state: Mutex::new(State::default()),
+        tunnel_base: Mutex::new(String::new()),
         update: Mutex::new(None),
         store: store.clone(),
         end_tx: end_tx.clone(),
@@ -266,6 +314,14 @@ where
 
     let sess = Arc::new(Session::new(store.clone(), new_secret()));
     sess.set_settings(settings);
+    // Pre-mint unique secrets for every site that already has open/unresolved items.
+    if let Ok(existing) = store.list(&Filter::default()) {
+        for it in &existing {
+            if it.status != Status::Accepted && !it.site.is_empty() {
+                sess.secret_for_site(&it.site);
+            }
+        }
+    }
     {
         let sh = shared.clone();
         sess.set_notify(Arc::new(move |it: &Item| {
@@ -274,8 +330,13 @@ where
     }
     {
         let sh = shared.clone();
+        let sess_ref = sess.clone();
         sess.set_agent_connected(Arc::new(move || {
-            sh.set_state(|s| s.agent_connected = true);
+            let sites = sh.site_map(&sess_ref);
+            sh.set_state(|s| {
+                s.agent_connected = true;
+                s.sites = sites;
+            });
         }));
     }
 
@@ -326,10 +387,13 @@ where
         &first.id,
         &serde_json::json!({ "ok": true, "version": cfg.version, "sessionId": session_id }),
     );
-    let local_link = format!("http://127.0.0.1:{api_port}/s/{}/", sess.secret);
+    let local_base = format!("http://127.0.0.1:{api_port}");
+    let local_link = format!("{local_base}/s/{}/", sess.secret);
 
     let (tunnel_stop_tx, tunnel_stop_rx) = watch::channel(false);
     let tunnel_handle = if settings.local_only {
+        *shared.tunnel_base.lock().unwrap() = local_base;
+        let sites = shared.site_map(&sess);
         shared.set_state(|s| {
             *s = State {
                 session_id: session_id.clone(),
@@ -337,15 +401,18 @@ where
                 prompt: prompt(&local_link),
                 tunnel: "off".to_owned(),
                 local_only: true,
+                sites,
                 ..Default::default()
             };
         });
         None
     } else {
+        let sites = shared.site_map(&sess);
         shared.set_state(|s| {
             *s = State {
                 session_id: session_id.clone(),
                 tunnel: "starting".to_owned(),
+                sites,
                 ..Default::default()
             };
         });
@@ -366,27 +433,41 @@ where
             })
         }));
         let sh = shared.clone();
+        let sess_ref = sess.clone();
         let stop_check = tunnel_stop_rx.clone();
         let secret_for_cb = sess.secret.clone();
         mgr.on_change = Some(Arc::new(move |ts: TunnelState| {
             if *stop_check.borrow() {
                 return;
             }
-            sh.set_state(|s| {
-                if ts.up {
+            if ts.up {
+                *sh.tunnel_base.lock().unwrap() = ts.url.clone();
+                let sites = sh.site_map(&sess_ref);
+                sh.set_state(|s| {
                     s.link = format!("{}/s/{}/", ts.url, secret_for_cb);
                     s.prompt = prompt(&s.link);
                     s.tunnel = "up".to_owned();
                     s.tunnel_error.clear();
-                    return;
-                }
+                    s.sites = sites;
+                });
+                return;
+            }
+            sh.tunnel_base.lock().unwrap().clear();
+            let sites = sh.site_map(&sess_ref);
+            sh.set_state(|s| {
                 if !s.link.is_empty() {
                     let old = std::mem::take(&mut s.link);
                     s.dead_links.push(old);
                 }
+                for ss in s.sites.values() {
+                    if !ss.link.is_empty() {
+                        s.dead_links.push(ss.link.clone());
+                    }
+                }
                 s.prompt.clear();
                 s.tunnel = "down".to_owned();
                 s.tunnel_error = ts.err;
+                s.sites = sites;
             });
         }));
         let rx = tunnel_stop_rx.clone();
@@ -473,11 +554,18 @@ where
     }
 
     if reason != "browser closed" {
+        shared.tunnel_base.lock().unwrap().clear();
         shared.set_state(|s| {
             if !s.link.is_empty() {
                 let old = std::mem::take(&mut s.link);
                 s.dead_links.push(old);
             }
+            for ss in s.sites.values() {
+                if !ss.link.is_empty() {
+                    s.dead_links.push(ss.link.clone());
+                }
+            }
+            s.sites.clear();
             s.prompt.clear();
             s.ended = true;
             s.reason = reason.clone();
@@ -522,12 +610,59 @@ fn handle_message<W: Write + Send + 'static>(
             match serde_json::from_str::<Item>(raw) {
                 Ok(it) => match sess.upsert(it) {
                     Ok(saved) => {
+                        if !saved.site.is_empty() {
+                            let has_site = sh.state.lock().unwrap().sites.contains_key(&saved.site);
+                            if !has_site {
+                                sh.sync_sites(sess);
+                            }
+                        }
                         sh.reply_ok(env, &serde_json::json!({ "ok": true, "item": saved }))
                     }
                     Err(e) => sh.reply_err(env, &e.to_string()),
                 },
                 Err(e) => sh.reply_err(env, &e.to_string()),
             }
+        }
+        "site.link" => {
+            sess.activity();
+            let p: SitePayload = serde_json::from_str(raw).unwrap_or_default();
+            let site = p.site.trim();
+            if site.is_empty() {
+                sh.reply_err(env, "site is required");
+                return;
+            }
+            sess.secret_for_site(site);
+            let sites = sh.site_map(sess);
+            let entry = sites.get(site).cloned().unwrap_or_default();
+            sh.set_state(|s| s.sites = sites);
+            sh.reply_ok(env, &serde_json::json!({ "ok": true, "site": entry }));
+        }
+        "site.rotate" => {
+            sess.activity();
+            let p: SitePayload = serde_json::from_str(raw).unwrap_or_default();
+            let site = p.site.trim();
+            if site.is_empty() {
+                sh.reply_err(env, "site is required");
+                return;
+            }
+            let old_link = sh
+                .state
+                .lock()
+                .unwrap()
+                .sites
+                .get(site)
+                .map(|ss| ss.link.clone())
+                .unwrap_or_default();
+            sess.rotate_site(site);
+            let sites = sh.site_map(sess);
+            let entry = sites.get(site).cloned().unwrap_or_default();
+            sh.set_state(|s| {
+                if !old_link.is_empty() {
+                    s.dead_links.push(old_link);
+                }
+                s.sites = sites;
+            });
+            sh.reply_ok(env, &serde_json::json!({ "ok": true, "site": entry }));
         }
         "item.delete" => {
             sess.activity();

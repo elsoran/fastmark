@@ -5,9 +5,11 @@ use crate::store::{Filter, Store, StoreError};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use subtle::ConstantTimeEq;
 use tokio::sync::watch;
 
 /// Caps how long claimed/needs_input items pause the idle timer.
@@ -26,7 +28,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            idle_minutes: 10,
+            idle_minutes: 60,
             allow_questions: true,
             local_only: false,
             retention_days: 30,
@@ -36,7 +38,7 @@ impl Default for Settings {
 
 impl Settings {
     pub fn clamp(mut self) -> Self {
-        self.idle_minutes = self.idle_minutes.clamp(2, 120);
+        self.idle_minutes = self.idle_minutes.clamp(2, 480);
         if self.retention_days < 1 {
             self.retention_days = 30;
         }
@@ -88,6 +90,9 @@ struct Inner {
     seq: i64,
     cursor: i64,
     connected: bool,
+    site_secrets: BTreeMap<String, String>,
+    site_cursors: BTreeMap<String, i64>,
+    site_connected: BTreeSet<String>,
     last_activity: Instant,
     was_busy: bool,
     notify_item: Option<ItemNotifyFn>,
@@ -120,6 +125,9 @@ impl Session {
                 seq: 0,
                 cursor: 0,
                 connected: false,
+                site_secrets: BTreeMap::new(),
+                site_cursors: BTreeMap::new(),
+                site_connected: BTreeSet::new(),
                 last_activity: Instant::now(),
                 was_busy: false,
                 notify_item: None,
@@ -223,14 +231,87 @@ impl Session {
         let _ = self.seq_tx.send(seq);
     }
 
+    /// Returns the unique secret for a site origin, minting one if needed.
+    pub fn secret_for_site(&self, site: &str) -> String {
+        let key = site.trim();
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(s) = inner.site_secrets.get(key) {
+            return s.clone();
+        }
+        let secret = new_secret();
+        inner.site_secrets.insert(key.to_owned(), secret.clone());
+        inner.site_cursors.entry(key.to_owned()).or_insert(0);
+        secret
+    }
+
+    /// Replaces a site's secret without disturbing the tunnel or other sites.
+    pub fn rotate_site(&self, site: &str) -> String {
+        let key = site.trim();
+        let mut inner = self.inner.lock().unwrap();
+        let secret = new_secret();
+        inner.site_secrets.insert(key.to_owned(), secret.clone());
+        inner.site_connected.remove(key);
+        inner.site_cursors.entry(key.to_owned()).or_insert(0);
+        secret
+    }
+
+    /// Matches a candidate path secret against the root secret or a per-site secret.
+    /// Returns `Some(None)` for the root secret, `Some(Some(site))` for a site-scoped secret,
+    /// or `None` if no secret matches.
+    pub fn resolve_secret(&self, candidate: &[u8]) -> Option<Option<String>> {
+        let root = self.secret.as_bytes();
+        let matched_root = candidate.len() == root.len() && bool::from(candidate.ct_eq(root));
+        let inner = self.inner.lock().unwrap();
+        let mut matched_site: Option<String> = None;
+        for (site, secret) in &inner.site_secrets {
+            let expected = secret.as_bytes();
+            if candidate.len() == expected.len() && bool::from(candidate.ct_eq(expected)) {
+                matched_site = Some(site.clone());
+            }
+        }
+        if matched_site.is_some() {
+            return Some(matched_site);
+        }
+        if matched_root {
+            return Some(None);
+        }
+        None
+    }
+
+    /// Snapshot of all minted `(site, secret, agent_connected)` entries.
+    pub fn site_entries(&self) -> Vec<(String, String, bool)> {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .site_secrets
+            .iter()
+            .map(|(site, secret)| {
+                let connected = inner.site_connected.contains(site);
+                (site.clone(), secret.clone(), connected)
+            })
+            .collect()
+    }
+
     /// Records that the agent read the index, advancing the cursor to now.
     pub fn mark_index_read(&self) {
+        self.mark_index_read_site(None);
+    }
+
+    /// Records that the agent read the index for an optional site scope.
+    pub fn mark_index_read_site(&self, site: Option<&str>) {
         let cb = {
             let mut inner = self.inner.lock().unwrap();
-            inner.cursor = inner.seq;
-            let first = !inner.connected;
+            let seq = inner.seq;
+            let mut changed = !inner.connected;
             inner.connected = true;
-            if first {
+            if let Some(s) = site {
+                inner.site_cursors.insert(s.to_owned(), seq);
+                if inner.site_connected.insert(s.to_owned()) {
+                    changed = true;
+                }
+            } else {
+                inner.cursor = seq;
+            }
+            if changed {
                 inner.agent_connected.clone()
             } else {
                 None
@@ -250,32 +331,57 @@ impl Session {
     pub async fn wait_since(
         &self,
         timeout: Duration,
+        cancel: watch::Receiver<bool>,
+        since: i64,
+    ) -> (Vec<Event>, i64) {
+        self.wait_since_site(timeout, cancel, since, None).await
+    }
+
+    /// Site-scoped variant of `wait_since` with independent per-site cursors.
+    pub async fn wait_since_site(
+        &self,
+        timeout: Duration,
         mut cancel: watch::Receiver<bool>,
         since: i64,
+        site: Option<&str>,
     ) -> (Vec<Event>, i64) {
         let mut rx = self.seq_tx.subscribe();
         let deadline = tokio::time::sleep(timeout);
         tokio::pin!(deadline);
 
+        let mut scan_from = if since >= 0 {
+            since
+        } else {
+            let inner = self.inner.lock().unwrap();
+            match site {
+                Some(s) => inner.site_cursors.get(s).copied().unwrap_or(0),
+                None => inner.cursor,
+            }
+        };
+
         loop {
             let (raw, seq) = {
                 let mut inner = self.inner.lock().unwrap();
-                let from = if since < 0 { inner.cursor } else { since };
                 let raw: Vec<Event> = inner
                     .events
                     .iter()
-                    .filter(|e| e.seq > from)
+                    .filter(|e| e.seq > scan_from)
                     .cloned()
                     .collect();
                 let seq = inner.seq;
+                scan_from = seq;
                 if !raw.is_empty() {
-                    if seq > inner.cursor {
+                    if let Some(s) = site {
+                        let cur = inner.site_cursors.entry(s.to_owned()).or_insert(0);
+                        if seq > *cur {
+                            *cur = seq;
+                        }
+                    } else if seq > inner.cursor {
                         inner.cursor = seq;
                     }
-                } else {
-                    // Mark the current watch value as seen while holding the lock.
-                    let _ = *rx.borrow_and_update();
                 }
+                // Mark the current watch value as seen while holding the lock.
+                let _ = *rx.borrow_and_update();
                 (raw, seq)
             };
             let out: Vec<Event> = raw
@@ -283,7 +389,7 @@ impl Session {
                 .filter(|e| {
                     self.store
                         .get(&e.item)
-                        .map(|it| it.status.is_visible())
+                        .map(|it| it.status.is_visible() && site.is_none_or(|s| it.site == s))
                         .unwrap_or(false)
                 })
                 .collect();
@@ -341,6 +447,9 @@ impl Session {
     pub fn upsert(&self, incoming: Item) -> Result<Item, SessionError> {
         let prev = self.store.get(&incoming.id).ok();
         let saved = self.store.upsert(incoming)?;
+        if !saved.site.is_empty() {
+            self.secret_for_site(&saved.site);
+        }
         let changed = prev.is_none_or(|p| p.status != saved.status);
         if changed && matches!(saved.status, Status::Sent | Status::Reopened) {
             self.publish("item", &saved.id, "");
@@ -525,6 +634,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let st = Arc::new(Store::open(dir.path()).unwrap());
         let sess = Session::new(st, new_secret());
+        sess.set_settings(Settings {
+            idle_minutes: 10,
+            ..Default::default()
+        });
         let t0 = Instant::now();
         sess.set_last_activity(t0);
         assert!(!sess.idle_expired(t0 + Duration::from_secs(9 * 60)));
