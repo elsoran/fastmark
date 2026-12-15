@@ -1,4 +1,5 @@
-// Draws the toolbar icon (a glossy accent bead) as PNGs without dependencies.
+// Draws the Fastmark toolbar icon (Anomaly-inspired dark charcoal geometric tile
+// with a crisp white F-bracket mark and steel-blue beacon) as PNGs without deps.
 import zlib from "node:zlib";
 
 const CRC = new Int32Array(256).map((_, n) => {
@@ -20,32 +21,70 @@ function chunk(type, data) {
   return Buffer.concat([len, td, crc]);
 }
 
-export function beadPNG(size) {
+function roundedRectSDF(x, y, cx, cy, hx, hy, r) {
+  const dx = Math.abs(x - cx) - hx + r;
+  const dy = Math.abs(y - cy) - hy + r;
+  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r;
+}
+
+export function iconPNG(size) {
   const px = Buffer.alloc(size * (size * 4 + 1));
   const c = (size - 1) / 2;
-  const r = size * 0.44;
-  const accent = [0x2f, 0x80, 0xed];
+  const half = size * 0.46;
+  const radius = size * 0.2;
+  const rimW = Math.max(1, size * 0.045);
+
+  const bg = [0x16, 0x16, 0x16];
+  const rim = [0x38, 0x38, 0x38];
+  const fg = [0xf5, 0xf5, 0xf5];
+  const accent = [0x51, 0x81, 0xc7];
+
+  // Normalized glyph geometry inside [0, 1] tile coords:
+  // Bold architectural geometric 'F' + bottom-right accent beacon square.
+  const inGlyph = (u, v) => {
+    const leftBar = u >= 0.26 && u <= 0.41 && v >= 0.24 && v <= 0.76;
+    const topBar = u >= 0.26 && u <= 0.74 && v >= 0.24 && v <= 0.37;
+    const midBar = u >= 0.26 && u <= 0.62 && v >= 0.45 && v <= 0.57;
+    return leftBar || topBar || midBar;
+  };
+  const inBeacon = (u, v) => u >= 0.59 && u <= 0.74 && v >= 0.61 && v <= 0.76;
+
+  // 4x4 supersampling for razor-sharp edges at every icon size (16..128).
+  const ss = 4;
   for (let y = 0; y < size; y++) {
     px[y * (size * 4 + 1)] = 0;
     for (let x = 0; x < size; x++) {
-      const d = Math.hypot(x - c, y - c);
+      let rSum = 0;
+      let gSum = 0;
+      let bSum = 0;
+      let aSum = 0;
+      for (let sy = 0; sy < ss; sy++) {
+        for (let sx = 0; sx < ss; sx++) {
+          const pxX = x + (sx + 0.5) / ss - 0.5;
+          const pxY = y + (sy + 0.5) / ss - 0.5;
+          const d = roundedRectSDF(pxX, pxY, c, c, half, half, radius);
+          if (d > 0) continue;
+          const u = (pxX - (c - half)) / (2 * half);
+          const v = (pxY - (c - half)) / (2 * half);
+          let col = d > -rimW ? rim : bg;
+          if (inGlyph(u, v)) col = fg;
+          else if (inBeacon(u, v)) col = accent;
+          rSum += col[0];
+          gSum += col[1];
+          bSum += col[2];
+          aSum += 1;
+        }
+      }
       const i = y * (size * 4 + 1) + 1 + x * 4;
-      const edge = Math.max(0, Math.min(1, r + 0.5 - d));
-      if (edge <= 0) continue;
-      const rim = d > r - Math.max(1, size * 0.07);
-      // Vertical gloss: lighter at the top.
-      const t = (y - (c - r)) / (2 * r);
-      let col = accent.map((v) => Math.round(v + (255 - v) * Math.max(0, 0.45 - t) * 0.9));
-      // Highlight dot at the top-left.
-      const h = Math.hypot(x - (c - r * 0.4), y - (c - r * 0.45));
-      if (h < r * 0.22) col = col.map((v) => Math.round(v + (255 - v) * (1 - h / (r * 0.22)) * 0.85));
-      if (rim) col = [255, 255, 255];
-      px[i] = col[0];
-      px[i + 1] = col[1];
-      px[i + 2] = col[2];
-      px[i + 3] = Math.round(255 * edge);
+      if (aSum > 0) {
+        px[i] = Math.round(rSum / aSum);
+        px[i + 1] = Math.round(gSum / aSum);
+        px[i + 2] = Math.round(bSum / aSum);
+        px[i + 3] = Math.round((aSum / (ss * ss)) * 255);
+      }
     }
   }
+
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);

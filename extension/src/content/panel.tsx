@@ -10,30 +10,72 @@ import { useStore, type PanelWin, type Store } from "./store";
 
 export const panelCSS = /* css */ `
 .slideover {
-  position: fixed; top: 8px; right: 8px; bottom: 8px; width: 380px; max-width: calc(100vw - 16px);
-  border-radius: 16px; overflow: hidden; pointer-events: auto;
-  box-shadow: 0 12px 40px rgba(0,0,0,0.28), 0 0 0 1px var(--edge);
-  transform: translateX(calc(100% + 16px)); visibility: hidden;
-  transition: transform 220ms var(--ease), visibility 0s linear 220ms;
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: 380px;
+  max-width: calc(100vw - 16px);
+  border-radius: var(--r-xl);
+  overflow: hidden;
+  pointer-events: auto;
+  background: var(--bg-base);
+  box-shadow: var(--elev-overlay);
+  transform: translateX(calc(100% + 16px));
+  visibility: hidden;
+  transition: transform 200ms var(--ease), visibility 0s linear 200ms;
+  display: flex;
+  flex-direction: column;
 }
-.slideover[data-open] { transform: none; visibility: visible; transition: transform 220ms var(--ease), visibility 0s; }
-.slideover { display: flex; flex-direction: column; }
-.slideover iframe { display: block; width: 100%; flex: 1; min-height: 0; border: 0; background: transparent; color-scheme: normal; }
+.slideover[data-open] { transform: none; visibility: visible; transition: transform 200ms var(--ease), visibility 0s; }
+.slideover iframe { display: block; width: 100%; flex: 1; min-height: 0; border: 0; background: var(--bg-base); color-scheme: normal; }
 .slideover[data-floating] { right: auto; bottom: auto; max-width: none; transition: visibility 0s linear 0s; }
 .slideover[data-floating]:not([data-open]) { transform: none; }
 .slideover[data-moving] iframe { pointer-events: none; }
 .win-bar {
-  display: flex; align-items: center; gap: 2px; height: 24px; padding: 0 4px 0 8px; flex: none;
-  background: var(--surface-solid); border-bottom: 1px solid var(--edge); color: var(--muted);
-  cursor: grab; user-select: none; touch-action: none; font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 5px 0 10px;
+  flex: none;
+  background: var(--bg-layer-1);
+  border-bottom: 0.5px solid var(--border-muted);
+  color: var(--faint);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  font-size: 11px;
 }
 .slideover[data-moving] .win-bar { cursor: grabbing; }
-.win-bar .grip { flex: 1; letter-spacing: 1px; }
-.win-bar button { all: unset; cursor: pointer; padding: 0 6px; height: 20px; line-height: 20px; border-radius: 6px; color: var(--text); font-size: 12px; }
-.win-bar button:hover, .win-bar button:focus-visible { background: rgba(127,127,127,0.18); }
-.win-bar button[aria-pressed="true"] { color: var(--accent); }
-.win-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; z-index: 1;
-  background: linear-gradient(135deg, transparent 50%, var(--edge) 50%, var(--edge) 60%, transparent 60%, transparent 70%, var(--edge) 70%, var(--edge) 80%, transparent 80%); }
+.win-bar .grip { flex: 1; display: inline-flex; align-items: center; gap: 6px; font: 500 11px/1 var(--font-mono); color: var(--faint); letter-spacing: 0.02em; }
+.win-bar button {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.win-bar button:hover, .win-bar button:focus-visible { background: var(--hover); color: var(--text); }
+.win-bar button svg { pointer-events: none; display: block; }
+.win-bar button:focus-visible { box-shadow: 0 0 0 1.5px var(--accent-focus); }
+.win-bar button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-wash); }
+.win-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 1;
+  background: linear-gradient(135deg, transparent 52%, var(--border) 52%, var(--border) 60%, transparent 60%, transparent 72%, var(--border) 72%, var(--border) 80%, transparent 80%);
+}
 /* Centred UI (toolbar, toasts, prompts) stays put when the panel opens, and moves left only as far as it must to clear it (about 150px of half-width). */
 .stage[data-panel] :is(.toolbar, .toast, .ask, .draw-hint, .help) { left: min(50%, calc(100% - 396px - 150px)); }
 .stage[data-panel] .device-bar { left: calc((100% - 396px) / 2); max-width: calc(100% - 396px - 16px); }
@@ -49,7 +91,7 @@ async function panelSrc(store: Store): Promise<void> {
   store.set({ panelSrc: panelURL(chrome.runtime.getURL("sidepanel/index.html"), r.tabId, token) });
 }
 
-const winKey = () => `gm.panelWin:${location.origin}`;
+const winKey = () => `fm.panelWin:${location.origin}`;
 const MIN_W = 300;
 const MIN_H = 240;
 
@@ -139,17 +181,28 @@ export function SlideOver({ store }: { store: Store }) {
       data-testid="slideover"
     >
       <div class="win-bar" data-testid="panel-bar" title="Drag to move" onPointerDown={begin("move")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDblClick={() => saveWin(store, { ...s.panelWin, box: null })}>
-        <span class="grip" aria-hidden="true">⠿</span>
+        <span class="grip" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor">
+            <circle cx="5" cy="5" r="1.2" /><circle cx="11" cy="5" r="1.2" /><circle cx="5" cy="11" r="1.2" /><circle cx="11" cy="11" r="1.2" />
+          </svg>
+        </span>
         <button aria-pressed={pinned} title={pinned ? "Pinned: opens by itself on this site" : "Pin open on this site"} aria-label="Pin panel" onClick={() => saveWin(store, { ...s.panelWin, pinned: !pinned })}>
-          📌
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.5 2.5l4 4-1.5 1.5-1-1-3 3v2.5L6.5 11l-3 3-.5-.5 3-3L4.5 9H7l3-3-1-1z" />
+          </svg>
         </button>
         {box && (
           <button title="Dock on the right (or double-click the bar)" aria-label="Dock panel" onClick={() => saveWin(store, { ...s.panelWin, box: null })}>
-            ⇥
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+              <path d="M10 2.5v11" />
+            </svg>
           </button>
         )}
         <button title="Close (Esc in the panel, or L)" aria-label="Close panel" onClick={() => setPanel(store, false)}>
-          ✕
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
         </button>
       </div>
       <iframe ref={frame} src={s.panelSrc} title="Fastmark panel" allow="clipboard-write" tabIndex={s.panel ? 0 : -1} />

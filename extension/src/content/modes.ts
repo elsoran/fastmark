@@ -240,7 +240,7 @@ export function DrawLayer({ store }: { store: Store }) {
       ? null
       : h(
           "div",
-          { class: "draw-hint glass", role: "status" },
+          { class: "draw-hint surface", role: "status" },
           (["pen", "rect", "arrow"] as StrokeTool[]).map((t) =>
             h("button", { class: "btn chip", "aria-pressed": tool === t, onClick: () => store.set((st) => ({ draw: { ...st.draw, tool: t } })) }, `${TOOL_LABEL[t]} ${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()}`),
           ),

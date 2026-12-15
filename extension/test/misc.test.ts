@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { isULID, ulid } from "../src/shared/ulid";
-import { contrast, legibleAlpha, parseColor } from "../src/ui/contrast";
 import { errorCaptureOn, withDefaults } from "../src/shared/settings";
 import { sortForList, type Item } from "../src/shared/item";
 import { detectOS, installCommand } from "../src/ui/install";
@@ -15,26 +14,13 @@ describe("ulid", () => {
   });
 });
 
-describe("contrast guardrail", () => {
-  it("raises alpha over dark pages, caps at 0.9", () => {
-    const text: [number, number, number] = [17, 21, 28];
-    const white: [number, number, number] = [255, 255, 255];
-    expect(legibleAlpha(text, white, white, 0.55)).toBe(0.55);
-    // Dark glass with light text over a white page needs more opacity.
-    const a = legibleAlpha([241, 243, 246], [24, 26, 30], white, 0.55);
-    expect(a).toBeGreaterThan(0.55);
-    expect(a).toBeLessThanOrEqual(0.9);
-    expect(contrast([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 0);
-    expect(parseColor("rgba(1, 2, 3, 0.5)")).toEqual({ rgb: [1, 2, 3], a: 0.5 });
-  });
-});
-
 describe("settings", () => {
   it("captures errors on localhost by default, asks elsewhere", () => {
     const s = withDefaults(undefined);
     expect(errorCaptureOn(s, "http://localhost:3000")).toBe(true);
     expect(errorCaptureOn(s, "https://staging.example.dev")).toBe(false);
     expect(errorCaptureOn({ ...s, sites: { "https://staging.example.dev": { errorCapture: true } } }, "https://staging.example.dev")).toBe(true);
+    expect(s.appearance).toBe("auto");
   });
 });
 

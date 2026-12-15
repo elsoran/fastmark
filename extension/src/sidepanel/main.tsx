@@ -2,7 +2,7 @@
 // Shown in the overlay's slide-over (framed, see ../shared/panel.ts) or as a tab (?tab=<id>).
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { glassCSS } from "../ui/glass.css";
+import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
 import { InstallApp } from "../ui/install";
 import { STATUS_LABEL, sortForList, tone, type Item } from "../shared/item";
@@ -12,8 +12,16 @@ import { HELP } from "../shared/help";
 import { panelParams } from "../shared/panel";
 
 const style = document.createElement("style");
-style.textContent = glassCSS + pageCSS;
+style.textContent = themeCSS + pageCSS;
 document.head.append(style);
+
+const BrandIcon = () => (
+  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+    <rect x="0.5" y="0.5" width="19" height="19" rx="4" fill="#161616" stroke="currentColor" stroke-opacity="0.22" />
+    <path d="M5.5 5h9v2.4H8.2v2.1h4.6v2.2H8.2V15H5.5V5z" fill="#f5f5f5" />
+    <rect x="11.8" y="12.2" width="2.8" height="2.8" rx="0.5" fill="#5181c7" />
+  </svg>
+);
 
 const rpc = <T,>(r: Request) => chrome.runtime.sendMessage(r) as Promise<T>;
 
@@ -138,12 +146,14 @@ function Panel() {
   const connected = snap.app !== "missing" && isConnected(snap);
 
   return (
-    <div class="gm-page" data-appearance={dark ? "dark" : "light"} data-theme={s.theme} style={{ "--accent": s.accent }}>
+    <div class="fm-page" data-appearance={dark ? "dark" : "light"}>
       <div class="panel-head">
         {view ? (
           <div class="row">
             <button class="btn menu-btn" aria-label="Back" title="Back (Esc)" onClick={back}>
-              ←
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 3.5L5.5 8 10 12.5" />
+              </svg>
             </button>
             <strong>{VIEW_TITLE[view]}</strong>
           </div>
@@ -151,13 +161,18 @@ function Panel() {
           <div class="row between">
             <span class="row">
               <button class="btn menu-btn" aria-label="Menu" title="Menu" onClick={() => go("menu")}>
-                ☰
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                  <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+                </svg>
               </button>
-              <strong>Fastmark</strong>
+              <span class="brand-mark">
+                <BrandIcon />
+                Fastmark
+              </span>
             </span>
             <span class="row">
               {connected && <SessionIndicator snap={snap} />}
-              <div class="seg glass" role="radiogroup" aria-label="Send mode">
+              <div class="seg" role="radiogroup" aria-label="Send mode">
                 <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => setSettings({ sendMode: "batch" })}>
                   Batch
                 </button>
@@ -214,7 +229,7 @@ function Panel() {
                 </button>
               )}
             </div>
-            <div class="seg glass" role="tablist">
+            <div class="seg" role="tablist">
               {FILTERS.map(([f, label]) => (
                 <button class="btn" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
                   {label}
@@ -283,7 +298,7 @@ function SessionCard({ snap }: { snap: Snapshot }) {
   const [copied, setCopied] = useState(false);
   const live = se && !se.ended;
   return (
-    <div class="card glass" data-testid="session-card">
+    <div class="card" data-testid="session-card">
       <div class="row between">
         <h2>Review session</h2>
         {live && (
@@ -341,7 +356,7 @@ function SessionCard({ snap }: { snap: Snapshot }) {
         </>
       )}
       {se?.update && (
-        <div class="small muted" data-testid="update-notice">
+        <div class="notice" data-testid="update-notice">
           Fastmark {se.update.version} is available: run <code>fastmark update</code>.{" "}
           <a href={se.update.url} target="_blank" rel="noreferrer">
             What's new
@@ -364,12 +379,12 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
   };
   return (
     <div
-      class={`card glass item tone-${tone(item.status)}`}
+      class={`card item tone-${tone(item.status)}`}
       data-item={item.id}
       onClick={() => tabId !== undefined && rpc({ t: "focusItem", tabId, id: item.id })}
     >
       <div class="row between small">
-        <span class="row">
+        <span class="status-pill">
           <span class="dot" /> {item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status]}
         </span>
         <span class="muted">
@@ -475,8 +490,8 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
   const patch = (p: Partial<NonNullable<Settings["sites"][string]>>) =>
     rpc({ t: "setSettings", patch: { sites: { ...settings.sites, [site]: { ...cur, ...p } } } });
   return (
-    <section class="card glass page">
-      <label class="opt">
+    <section class="card page">
+      <label class="opt check">
         <input
           type="checkbox"
           checked={!!cur.alwaysOn}
@@ -498,15 +513,15 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
         />
         Always on for this site
       </label>
-      <label class="opt">
+      <label class="opt check">
         <input type="checkbox" checked={screenshotsOn(settings, site)} onChange={(e) => patch({ screenshots: (e.target as HTMLInputElement).checked })} />
         Screenshots
       </label>
-      <label class="opt">
+      <label class="opt check">
         <input type="checkbox" checked={errorCaptureOn(settings, site)} onChange={(e) => patch({ errorCapture: (e.target as HTMLInputElement).checked })} />
         Capture browser errors
       </label>
-      <label class="opt">
+      <label class="opt check">
         <input type="checkbox" checked={!!cur.passKeysInMouse} onChange={(e) => patch({ passKeysInMouse: (e.target as HTMLInputElement).checked })} />
         Pass single keys to the page in Mouse mode
       </label>
@@ -516,7 +531,7 @@ function SiteSettings({ site, settings }: { site: string; settings: Settings }) 
 
 function Shortcuts() {
   return (
-    <section class="card glass page">
+    <section class="card page">
       <dl class="shortcuts small">
         {HELP.map(([k, v]) => (
           <>
@@ -534,54 +549,43 @@ function Shortcuts() {
 function GeneralSettings({ settings, go }: { settings: Settings; go: (v: View) => void }) {
   const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
   const check = (key: keyof Settings, label: string) => (
-    <label class="opt">
+    <label class="opt check">
       <input type="checkbox" checked={!!settings[key]} onChange={(e) => set({ [key]: (e.target as HTMLInputElement).checked } as Partial<Settings>)} />
       {label}
     </label>
   );
   return (
     <>
-      <section class="card glass page">
+      <section class="card page">
         {check("allowQuestions", "Agents may ask questions")}
         {check("notifyQuestions", "Desktop notification for questions")}
         {check("copyPromptOnStart", "Copy agent prompt on session start")}
         {check("screenshots", "Screenshots")}
         <label class="opt">
-          Session idle timeout
-          <input
-            class="field"
-            style={{ width: "70px" }}
-            type="number"
-            min={2}
-            max={120}
-            value={settings.idleMinutes}
-            onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(120, Number((e.target as HTMLInputElement).value) || 10)) })}
-          />
-          min
+          <span>Session idle timeout</span>
+          <span class="row">
+            <input
+              class="field"
+              style={{ width: "68px" }}
+              type="number"
+              min={2}
+              max={120}
+              value={settings.idleMinutes}
+              onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(120, Number((e.target as HTMLInputElement).value) || 10)) })}
+            />
+            <span class="muted small">min</span>
+          </span>
         </label>
-        <label class="opt">
-          Theme
-          <select
-            class="field"
-            style={{ width: "auto" }}
-            value={settings.theme}
-            onChange={(e) => set({ theme: (e.target as HTMLSelectElement).value as Settings["theme"] })}
-          >
-            <option value="glass">Glass</option>
-            <option value="solid">Solid</option>
-          </select>
-          <select
-            class="field"
-            style={{ width: "auto" }}
-            value={settings.appearance}
-            onChange={(e) => set({ appearance: (e.target as HTMLSelectElement).value as Settings["appearance"] })}
-          >
-            <option value="auto">Auto</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-          <input type="color" value={settings.accent} onChange={(e) => set({ accent: (e.target as HTMLInputElement).value })} aria-label="Accent colour" />
-        </label>
+        <div class="opt">
+          <span>Appearance</span>
+          <div class="seg" role="radiogroup" aria-label="Appearance">
+            {(["auto", "light", "dark"] as const).map((a) => (
+              <button class="btn" aria-pressed={settings.appearance === a} onClick={() => set({ appearance: a })}>
+                {a[0].toUpperCase() + a.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
       </section>
       <nav class="menu-page">
         <NavRow label="Advanced" onClick={() => go("advanced")} />
@@ -594,16 +598,16 @@ function AdvancedSettings({ settings, go }: { settings: Settings; go: (v: View) 
   const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
   return (
     <>
-      <section class="card glass page">
-        <label class="opt">
+      <section class="card page">
+        <label class="opt check">
           <input type="checkbox" checked={settings.localOnly} onChange={(e) => set({ localOnly: (e.target as HTMLInputElement).checked })} />
-          Local only (no tunnel; only agents on this computer). Applies to the next session.
+          Local only (no tunnel; agents on this computer only). Applies to the next session.
         </label>
         <label class="opt">
-          Viewport presets
+          <span>Viewport presets</span>
           <input
             class="field"
-            style={{ width: "220px" }}
+            style={{ width: "180px" }}
             value={settings.presets.join(", ")}
             aria-label="Viewport presets"
             onChange={(e) => {
@@ -617,16 +621,18 @@ function AdvancedSettings({ settings, go }: { settings: Settings; go: (v: View) 
           />
         </label>
         <label class="opt">
-          Keep resolved items for
-          <input
-            class="field"
-            style={{ width: "70px" }}
-            type="number"
-            min={1}
-            value={settings.retentionDays}
-            onChange={(e) => set({ retentionDays: Math.max(1, Number((e.target as HTMLInputElement).value) || 30) })}
-          />
-          days
+          <span>Keep resolved items</span>
+          <span class="row">
+            <input
+              class="field"
+              style={{ width: "68px" }}
+              type="number"
+              min={1}
+              value={settings.retentionDays}
+              onChange={(e) => set({ retentionDays: Math.max(1, Number((e.target as HTMLInputElement).value) || 30) })}
+            />
+            <span class="muted small">days</span>
+          </span>
         </label>
       </section>
       <nav class="menu-page">
@@ -660,7 +666,7 @@ const KEY_LABELS: Record<string, string> = {
 function KeyMap({ settings, set }: { settings: Settings; set: (p: Partial<Settings>) => void }) {
   const [err, setErr] = useState("");
   return (
-    <section class="card glass page">
+    <section class="card page">
       <div class="keymap">
         {Object.keys(KEY_LABELS).map((action) => (
           <label class="opt" key={action}>

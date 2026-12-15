@@ -1,14 +1,17 @@
 {
   "name": "fastmark-extension",
-  "version": "0.1.1",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "Fastmark browser extension: mark up live websites and hand the feedback to coding agents.",
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "dev": "node scripts/build.mjs --watch",
     "build": "node scripts/build.mjs",
+    "build:cws": "node scripts/build.mjs --cws",
     "build:dev": "node scripts/build.mjs --dev",
     "build:e2e": "node scripts/build.mjs --e2e",
+    "preview:ui": "node scripts/preview.mjs",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint .",
     "test": "vitest run"

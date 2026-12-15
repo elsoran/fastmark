@@ -132,7 +132,12 @@ test("the panel window moves, resizes, docks and stays pinned across reloads", a
   expect(Math.round(moved.height - resized.height)).toBe(100);
 
   // Pin, reload: the panel opens by itself in the same place.
-  await root.getByRole("button", { name: "Pin panel" }).click();
+  const pinBtn = root.getByRole("button", { name: "Pin panel" });
+  await pinBtn.click();
+  await expect(pinBtn).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => env.sw.evaluate((origin) => chrome.storage.local.get(`fm.panelWin:${origin}`), new URL(env.site).origin)).toMatchObject({
+    [`fm.panelWin:${new URL(env.site).origin}`]: { pinned: true },
+  });
   await page.reload();
   await expect(overlay(page).getByTestId("slideover")).toHaveAttribute("data-open", "");
   const again = (await overlay(page).getByTestId("slideover").boundingBox())!;

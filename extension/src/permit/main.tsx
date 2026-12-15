@@ -1,11 +1,11 @@
 // Asks for the optional debugger permission, which Chrome only grants from a
-// click on an extension page. Used for widths below 500 px and "Exact device".
+// click on an extension page. Used for widths below 500 px and Device mode.
 import { render } from "preact";
-import { glassCSS } from "../ui/glass.css";
+import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
 
 const style = document.createElement("style");
-style.textContent = glassCSS + pageCSS;
+style.textContent = themeCSS + pageCSS;
 document.head.append(style);
 
 async function answer(granted: boolean): Promise<void> {
@@ -14,25 +14,30 @@ async function answer(granted: boolean): Promise<void> {
 }
 
 function Permit() {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   return (
-    <main style={{ padding: "18px 20px" }}>
-      <h1>Allow narrow widths</h1>
-      <p>Widths below 500 px and exact devices use Chrome's page emulation. Chrome shows a bar at the top of the window while it's on.</p>
-      <div class="row">
-        <button
-          class="btn primary"
-          onClick={async () => {
-            const ok = await chrome.permissions.request({ permissions: ["debugger"] }).catch(() => false);
-            await answer(ok);
-          }}
-        >
-          Allow
-        </button>
-        <button class="btn" onClick={() => answer(false)}>
-          Not now
-        </button>
-      </div>
-    </main>
+    <div class="fm-page" data-appearance={dark ? "dark" : "light"}>
+      <main class="card" style={{ padding: "16px" }}>
+        <h2 style={{ fontSize: "15px" }}>Allow viewport emulation</h2>
+        <div class="muted small">
+          Narrow widths and device emulation use Chrome's page emulation API. Chrome shows a small bar at the top of the tab while emulation is active.
+        </div>
+        <div class="row end" style={{ marginTop: "4px" }}>
+          <button class="btn" onClick={() => answer(false)}>
+            Not now
+          </button>
+          <button
+            class="btn primary"
+            onClick={async () => {
+              const ok = await chrome.permissions.request({ permissions: ["debugger"] }).catch(() => false);
+              await answer(ok);
+            }}
+          >
+            Allow
+          </button>
+        </div>
+      </main>
+    </div>
   );
 }
 
