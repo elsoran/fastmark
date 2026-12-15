@@ -1,6 +1,6 @@
 import type { ViewportState } from "../background/viewport";
 // Tiny observable store for the overlay.
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import type { Item, Rect, Stroke, StrokeTool } from "../shared/item";
 import type { Snapshot } from "../shared/messages";
 import { withDefaults } from "../shared/settings";
@@ -121,7 +121,10 @@ export class Store {
 }
 
 export function useStore(store: Store): OverlayState {
-  const [, force] = useState(0);
-  useEffect(() => store.subscribe(() => force((n) => n + 1)), [store]);
+  const [snap, setSnap] = useState(store.state);
+  useLayoutEffect(() => {
+    if (store.state !== snap) setSnap(store.state);
+    return store.subscribe(() => setSnap(store.state));
+  }, [store]);
   return store.state;
 }

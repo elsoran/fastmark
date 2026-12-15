@@ -202,25 +202,26 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // After a reload or same-tab navigation, re-arm if we still may inject.
+// content.js and errors.js are both idempotent, so injecting directly avoids a
+// racy probe-then-inject round-trip while a reload is settling.
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   await armedReady;
   if (info.status !== "complete" || !armed.has(tabId)) return;
   const origin = originOf(tab.url);
-  if (origin && settings.sites[origin]?.alwaysOn) return; // registered scripts handle it
-  try {
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!(window as unknown as { __fastmark?: boolean }).__fastmark });
-    if (!result) await arm(tab);
-  } catch {
+  if (!origin) {
     armed.delete(tabId);
     persistArmed();
+    return;
   }
+  if (settings.sites[origin]?.alwaysOn) return; // registered scripts handle it
+  await arm(tab);
 });
 
 // ---------- "always on for this site" ----------
 
 function scriptIds(origin: string): { content: string; errors: string } {
   const key = btoa(origin).replace(/[^A-Za-z0-9]/g, "");
-  return { content: `gm-content-${key}`, errors: `gm-errors-${key}` };
+  return { content: `fm-content-${key}`, errors: `fm-errors-${key}` };
 }
 
 async function setAlwaysOn(origin: string, on: boolean): Promise<boolean> {

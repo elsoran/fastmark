@@ -1,4 +1,4 @@
-// "Install the Fastmark app" block shared by the welcome page and panel.
+// "Install the Fastmark bridge" block shared by the welcome page and panel.
 import { useState } from "preact/hooks";
 
 export const RELEASES = "https://github.com/elsoran/fastmark/releases/latest/download";
@@ -21,21 +21,24 @@ export function InstallApp() {
   const cmd = installCommand(os);
   const [copied, setCopied] = useState(false);
   return (
-    <div class="card glass">
+    <div class="card">
       <h2>Install the Fastmark app</h2>
       <div class="small muted">
-        Fastmark needs a small app on this computer to hand your feedback to agents. Run this in {os === "windows" ? "PowerShell" : "a terminal"}:
+        Fastmark uses a tiny local Rust app to serve your review session to agents. Run this in {os === "windows" ? "PowerShell" : "your terminal"}:
       </div>
-      <div class="prompt" data-testid="install-command">{cmd}</div>
+      <div class="prompt" data-testid="install-command">
+        {cmd}
+      </div>
       <div class="row">
         <button
           class="btn primary"
           onClick={async () => {
             await navigator.clipboard.writeText(cmd);
             setCopied(true);
+            setTimeout(() => setCopied(false), 1600);
           }}
         >
-          {copied ? "Copied" : "Copy"}
+          {copied ? "Copied" : "Copy command"}
         </button>
       </div>
     </div>

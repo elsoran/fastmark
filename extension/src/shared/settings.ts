@@ -2,7 +2,6 @@
 import type { BridgeSettings } from "./protocol";
 
 export type SendMode = "batch" | "live";
-export type Theme = "glass" | "solid";
 export type Appearance = "auto" | "light" | "dark";
 
 export interface SiteSettings {
@@ -20,9 +19,7 @@ export interface Settings {
   copyPromptOnStart: boolean;
   localOnly: boolean;
   screenshots: boolean;
-  theme: Theme;
   appearance: Appearance;
-  accent: string;
   presets: number[];
   retentionDays: number;
   keys: Record<string, string>;
@@ -57,9 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   copyPromptOnStart: true,
   localOnly: false,
   screenshots: true,
-  theme: "glass",
   appearance: "auto",
-  accent: "#2f80ed",
   presets: [375, 430, 768, 1024, 1280, 1440],
   retentionDays: 30,
   keys: DEFAULT_KEYS,

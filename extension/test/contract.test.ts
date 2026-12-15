@@ -3,6 +3,7 @@
 // against them at run time.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Anchor, ElementContext, Item, Screenshot, ThreadMessage, Viewport, CapturedError } from "../src/shared/item";
 import type { BridgeSettings, Requests, SessionState } from "../src/shared/protocol";
@@ -39,7 +40,7 @@ function checkItem(it: Record<string, unknown>) {
   for (const m of it.thread as Record<string, unknown>[]) only(m, MSG, "thread");
 }
 
-const dir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../protocol/fixtures");
+const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../protocol/fixtures");
 const read = (d: string, f: string) => JSON.parse(fs.readFileSync(path.join(dir, d, f), "utf8"));
 
 describe("protocol fixtures", () => {

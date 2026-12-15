@@ -14,7 +14,7 @@ import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
 import type { ViewportOp, ViewportState } from "../background/viewport";
 
 const ICON = (d: string) => (
-  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d={d} />
   </svg>
 );
@@ -119,7 +119,7 @@ export function App({ store }: { store: Store }) {
       <Toolbar store={store} />
       {s.help && <Help store={store} />}
       <AskErrorCapture store={store} />
-      {s.toast && <div class="toast glass">{s.toast}</div>}
+      {s.toast && <div class="toast">{s.toast}</div>}
       <SlideOver store={store} />
     </>
   );
@@ -131,7 +131,7 @@ function Pin({ item, n, onOpen }: { item: Item; n: number; onOpen: () => void })
   return (
     <button
       class={`pin tone-${tone(item.status)}${item.status === "draft" ? " draft" : ""}`}
-      style={{ left: `${p.x}px`, top: `${p.y}px` }}
+      style={{ transform: `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)` }}
       title={`${n}. ${STATUS_LABEL[item.status]}: ${item.comment}`}
       onClick={(e) => {
         e.stopPropagation();
@@ -334,7 +334,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
     );
   }
   return (
-    <div class="popover glass editor" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="Item">
+    <div class="popover surface editor" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="Item">
       <div class="meta editor-title">{status}</div>
       {head}
       <div class="row end">
@@ -365,7 +365,7 @@ function Toolbar({ store }: { store: Store }) {
   else if (session?.tunnel === "down") status = "Link down, retrying";
   else if (session?.ended) status = "Session ended";
   return (
-    <div class="toolbar glass" role="toolbar" aria-label="Fastmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
+    <div class="toolbar surface" role="toolbar" aria-label="Fastmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
       {MODES.map((m) => (
         <button
           class="btn icon"
@@ -398,7 +398,7 @@ function AskErrorCapture({ store }: { store: Store }) {
   if (s.snapshot.app === "unknown" || site?.errorCapture !== undefined || isLocalhost(location.origin) || s.hidden) return null;
   const answer = (on: boolean) => rpc({ t: "errorCapture", on });
   return (
-    <div class="ask glass" role="dialog" aria-label="Error capture">
+    <div class="ask surface" role="dialog" aria-label="Error capture">
       <span>Attach this site's browser errors to your items?</span>
       <button class="btn primary" onClick={() => answer(true)}>
         Yes
@@ -527,7 +527,7 @@ function DeviceBar({ store }: { store: Store }) {
   );
   const active = (p: (typeof DEVICE_PRESETS)[number]) => vp.emulated && vp.width === p.width && vp.height === p.height && vp.fixedHeight;
   return (
-    <div class="device-bar glass" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
+    <div class="device-bar surface" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
       {DEVICE_PRESETS.map((p) => (
         <button class="btn" aria-pressed={!!active(p)} title={`${p.width} × ${p.height}`} onClick={() => set(p)}>
           {p.label}
@@ -570,7 +570,7 @@ export async function sendAll(store: Store): Promise<void> {
 
 function Help({ store }: { store: Store }) {
   return (
-    <div class="help glass" role="dialog" aria-label="Fastmark keys" onClick={() => store.set({ help: false })}>
+    <div class="help surface" role="dialog" aria-label="Fastmark keys" onClick={() => store.set({ help: false })}>
       <h2>Fastmark keys</h2>
       <dl>
         {HELP.map(([k, v]) => (

@@ -48,7 +48,7 @@ export function EditorBox(p: EditorProps) {
     }
   };
   return (
-    <div class="popover glass editor" style={{ left: `${p.left}px`, top: `${p.top}px` }} role="dialog" aria-label={p.label} onKeyDown={onKey}>
+    <div class="popover surface editor" style={{ left: `${p.left}px`, top: `${p.top}px` }} role="dialog" aria-label={p.label} onKeyDown={onKey}>
       <div class="meta editor-title">{p.title}</div>
       {p.children}
       <textarea
