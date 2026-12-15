@@ -224,54 +224,6 @@ export const overlayCSS = /* css */ `
 }
 .vp-handle:hover, .vp-handle:active { opacity: 1; }
 
-/* Compact always-on viewport device bar (icon presets + custom width) */
-.device-bar {
-  position: fixed;
-  left: 50%;
-  top: 12px;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  width: fit-content;
-  max-width: calc(100vw - 16px);
-  border-radius: var(--r-lg);
-  background: var(--bg-layer-1);
-  box-shadow: var(--elev-overlay);
-  pointer-events: auto;
-  white-space: nowrap;
-}
-.device-bar .btn { border-radius: var(--r-sm); min-height: 26px; font-size: 12px; }
-.device-bar .btn.icon { padding: 0; width: 28px; height: 26px; justify-content: center; }
-.device-bar .btn.icon svg { display: block; }
-.device-bar .sep { width: 1px; height: 14px; margin: 0 3px; background: var(--border); flex: none; }
-.device-bar .vp-w {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: var(--r-sm);
-  background: var(--bg-deep);
-  border: 0.5px solid var(--border);
-  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
-}
-.device-bar .vp-w:focus-within { border-color: var(--accent-focus); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent-focus) 25%, transparent); }
-.device-bar .vp-w input[type=number] {
-  all: unset;
-  width: 42px;
-  text-align: right;
-  font: 500 12px/1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-  -moz-appearance: textfield;
-}
-.device-bar .vp-w input[type=number]::-webkit-inner-spin-button,
-.device-bar .vp-w input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.device-bar .vp-w span { font: 400 11px/1 var(--font-mono); color: var(--faint); }
-.device-bar .meta { color: var(--muted); font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 11px; padding: 0 4px; }
-
 .hover-box {
   position: fixed;
   border: 1.5px solid var(--accent);
@@ -302,7 +254,7 @@ export const overlayCSS = /* css */ `
 .draw-hint {
   position: fixed;
   left: 50%;
-  top: 56px;
+  top: 14px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;

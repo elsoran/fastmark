@@ -88,10 +88,8 @@ async function buildOnce() {
     icons,
     action: { default_title: "Fastmark: open or close on this tab (Alt+Shift+M)", default_icon: icons },
     background: { service_worker: "background.js", type: "module" },
-    permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite", "debugger"],
-    // The overlay frames the panel page in its slide-over. A framed panel renders
-    // only with its tab's token (src/shared/panel.ts), so other sites get a blank page.
-    web_accessible_resources: [{ resources: ["sidepanel/index.html"], matches: ["<all_urls>"] }],
+    side_panel: { default_path: "sidepanel/index.html" },
+    permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite", "debugger", "sidePanel"],
     optional_host_permissions: ["<all_urls>"],
     commands: {
       arm: { suggested_key: { default: "Alt+Shift+M" }, description: "Open or close Fastmark on this tab" },

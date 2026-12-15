@@ -162,27 +162,18 @@ export async function waitForLink(env: Env): Promise<string> {
   throw new Error("no session link");
 }
 
-/** Open the in-page slide-over panel (L) on an armed tab and return its frame. */
-export async function openPanel(_env: Env, page: Page): Promise<FrameLocator> {
-  await page.bringToFront();
-  const slide = overlay(page).getByTestId("slideover");
-  if ((await slide.count()) === 0 || (await slide.getAttribute("data-open")) === null) await page.keyboard.press("l");
-  await expect(slide).toHaveAttribute("data-open", "");
-  // Wait for the slide-in to finish so clicks land where the buttons end up.
-  await expect.poll(() => slide.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
-  const frame = slide.frameLocator("iframe");
-  await expect(frame.getByTestId("session-card").or(frame.getByTestId("session-indicator")).first()).toBeVisible();
-  return frame;
-}
-
-/** The panel as a plain extension tab, pinned to a page's tab. */
-export async function openPanelTab(env: Env, page: Page): Promise<Page> {
+/** Open the Side Panel page for an armed tab and return its Playwright Page. */
+export async function openPanel(env: Env, page: Page): Promise<Page> {
   const id = await tabIdOf(env, page);
-  const panel = await env.ctx.newPage();
-  await panel.goto(`chrome-extension://${EXTENSION_ID}/sidepanel/index.html?tab=${id}`);
-  await page.bringToFront();
+  const existing = env.ctx.pages().find((p) => p.url().includes(`/sidepanel/index.html?tab=${id}`));
+  const panel = existing ?? (await env.ctx.newPage());
+  if (!existing) await panel.goto(`chrome-extension://${EXTENSION_ID}/sidepanel/index.html?tab=${id}`);
+  await expect(panel.getByTestId("session-indicator")).toBeVisible();
   return panel;
 }
+
+/** Alias for tests that open the panel explicitly as a tab. */
+export const openPanelTab = openPanel;
 
 /** The overlay's shadow root is open in e2e builds. */
 export function overlay(page: Page) {
