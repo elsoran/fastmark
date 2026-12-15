@@ -1,15 +1,12 @@
-// Keyboard shortcuts, shown in the help overlay (?) and the panel.
+// Keyboard shortcuts shown in the panel Menu → Shortcuts.
 export const HELP: [string, string][] = [
-  ["M / Esc", "Turn modes off and use the page normally"],
+  ["Ctrl+Shift+M", "Open or close Fastmark on this tab"],
   ["C", "Comment: click anywhere to pin a comment"],
-  ["P", "Pick: choose an element (↑ ↓ ← → to move)"],
-  ["D", "Draw: F pen, R box, A arrow, Z undo, Enter to comment"],
-  ["T", "Text: click any text and type the replacement"],
-  ["S", "Send drafts"],
-  ["L", "Panel"],
-  ["H", "Hide or show markup"],
-  ["1–6, 0", "Viewport presets, restore"],
-  ["[ ] { }", "Narrow or widen by 10 / 100 px"],
-  ["O / W", "Swap width and height / focus width"],
-  ["`", "Pass the next key to the page"],
+  ["P", "Pick element (↑ ↓ ← → walk DOM, Shift+click multi-select)"],
+  ["D", "Draw (F pen, R box, A arrow, Z undo, Enter to comment)"],
+  ["T", "Text: click any text to edit inline (\\ previews original)"],
+  ["M / Esc", "Back to Mouse mode / cancel"],
+  ["S", "Send drafts to your agent"],
+  ["W", "Focus custom viewport width"],
+  ["1–3, 0", "Mobile / Tablet / Desktop width, or reset"],
 ];

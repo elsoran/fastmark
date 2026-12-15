@@ -6,7 +6,7 @@ import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
 import { InstallApp } from "../ui/install";
 import { STATUS_LABEL, recommendedChoiceIndex, sortForList, tone, type Item } from "../shared/item";
-import type { Broadcast, PanelMessage, Request, Snapshot } from "../shared/messages";
+import type { Broadcast, Request, Snapshot } from "../shared/messages";
 import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
 import { HELP } from "../shared/help";
 import { panelParams } from "../shared/panel";
@@ -35,20 +35,13 @@ const params = panelParams(location, window.top !== window);
 /** Opened as a tab to ask for "Always on": start on the This site page. */
 const askSite = new URLSearchParams(location.search).get("menu") === "site";
 
-/** Close the slide-over this panel is framed in. */
-function closePanel(): void {
-  if (params.framed && params.tabId !== null) chrome.tabs.sendMessage(params.tabId, { t: "panel", open: false } satisfies PanelMessage).catch(() => {});
-}
-
 /** Menu pages; the panel shows the last one of the stack, or the marks when it is empty. */
-type View = "menu" | "site" | "shortcuts" | "settings" | "advanced" | "keys";
+type View = "menu" | "site" | "shortcuts" | "settings";
 const VIEW_TITLE: Record<View, string> = {
   menu: "Menu",
   site: "This site",
   shortcuts: "Shortcuts",
   settings: "Settings",
-  advanced: "Advanced",
-  keys: "Keys",
 };
 
 type Filter = "open" | "needs" | "resolved" | "all";
@@ -132,6 +125,7 @@ function Panel() {
     const onMsg = (m: Broadcast) => {
       if (m.t === "state") setSnap(m.snapshot);
       if (m.t === "item") setItems((xs) => [...xs.filter((x) => x.id !== m.item.id), ...(m.item.status === "accepted" ? [] : [m.item])]);
+      if (m.t === "itemDeleted") setItems((xs) => xs.filter((x) => x.id !== m.id));
     };
     chrome.runtime.onMessage.addListener(onMsg);
     return () => {
@@ -196,18 +190,27 @@ function Panel() {
           {site && <NavRow label="This site" detail={new URL(site).host} onClick={() => go("site")} />}
           <NavRow label="Shortcuts" onClick={() => go("shortcuts")} />
           <NavRow label="Settings" onClick={() => go("settings")} />
+          {snap.session && !snap.session.ended && (
+            <button
+              class="nav-row"
+              onClick={() => {
+                rpc({ t: "endSession" });
+                setViews([]);
+              }}
+            >
+              <span>End session</span>
+            </button>
+          )}
           {params.framed && params.tabId !== null && (
-            <button class="nav-row danger" title="Turn Fastmark off on this tab (Alt+Shift+G)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
-              <span>Turn off on this tab</span>
+            <button class="nav-row danger" title="Close Fastmark on this tab (Ctrl+Shift+M)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
+              <span>Close Fastmark</span>
             </button>
           )}
         </nav>
       )}
       {view === "site" && (site ? <SiteSettings site={site} settings={s} /> : <div class="muted small">No website open</div>)}
       {view === "shortcuts" && <Shortcuts />}
-      {view === "settings" && <GeneralSettings settings={s} go={go} />}
-      {view === "advanced" && <AdvancedSettings settings={s} go={go} />}
-      {view === "keys" && <KeyMap settings={s} set={setSettings} />}
+      {view === "settings" && <GeneralSettings settings={s} />}
       {!view && mainView()}
     </div>
   );
@@ -320,7 +323,7 @@ function SessionCard({ snap }: { snap: Snapshot }) {
       <div class="row between">
         <h2>Review session</h2>
         {live && (
-          <button class="btn" onClick={() => rpc({ t: "endSession" })} title="Alt+Shift+Q">
+          <button class="btn" onClick={() => rpc({ t: "endSession" })}>
             End session
           </button>
         )}
@@ -445,6 +448,13 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
             )}
           </div>
           <div class="tl-text">{item.comment}</div>
+          {item.status === "draft" && (
+            <div class="tl-actions" onClick={(e) => e.stopPropagation()}>
+              <button class="btn" onClick={() => rpc({ t: "discard", id: item.id })}>
+                Delete
+              </button>
+            </div>
+          )}
           {!hasThread && !hasRes && inlineReply}
         </div>
       </div>
@@ -610,7 +620,7 @@ function Shortcuts() {
   );
 }
 
-function GeneralSettings({ settings, go }: { settings: Settings; go: (v: View) => void }) {
+function GeneralSettings({ settings }: { settings: Settings }) {
   const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
   const check = (key: keyof Settings, label: string) => (
     <label class="opt check">
@@ -619,158 +629,47 @@ function GeneralSettings({ settings, go }: { settings: Settings; go: (v: View) =
     </label>
   );
   return (
-    <>
-      <section class="card page">
-        {check("allowQuestions", "Agents may ask questions")}
-        {check("notifyQuestions", "Desktop notification for questions")}
-        {check("copyPromptOnStart", "Copy agent prompt on session start")}
-        {check("screenshots", "Screenshots")}
-        <label class="opt">
-          <span>Session idle timeout</span>
-          <span class="row">
-            <input
-              class="field"
-              style={{ width: "68px" }}
-              type="number"
-              min={2}
-              max={120}
-              value={settings.idleMinutes}
-              onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(120, Number((e.target as HTMLInputElement).value) || 10)) })}
-            />
-            <span class="muted small">min</span>
-          </span>
-        </label>
-        <div class="opt">
-          <span>Appearance</span>
-          <div class="seg" role="radiogroup" aria-label="Appearance">
-            {(["auto", "light", "dark"] as const).map((a) => (
-              <button class="btn" aria-pressed={settings.appearance === a} onClick={() => set({ appearance: a })}>
-                {a[0].toUpperCase() + a.slice(1)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-      <nav class="menu-page">
-        <NavRow label="Advanced" onClick={() => go("advanced")} />
-      </nav>
-    </>
-  );
-}
-
-function AdvancedSettings({ settings, go }: { settings: Settings; go: (v: View) => void }) {
-  const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
-  return (
-    <>
-      <section class="card page">
-        <label class="opt check">
-          <input type="checkbox" checked={settings.localOnly} onChange={(e) => set({ localOnly: (e.target as HTMLInputElement).checked })} />
-          Local only (no tunnel; agents on this computer only). Applies to the next session.
-        </label>
-        <label class="opt">
-          <span>Viewport presets</span>
+    <section class="card page">
+      {check("allowQuestions", "Agents may ask questions")}
+      {check("notifyQuestions", "Desktop notification for questions")}
+      {check("copyPromptOnStart", "Copy agent prompt on session start")}
+      {check("screenshots", "Screenshots")}
+      {check("localOnly", "Local only (no tunnel; applies next session)")}
+      <label class="opt">
+        <span>Session idle timeout</span>
+        <span class="row">
           <input
             class="field"
-            style={{ width: "180px" }}
-            value={settings.presets.join(", ")}
-            aria-label="Viewport presets"
-            onChange={(e) => {
-              const list = (e.target as HTMLInputElement).value
-                .split(/[\s,]+/)
-                .map(Number)
-                .filter((n) => Number.isInteger(n) && n >= 200 && n <= 4000)
-                .slice(0, 6);
-              if (list.length) set({ presets: list });
-            }}
+            style={{ width: "68px" }}
+            type="number"
+            min={2}
+            max={120}
+            value={settings.idleMinutes}
+            onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(120, Number((e.target as HTMLInputElement).value) || 10)) })}
           />
-        </label>
-        <label class="opt">
-          <span>Keep resolved items</span>
-          <span class="row">
-            <input
-              class="field"
-              style={{ width: "68px" }}
-              type="number"
-              min={1}
-              value={settings.retentionDays}
-              onChange={(e) => set({ retentionDays: Math.max(1, Number((e.target as HTMLInputElement).value) || 30) })}
-            />
-            <span class="muted small">days</span>
-          </span>
-        </label>
-      </section>
-      <nav class="menu-page">
-        <NavRow label="Keys" onClick={() => go("keys")} />
-      </nav>
-    </>
-  );
-}
-
-const KEY_LABELS: Record<string, string> = {
-  mouse: "Mouse",
-  comment: "Comment",
-  pick: "Pick",
-  draw: "Draw",
-  text: "Text",
-  send: "Send drafts",
-  panel: "Panel",
-  hide: "Hide markup",
-  help: "Key help",
-  passthrough: "Pass next key",
-  viewportRestore: "Restore viewport",
-  narrow10: "Narrower 10 px",
-  widen10: "Wider 10 px",
-  narrow100: "Narrower 100 px",
-  widen100: "Wider 100 px",
-  swap: "Swap width and height",
-  exactWidth: "Viewport toolbar",
-};
-
-/** Remap single-key shortcuts. A key already used by another action is refused. */
-function KeyMap({ settings, set }: { settings: Settings; set: (p: Partial<Settings>) => void }) {
-  const [err, setErr] = useState("");
-  return (
-    <section class="card page">
-      <div class="keymap">
-        {Object.keys(KEY_LABELS).map((action) => (
-          <label class="opt" key={action}>
-            <input
-              class="field key"
-              maxLength={1}
-              value={settings.keys[action] ?? ""}
-              aria-label={`Key for ${KEY_LABELS[action]}`}
-              onChange={(e) => {
-                const k = (e.target as HTMLInputElement).value.toLowerCase();
-                const taken = Object.entries(settings.keys).find(([a, v]) => a !== action && v === k);
-                if (k && (taken || /^[0-6]$/.test(k))) {
-                  setErr(`"${k}" is already used${taken ? ` for ${KEY_LABELS[taken[0]] ?? taken[0]}` : " for viewport presets"}`);
-                  (e.target as HTMLInputElement).value = settings.keys[action] ?? "";
-                  return;
-                }
-                setErr("");
-                set({ keys: { ...settings.keys, [action]: k } });
-              }}
-            />
-            {KEY_LABELS[action]}
-          </label>
-        ))}
-      </div>
-      {err && (
-        <div class="small muted" role="alert">
-          {err}
+          <span class="muted small">min</span>
+        </span>
+      </label>
+      <div class="opt">
+        <span>Appearance</span>
+        <div class="seg" role="radiogroup" aria-label="Appearance">
+          {(["auto", "light", "dark"] as const).map((a) => (
+            <button class="btn" aria-pressed={settings.appearance === a} onClick={() => set({ appearance: a })}>
+              {a[0].toUpperCase() + a.slice(1)}
+            </button>
+          ))}
         </div>
-      )}
+      </div>
     </section>
   );
 }
 
-/** Set while a menu page is open: Esc goes back instead of closing the panel. */
+/** Set while a menu page is open: Esc navigates back. */
 let escapeHandler: (() => boolean) | null = null;
 
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
-  if (escapeHandler?.()) return;
-  closePanel();
+  escapeHandler?.();
 });
 
 // A framed panel renders only for the overlay that registered its token; on any other site it stays blank.

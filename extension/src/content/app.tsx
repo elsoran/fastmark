@@ -6,8 +6,8 @@ import { elementAt, elementContext, resolveSelector, selectorFor, shortLabel, us
 import { EditorBox } from "./editor";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
-import { SlideOver } from "./panel";
-import { isLocalhost, screenshotsOn } from "../shared/settings";
+import { SlideOver, setPanel } from "./panel";
+import { screenshotsOn } from "../shared/settings";
 import { HELP } from "../shared/help";
 import { type Draft, type Mode, type Store, useStore } from "./store";
 import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
@@ -119,7 +119,6 @@ export function App({ store }: { store: Store }) {
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
       {s.help && <Help store={store} />}
-      <AskErrorCapture store={store} />
       {s.toast && <div class="toast">{s.toast}</div>}
       <SlideOver store={store} />
     </>
@@ -384,6 +383,17 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
       <div class="meta editor-title">{status}</div>
       {head}
       <div class="row end">
+        {item.status === "draft" && (
+          <button
+            class="btn"
+            onClick={async () => {
+              await rpc({ t: "discard", id: item.id });
+              close();
+            }}
+          >
+            Delete
+          </button>
+        )}
         <button class="btn" onClick={close}>
           Close <kbd>Esc</kbd>
         </button>
@@ -405,6 +415,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
 function Toolbar({ store }: { store: Store }) {
   const s = useStore(store);
   const session = s.snapshot.session;
+  const draftCount = s.items.filter((i) => i.status === "draft").length;
   let status = "";
   if (s.snapshot.app === "missing") status = "App not installed";
   else if (s.snapshot.app === "connecting" || session?.tunnel === "starting") status = "Starting…";
@@ -423,35 +434,45 @@ function Toolbar({ store }: { store: Store }) {
           {ICON(m.icon)}
         </button>
       ))}
+      {!s.panel && (
+        <>
+          <span class="sep" />
+          <button class="btn icon" aria-label="Open panel" title="Open panel (L)" onClick={() => setPanel(store, true)}>
+            {ICON("M4 4h16v16H4zM14 4v16")}
+          </button>
+        </>
+      )}
+      {draftCount > 0 && (
+        <>
+          <span class="sep" />
+          <button class="btn primary" title="Send drafts (S)" onClick={() => sendAll(store)}>
+            Send {draftCount}
+          </button>
+        </>
+      )}
       {status && <span class="label">{status}</span>}
     </div>
   );
 }
 
-/** Error capture is on for localhost; other sites are asked once. */
-function AskErrorCapture({ store }: { store: Store }) {
-  const s = useStore(store);
-  const site = s.snapshot.settings.sites[location.origin];
-  if (s.snapshot.app === "unknown" || site?.errorCapture !== undefined || isLocalhost(location.origin) || s.hidden) return null;
-  const answer = (on: boolean) => rpc({ t: "errorCapture", on });
-  return (
-    <div class="ask surface" role="dialog" aria-label="Error capture">
-      <span>Attach this site's browser errors to your items?</span>
-      <button class="btn primary" onClick={() => answer(true)}>
-        Yes
-      </button>
-      <button class="btn" onClick={() => answer(false)}>
-        No
-      </button>
-    </div>
-  );
-}
+let panelAutoHidden = false;
 
 /** Run a viewport op in the service worker and keep the overlay's state in step. */
 export async function viewport(store: Store, op: ViewportOp): Promise<void> {
   const r = await rpc<ViewportState & { error?: string }>({ t: "viewport", op });
   if (!r) return;
-  store.set({ vp: { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale } });
+  const vp = { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale };
+  const narrow = vp.emulated && (vp.width ?? innerWidth) < 760;
+  if (narrow && store.state.panel) {
+    panelAutoHidden = true;
+    store.set({ vp, panel: false });
+  } else if (!narrow && panelAutoHidden) {
+    panelAutoHidden = false;
+    store.set({ vp });
+    setPanel(store, true);
+  } else {
+    store.set({ vp });
+  }
   if (r.error) store.toast(`Viewport sizes failed: ${r.error}`);
 }
 

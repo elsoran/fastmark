@@ -7,6 +7,7 @@ export const PROTOCOL_VERSION = 1;
 export type MessageType =
   | "hello"
   | "item.upsert"
+  | "item.delete"
   | "item.send"
   | "blob.put"
   | "item.update"
@@ -48,6 +49,7 @@ export interface Requests {
   /** `check: true` only asks whether the app is installed: the bridge replies and exits without a session. */
   hello: { version: string; settings?: BridgeSettings; check?: boolean };
   "item.upsert": Item;
+  "item.delete": { id: string };
   "item.send": { ids: string[] };
   "blob.put": { name: string; data: string };
   "thread.append": { id: string; body: string };

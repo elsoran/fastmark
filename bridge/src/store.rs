@@ -231,6 +231,35 @@ impl Store {
         }
     }
 
+    /// Deletes a draft item and any blobs no longer referenced by remaining items.
+    pub fn delete_draft(&self, id: &str) -> Result<bool, StoreError> {
+        if !item::valid_id(id) {
+            return Err(StoreError::Validation("store: bad id".into()));
+        }
+        let mut guard = self.items.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(it) = guard.get(id) else {
+            return Ok(false);
+        };
+        if it.status != Status::Draft {
+            return Err(StoreError::Transition(format!(
+                "cannot delete {} item",
+                it.status
+            )));
+        }
+        let removed = guard.remove(id).unwrap();
+        let _ = fs::remove_file(self.items_dir.join(format!("{id}.json")));
+        let live_blobs: std::collections::HashSet<&str> = guard
+            .values()
+            .flat_map(|other| other.screenshots.iter().map(|sc| sc.blob.as_str()))
+            .collect();
+        for sc in removed.screenshots {
+            if item::valid_blob(&sc.blob) && !live_blobs.contains(sc.blob.as_str()) {
+                let _ = fs::remove_file(self.blobs_dir.join(&sc.blob));
+            }
+        }
+        Ok(true)
+    }
+
     /// Deletes resolved/accepted items older than `retention` and their blobs.
     pub fn purge(&self, retention: Duration) -> Result<usize, StoreError> {
         let secs = retention.as_secs().min(i64::MAX as u64) as i64;

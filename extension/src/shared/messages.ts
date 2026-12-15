@@ -33,6 +33,7 @@ export type Request =
   | { t: "errorCapture"; on: boolean }
   | { t: "armTab"; tabId: number }
   | { t: "disarmTab"; tabId: number }
+  | { t: "disarmSelf" }
   | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[]; mark?: Point } }
   | { t: "zoom" }
   | { t: "viewport"; op: ViewportOp }
@@ -51,6 +52,7 @@ export type Broadcast =
   | { t: "state"; snapshot: Snapshot }
   | { t: "items"; items: Item[] }
   | { t: "item"; item: Item }
+  | { t: "itemDeleted"; id: string }
   | { t: "toast"; text: string }
   | { t: "disarm" }
   | { t: "focusItem"; id: string }

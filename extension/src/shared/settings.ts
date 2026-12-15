@@ -84,10 +84,9 @@ export function isLocalhost(origin: string): boolean {
   }
 }
 
-/** Error capture: per-site toggle; default on for localhost, otherwise off until the reviewer allows it. */
+/** Error capture: on by default on armed tabs; opt out per site in Menu → This site. */
 export function errorCaptureOn(s: Settings, origin: string): boolean {
-  const v = s.sites[origin]?.errorCapture;
-  return v ?? isLocalhost(origin);
+  return s.sites[origin]?.errorCapture !== false;
 }
 
 export function screenshotsOn(s: Settings, origin: string): boolean {

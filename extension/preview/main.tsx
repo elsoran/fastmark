@@ -59,14 +59,12 @@ const PRESETS = [
   { id: "desktop", label: "Desktop", width: 1280, icon: "M3 5h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 20h8M12 17v3" },
 ] as const;
 
-type MenuView = "menu" | "site" | "shortcuts" | "settings" | "advanced" | "keys";
+type MenuView = "menu" | "site" | "shortcuts" | "settings";
 const VIEW_TITLE: Record<MenuView, string> = {
   menu: "Menu",
   site: "This site",
   shortcuts: "Shortcuts",
   settings: "Settings",
-  advanced: "Advanced",
-  keys: "Keys",
 };
 
 function NavRow({ label, detail, onClick }: { label: string; detail?: string; onClick: () => void }) {
@@ -96,8 +94,11 @@ function MenuBody({ view, go, dark, setDark }: { view: MenuView; go: (v: MenuVie
         <NavRow label="This site" detail="app.example.com" onClick={() => go("site")} />
         <NavRow label="Shortcuts" onClick={() => go("shortcuts")} />
         <NavRow label="Settings" onClick={() => go("settings")} />
+        <button class="nav-row">
+          <span>End session</span>
+        </button>
         <button class="nav-row danger">
-          <span>Turn off on this tab</span>
+          <span>Close Fastmark</span>
         </button>
       </nav>
     );
@@ -140,95 +141,45 @@ function MenuBody({ view, go, dark, setDark }: { view: MenuView; go: (v: MenuVie
       </section>
     );
   }
-  if (view === "settings") {
-    return (
-      <>
-        <section class="card page">
-          <label class="opt check">
-            <input type="checkbox" checked={allowQ} onChange={(e) => setAllowQ((e.target as HTMLInputElement).checked)} />
-            Agents may ask questions
-          </label>
-          <label class="opt check">
-            <input type="checkbox" checked={notifyQ} onChange={(e) => setNotifyQ((e.target as HTMLInputElement).checked)} />
-            Desktop notification for questions
-          </label>
-          <label class="opt check">
-            <input type="checkbox" checked={copyStart} onChange={(e) => setCopyStart((e.target as HTMLInputElement).checked)} />
-            Copy agent prompt on session start
-          </label>
-          <label class="opt check">
-            <input type="checkbox" checked={shots} onChange={(e) => setShots((e.target as HTMLInputElement).checked)} />
-            Screenshots
-          </label>
-          <label class="opt">
-            <span>Session idle timeout</span>
-            <span class="row">
-              <input class="field" style={{ width: "64px" }} type="number" value="10" />
-              <span class="muted small">min</span>
-            </span>
-          </label>
-          <div class="opt">
-            <span>Appearance</span>
-            <div class="seg" role="radiogroup" aria-label="Appearance">
-              <button class="btn" aria-pressed={!dark} onClick={() => setDark(false)}>
-                Light
-              </button>
-              <button class="btn" aria-pressed={dark} onClick={() => setDark(true)}>
-                Dark
-              </button>
-            </div>
-          </div>
-        </section>
-        <nav class="menu-page">
-          <NavRow label="Advanced" onClick={() => go("advanced")} />
-        </nav>
-      </>
-    );
-  }
-  if (view === "advanced") {
-    return (
-      <>
-        <section class="card page">
-          <label class="opt check">
-            <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly((e.target as HTMLInputElement).checked)} />
-            Local only (no tunnel; agents on this computer only).
-          </label>
-          <label class="opt">
-            <span>Viewport presets</span>
-            <input class="field" style={{ width: "160px" }} value="375, 430, 768, 1024, 1280, 1440" />
-          </label>
-          <label class="opt">
-            <span>Keep resolved items</span>
-            <span class="row">
-              <input class="field" style={{ width: "64px" }} type="number" value="30" />
-              <span class="muted small">days</span>
-            </span>
-          </label>
-        </section>
-        <nav class="menu-page">
-          <NavRow label="Keys" onClick={() => go("keys")} />
-        </nav>
-      </>
-    );
-  }
   return (
     <section class="card page">
-      <div class="keymap">
-        {[
-          ["Comment", "c"],
-          ["Pick", "p"],
-          ["Draw", "d"],
-          ["Text", "t"],
-          ["Send drafts", "s"],
-          ["Panel", "l"],
-          ["Hide markup", "h"],
-          ["Focus width", "w"],
-        ].map(([label, key]) => (
-          <label class="opt" key={label}>
-            <input class="field key" value={key} />
-            <span class="small">{label}</span>
-          </label>
-        ))}
+      <label class="opt check">
+        <input type="checkbox" checked={allowQ} onChange={(e) => setAllowQ((e.target as HTMLInputElement).checked)} />
+        Agents may ask questions
+      </label>
+      <label class="opt check">
+        <input type="checkbox" checked={notifyQ} onChange={(e) => setNotifyQ((e.target as HTMLInputElement).checked)} />
+        Desktop notification for questions
+      </label>
+      <label class="opt check">
+        <input type="checkbox" checked={copyStart} onChange={(e) => setCopyStart((e.target as HTMLInputElement).checked)} />
+        Copy agent prompt on session start
+      </label>
+      <label class="opt check">
+        <input type="checkbox" checked={shots} onChange={(e) => setShots((e.target as HTMLInputElement).checked)} />
+        Screenshots
+      </label>
+      <label class="opt check">
+        <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly((e.target as HTMLInputElement).checked)} />
+        Local only (no tunnel; applies next session)
+      </label>
+      <label class="opt">
+        <span>Session idle timeout</span>
+        <span class="row">
+          <input class="field" style={{ width: "64px" }} type="number" value="10" />
+          <span class="muted small">min</span>
+        </span>
+      </label>
+      <div class="opt">
+        <span>Appearance</span>
+        <div class="seg" role="radiogroup" aria-label="Appearance">
+          <button class="btn" aria-pressed={!dark} onClick={() => setDark(false)}>
+            Light
+          </button>
+          <button class="btn" aria-pressed={dark} onClick={() => setDark(true)}>
+            Dark
+          </button>
+        </div>
       </div>
     </section>
   );
@@ -333,6 +284,10 @@ function Showcase() {
                   <Icon d={d} size={16} />
                 </button>
               ))}
+              <span class="sep" />
+              <button class="btn primary" title="Send drafts (S)">
+                Send 1
+              </button>
             </div>
 
             <div class="card demo-pins">
@@ -569,7 +524,7 @@ function Showcase() {
               Fastmark Menu <span class="demo-tag">click rows to navigate</span>
             </div>
             <div class="seg" role="tablist" aria-label="Menu preview pages">
-              {(["menu", "site", "shortcuts", "settings", "advanced", "keys"] as MenuView[]).map((v) => (
+              {(["menu", "site", "shortcuts", "settings"] as MenuView[]).map((v) => (
                 <button
                   key={v}
                   class="btn"
