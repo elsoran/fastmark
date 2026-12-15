@@ -1,31 +1,26 @@
-# One grouped pull request per ecosystem a month, to keep CI runs few.
+# One consolidated weekly pull request across all ecosystems (Mondays).
 version: 2
+
+multi-ecosystem-groups:
+  weekly-deps:
+    schedule:
+      interval: weekly
+      day: monday
+
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: monthly
-    groups:
-      all:
-        patterns: ["*"]
+    multi-ecosystem-group: weekly-deps
+    patterns: ["*"]
+
   - package-ecosystem: cargo
     directory: /bridge
-    schedule:
-      interval: monthly
-    groups:
-      all:
-        patterns: ["*"]
+    multi-ecosystem-group: weekly-deps
+    patterns: ["*"]
+
   - package-ecosystem: npm
-    directory: /extension
-    schedule:
-      interval: monthly
-    groups:
-      all:
-        patterns: ["*"]
-  - package-ecosystem: npm
-    directory: /e2e
-    schedule:
-      interval: monthly
-    groups:
-      all:
-        patterns: ["*"]
+    directories:
+      - /extension
+      - /e2e
+    multi-ecosystem-group: weekly-deps
+    patterns: ["*"]

@@ -279,6 +279,19 @@ async function setStatus(id: string, status: Item["status"]): Promise<{ error?: 
   return {};
 }
 
+async function discardDraft(id: string): Promise<{ error?: string }> {
+  const it = items.get(id);
+  if (!it) return {};
+  if (it.status !== "draft") return { error: "only drafts can be deleted" };
+  if (!(await startSession())) return { error: "The Fastmark app is not running" };
+  const r = await bridge.request("item.delete", { id });
+  if (r.error) return { error: r.error };
+  items.delete(id);
+  broadcast({ t: "itemDeleted", id });
+  updateBadge();
+  return {};
+}
+
 async function reply(id: string, body: string): Promise<{ error?: string }> {
   if (!(await startSession())) return { error: "The Fastmark app is not running" };
   const r = await bridge.request("thread.append", { id, body });
@@ -393,21 +406,13 @@ chrome.runtime.onInstalled.addListener((d) => {
   if (d.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/index.html") });
 });
 
-// The toolbar icon arms the tab; on an armed tab it opens or closes the panel.
-// Alt+Shift+G (and the panel's "Turn off") disarm.
+// One toggle (toolbar icon or Ctrl+Shift+M): opens or closes Fastmark completely on this tab.
 chrome.action.onClicked.addListener(async (tab) => {
-  await armedReady;
-  if (tab.id !== undefined && armed.has(tab.id)) chrome.tabs.sendMessage(tab.id, { t: "panel" } satisfies Broadcast).catch(() => {});
-  else await arm(tab);
+  await toggleArm(tab);
 });
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command === "arm" && tab) await toggleArm(tab);
-  if (command === "send") {
-    const r = await sendDrafts();
-    broadcast({ t: "toast", text: r.error ?? (r.sent ? `Sent ${r.sent} item${r.sent === 1 ? "" : "s"}` : "No drafts to send") });
-  }
-  if (command === "end-session") endSession();
 });
 
 chrome.runtime.onMessage.addListener((msg: Request & { t: string }, sender, respond) => {
@@ -435,7 +440,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
         await persistArmed();
         startSession();
       }
-      const panel = panelPending.delete(tab.id);
+      const panel = panelPending.delete(tab.id) || on;
       return { arm: on, panel };
     }
     case "items":
@@ -461,6 +466,9 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       }
       return setStatus(msg.id, "reopened");
     }
+    case "discard":
+      active = true;
+      return discardDraft(msg.id);
     case "activity":
       active = true;
       return {};
@@ -502,6 +510,9 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
     }
     case "disarmTab":
       await disarm(msg.tabId);
+      return {};
+    case "disarmSelf":
+      if (sender.tab?.id !== undefined) await disarm(sender.tab.id);
       return {};
     case "focusItem":
       chrome.tabs.sendMessage(msg.tabId, { t: "focusItem", id: msg.id } satisfies Broadcast).catch(() => {});

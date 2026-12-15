@@ -69,7 +69,7 @@ actions, issue-tracker export, a shared team server, or a standalone website.
 
 ## Session lifecycle
 
-1. The toolbar button or `Alt+Shift+G` arms the tab. The extension connects to
+1. The toolbar button or `Ctrl+Shift+M` opens or closes Fastmark on the tab (showing the top viewport bar, bottom tool bar, and panel together). The extension connects to
    the bridge; the open native messaging port keeps the service worker alive.
 2. The bridge listens on a random loopback port and opens a quick tunnel. The
    link is shown only after a readiness probe succeeds. The probe queries
@@ -82,7 +82,7 @@ actions, issue-tracker export, a shared team server, or a standalone website.
 4. The session ends, and the link stops working, when the browser quits or the
    extension is disabled (stdin EOF), after the idle timeout with no reviewer
    activity (default 10 min, 2–120; agent polling doesn't count), or on End
-   session / `Alt+Shift+Q` / `fastmark quit`. While any item is claimed or needs
+   session / `fastmark quit`. While any item is claimed or needs
    input the idle limit is extended by 2 hours from the last reviewer activity.
    Unresolved items carry over to the next session.
 5. **Tunnel use.** Quick tunnels are Cloudflare's free testing service: no

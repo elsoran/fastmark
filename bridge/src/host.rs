@@ -101,6 +101,13 @@ pub struct HelloPayload {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DeletePayload {
+    #[serde(default)]
+    pub id: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SendPayload {
     #[serde(default)]
     pub ids: Vec<String>,
@@ -519,6 +526,16 @@ fn handle_message<W: Write + Send + 'static>(
                     }
                     Err(e) => sh.reply_err(env, &e.to_string()),
                 },
+                Err(e) => sh.reply_err(env, &e.to_string()),
+            }
+        }
+        "item.delete" => {
+            sess.activity();
+            let p: DeletePayload = serde_json::from_str(raw).unwrap_or_default();
+            match store.delete_draft(&p.id) {
+                Ok(deleted) => {
+                    sh.reply_ok(env, &serde_json::json!({ "ok": true, "deleted": deleted }))
+                }
                 Err(e) => sh.reply_err(env, &e.to_string()),
             }
         }

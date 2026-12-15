@@ -23,7 +23,7 @@ When you arm a tab and create a mark, Fastmark captures only the data needed for
 ## Your controls
 
 - Fastmark injects nothing into tabs until you explicitly arm them.
-- Sessions end automatically when you close the browser, after the idle timeout (default 10 minutes), or immediately when you click **End session**, press `Alt+Shift+Q`, or run `fastmark quit`. Once ended, the link stops working permanently.
+- Sessions end automatically when you close the browser, after the idle timeout (default 10 minutes), or immediately when you click **End session** or run `fastmark quit`. Once ended, the link stops working permanently.
 - Run `fastmark uninstall` and remove the extension from `chrome://extensions` to delete all local data, binaries, and browser registrations.
 
 ## Contact

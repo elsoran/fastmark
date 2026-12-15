@@ -62,13 +62,13 @@ The Welcome page switches to **Ready** automatically once the bridge answers.
 
 ## Review workflow
 
-1. Open any page and click the Fastmark toolbar icon, or press `Alt+Shift+G`. A session starts and the agent prompt is copied:
+1. Open any page and click the Fastmark toolbar icon, or press `Ctrl+Shift+M` (`⌘⇧M` on macOS). The top viewport bar, bottom tool bar, and panel open together, a session starts, and the agent prompt is copied:
    `Connect to my Fastmark review session: https://….trycloudflare.com/s/…/ Read it with curl, follow the instructions there, and wait for my feedback.`
 2. Paste it to your coding agent. The panel (`L`) indicator turns green once the agent reads the link.
 3. Mark up the page (`C` comment, `P` pick, `D` draw, `T` text, `W` viewport) and press `S` to send drafts — or toggle **Live** in the panel to send each mark as you save it.
 4. Pins update in real time: working, a question (`?`) you answer inline, or resolved with the agent's summary. Click **Accept** to archive or **Reopen** to send back with a note.
 
-Sessions end when you close the browser, after 10 minutes idle (paused up to 2 hours while an agent is actively working or waiting on your answer), or via **End session**, `Alt+Shift+Q`, or `fastmark quit`. Unresolved items carry over to the next session.
+Sessions end when you close the browser, after 10 minutes idle (paused up to 2 hours while an agent is actively working or waiting on your answer), or via **End session** or `fastmark quit`. Unresolved items carry over to the next session.
 
 ## Keyboard shortcuts
 
@@ -90,7 +90,7 @@ Shortcuts work on armed tabs whenever focus is not in an editable field; page sh
 | `O` / `0` | Swap width and height / restore viewport |
 | `` ` `` | Pass the next key to the page |
 | `?` | Show all shortcuts |
-| `Alt+Shift+G` / `Alt+Shift+S` / `Alt+Shift+Q` | Arm or disarm tab / send drafts / end session |
+| `Ctrl+Shift+M` (`⌘⇧M`) | Open or close Fastmark on this tab |
 
 ## Agent API
 

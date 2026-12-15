@@ -55,8 +55,8 @@ export interface OverlayState {
 }
 
 export interface PanelWin {
+  side: "left" | "right";
   box: { x: number; y: number; width: number; height: number } | null;
-  pinned: boolean;
 }
 
 type Listener = () => void;
@@ -82,9 +82,9 @@ export class Store {
     showOriginal: false,
     vp: { emulated: false, mobile: false },
     openItem: null,
-    panel: false,
+    panel: true,
     panelSrc: null,
-    panelWin: { box: null, pinned: false },
+    panelWin: { side: "right", box: null },
     hidden: false,
     help: false,
     toast: null,

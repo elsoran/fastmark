@@ -11,7 +11,7 @@ import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
 import { listenForErrors, setZoom } from "./evidence";
-import { panelCSS, restorePanel, setPanel, warmPanel } from "./panel";
+import { panelCSS, restorePanel, setPanel } from "./panel";
 
 
 function sheet(css: string): CSSStyleSheet | null {
@@ -66,9 +66,8 @@ class Overlay {
     rpc<ViewportState>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
-    if (openPanel) setPanel(this.store, true);
+    setPanel(this.store, openPanel);
     restorePanel(this.store);
-    this.cleanups.push(warmPanel(this.store));
   }
 
   show(): void {
@@ -140,8 +139,10 @@ class Overlay {
 
   private lastHidden = false;
   private sync(): void {
-    // Centred UI only moves aside for the docked panel; a floating window goes where you put it.
-    this.stage.toggleAttribute("data-panel", this.store.state.panel && !this.store.state.panelWin.box);
+    // Centred UI shifts clear of whichever side the panel is docked on.
+    const dock = this.store.state.panel && !this.store.state.panelWin.box ? this.store.state.panelWin.side : null;
+    if (dock) this.stage.setAttribute("data-panel", dock);
+    else this.stage.removeAttribute("data-panel");
     const h = this.store.state.hidden;
     if (h !== this.lastHidden) {
       this.lastHidden = h;
@@ -157,6 +158,12 @@ class Overlay {
           break;
         case "item":
           if (msg.item.site === location.origin) this.store.set((s) => ({ items: upsert(s.items, msg.item) }));
+          break;
+        case "itemDeleted":
+          this.store.set((s) => ({
+            items: s.items.filter((i) => i.id !== msg.id),
+            openItem: s.openItem === msg.id ? null : s.openItem,
+          }));
           break;
         case "items":
           this.store.set({ items: msg.items.filter((i) => i.site === location.origin) });
@@ -295,7 +302,7 @@ async function boot(): Promise<void> {
     window.__fastmark = false;
     return;
   }
-  const start = () => new Overlay().mount(!!r.panel);
+  const start = () => new Overlay().mount(r.panel !== false);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else start();
 }

@@ -1,8 +1,6 @@
-// The Fastmark panel: an in-page window, docked on the right edge by default
-// (ARCHITECTURE.md: Panel and threads). Drag its bar to float it, drag the corner to resize, pin it to
-// have it open by itself on this site. It frames the extension's panel page,
-// so its UI, keystrokes and data stay in the extension's origin; the page sees
-// neither its contents nor its keys.
+// The Fastmark panel: an in-page window that opens with Fastmark, docks cleanly
+// to either the left or right edge, or drags out to float freely and resize.
+// Dragging near either screen edge snaps it back to a clean dock.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { newPanelToken, panelURL } from "../shared/panel";
 import { rpc } from "./rpc";
@@ -18,7 +16,7 @@ export const panelCSS = /* css */ `
   max-width: calc(100vw - 16px);
   border-radius: var(--r-xl);
   overflow: hidden;
-  pointer-events: auto;
+  pointer-events: none;
   background: var(--bg-base);
   box-shadow: var(--elev-overlay);
   transform: translateX(calc(100% + 16px));
@@ -28,7 +26,12 @@ export const panelCSS = /* css */ `
   display: flex;
   flex-direction: column;
 }
-.slideover[data-open] { transform: none; visibility: visible; transition: transform 120ms var(--ease), visibility 0s; }
+.slideover[data-side="left"] {
+  left: 8px;
+  right: auto;
+  transform: translateX(calc(-100% - 16px));
+}
+.slideover[data-open] { pointer-events: auto; transform: none; visibility: visible; transition: transform 120ms var(--ease), visibility 0s; }
 .slideover iframe { display: block; width: 100%; flex: 1; min-height: 0; border: 0; background: var(--bg-base); color-scheme: normal; }
 .slideover[data-floating] { right: auto; bottom: auto; max-width: none; transition: visibility 0s linear 0s; }
 .slideover[data-floating]:not([data-open]) { transform: none; }
@@ -77,9 +80,11 @@ export const panelCSS = /* css */ `
   z-index: 1;
   background: linear-gradient(135deg, transparent 52%, var(--border) 52%, var(--border) 60%, transparent 60%, transparent 72%, var(--border) 72%, var(--border) 80%, transparent 80%);
 }
-/* Centred UI (toolbar, toasts, prompts) stays put when the panel opens, and moves left only as far as it must to clear it (about 150px of half-width). */
-.stage[data-panel] :is(.toolbar, .toast, .ask, .draw-hint, .help) { left: min(50%, calc(100% - 396px - 150px)); }
-.stage[data-panel] .device-bar { left: calc((100% - 396px) / 2); max-width: calc(100% - 396px - 16px); }
+/* Centred UI shifts clear of whichever side the panel is docked on. */
+.stage[data-panel="right"] :is(.toolbar, .toast, .draw-hint, .help) { left: min(50%, calc(100% - 396px - 150px)); }
+.stage[data-panel="right"] .device-bar { left: calc((100% - 396px) / 2); max-width: calc(100% - 396px - 16px); }
+.stage[data-panel="left"] :is(.toolbar, .toast, .draw-hint, .help) { left: max(50%, calc(396px + 150px)); }
+.stage[data-panel="left"] .device-bar { left: calc(396px + (100% - 396px) / 2); max-width: calc(100% - 396px - 16px); }
 @media (prefers-reduced-motion: reduce) { .slideover, .slideover[data-open] { transition: none; } }
 `;
 
@@ -103,22 +108,10 @@ async function panelSrc(store: Store, silent = false): Promise<void> {
   return panelSrcPending;
 }
 
-/** Pre-warm the panel frame during idle time so opening it (L) slides in immediately (<16ms). */
-export function warmPanel(store: Store): () => void {
-  const run = () => {
-    if (!store.state.panelSrc) panelSrc(store, true);
-  };
-  if (typeof requestIdleCallback === "function") {
-    const id = requestIdleCallback(run, { timeout: 250 });
-    return () => cancelIdleCallback(id);
-  }
-  const id = window.setTimeout(run, 80);
-  return () => clearTimeout(id);
-}
-
 const winKey = () => `fm.panelWin:${location.origin}`;
 const MIN_W = 300;
 const MIN_H = 240;
+const SNAP_EDGE = 44;
 
 /** Keep a floating window on screen, at least its bar. */
 export function clampBox(b: NonNullable<PanelWin["box"]>, vw = innerWidth, vh = innerHeight): NonNullable<PanelWin["box"]> {
@@ -134,13 +127,13 @@ function saveWin(store: Store, win: PanelWin): void {
   chrome.storage.local.set({ [winKey()]: win }).catch(() => {});
 }
 
-/** Load this site's window place; a pinned panel opens by itself. */
+/** Load this site's dock side or floating window placement. */
 export async function restorePanel(store: Store): Promise<void> {
   const got = await chrome.storage.local.get(winKey()).catch(() => ({}) as Record<string, unknown>);
-  const win = got[winKey()] as PanelWin | undefined;
+  const win = got[winKey()] as Partial<PanelWin> | undefined;
   if (!win) return;
-  store.set({ panelWin: { box: win.box ? clampBox(win.box) : null, pinned: !!win.pinned } });
-  if (win.pinned && !store.state.panel) setPanel(store, true);
+  const side = win.side === "left" ? "left" : "right";
+  store.set({ panelWin: { side, box: win.box ? clampBox(win.box) : null } });
 }
 
 export function setPanel(store: Store, open: boolean): void {
@@ -155,10 +148,6 @@ export function SlideOver({ store }: { store: Store }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const win = useRef<HTMLDivElement>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
-  // Focus the panel when it opens, so typing goes there and not to the page.
-  useEffect(() => {
-    if (s.panel && s.panelSrc) frame.current?.focus();
-  }, [s.panel, s.panelSrc]);
   // Keep a floating window on screen when the page resizes.
   useEffect(() => {
     const fit = () => {
@@ -169,7 +158,7 @@ export function SlideOver({ store }: { store: Store }) {
     return () => removeEventListener("resize", fit);
   }, [store]);
   if (!s.panelSrc) return null;
-  const { box, pinned } = s.panelWin;
+  const { side, box } = s.panelWin;
 
   const begin = (kind: Gesture["kind"]) => (e: PointerEvent) => {
     if (e.button !== 0 || (e.target as Element).closest("button")) return;
@@ -190,8 +179,21 @@ export function SlideOver({ store }: { store: Store }) {
   };
   const end = () => {
     if (!gesture) return;
+    const kind = gesture.kind;
     setGesture(null);
-    saveWin(store, store.state.panelWin);
+    const cur = store.state.panelWin;
+    // Dropping a moved window near either screen edge snaps it cleanly to a side dock.
+    if (kind === "move" && cur.box) {
+      if (cur.box.x <= SNAP_EDGE) {
+        saveWin(store, { side: "left", box: null });
+        return;
+      }
+      if (cur.box.x + cur.box.width >= innerWidth - SNAP_EDGE) {
+        saveWin(store, { side: "right", box: null });
+        return;
+      }
+    }
+    saveWin(store, cur);
   };
   const style = box ? { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` } : undefined;
   return (
@@ -199,32 +201,41 @@ export function SlideOver({ store }: { store: Store }) {
       ref={win}
       class="slideover"
       style={style}
+      data-side={!box ? side : undefined}
       data-open={s.panel ? "" : undefined}
       data-floating={box ? "" : undefined}
       data-moving={gesture ? "" : undefined}
       aria-hidden={!s.panel}
       data-testid="slideover"
     >
-      <div class="win-bar" data-testid="panel-bar" title="Drag to move" onPointerDown={begin("move")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDblClick={() => saveWin(store, { ...s.panelWin, box: null })}>
+      <div
+        class="win-bar"
+        data-testid="panel-bar"
+        title="Drag to move (drop near either edge to dock)"
+        onPointerDown={begin("move")}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onDblClick={() => saveWin(store, { side, box: null })}
+      >
         <span class="grip" aria-hidden="true">
           <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor">
             <circle cx="5" cy="5" r="1.2" /><circle cx="11" cy="5" r="1.2" /><circle cx="5" cy="11" r="1.2" /><circle cx="11" cy="11" r="1.2" />
           </svg>
         </span>
-        <button aria-pressed={pinned} title={pinned ? "Pinned: opens by itself on this site" : "Pin open on this site"} aria-label="Pin panel" onClick={() => saveWin(store, { ...s.panelWin, pinned: !pinned })}>
+        <button aria-pressed={!box && side === "left"} title="Dock left" aria-label="Dock left" onClick={() => saveWin(store, { side: "left", box: null })}>
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9.5 2.5l4 4-1.5 1.5-1-1-3 3v2.5L6.5 11l-3 3-.5-.5 3-3L4.5 9H7l3-3-1-1z" />
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+            <path d="M6 2.5v11" />
           </svg>
         </button>
-        {box && (
-          <button title="Dock on the right (or double-click the bar)" aria-label="Dock panel" onClick={() => saveWin(store, { ...s.panelWin, box: null })}>
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
-              <path d="M10 2.5v11" />
-            </svg>
-          </button>
-        )}
-        <button title="Close (Esc in the panel, or L)" aria-label="Close panel" onClick={() => setPanel(store, false)}>
+        <button aria-pressed={!box && side === "right"} title="Dock right" aria-label="Dock right" onClick={() => saveWin(store, { side: "right", box: null })}>
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+            <path d="M10 2.5v11" />
+          </svg>
+        </button>
+        <button title="Close Fastmark (Ctrl+Shift+M)" aria-label="Close Fastmark" onClick={() => rpc({ t: "disarmSelf" })}>
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>

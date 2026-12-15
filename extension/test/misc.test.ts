@@ -15,11 +15,11 @@ describe("ulid", () => {
 });
 
 describe("settings", () => {
-  it("captures errors on localhost by default, asks elsewhere", () => {
+  it("captures errors by default on armed tabs with per-site opt-out", () => {
     const s = withDefaults(undefined);
     expect(errorCaptureOn(s, "http://localhost:3000")).toBe(true);
-    expect(errorCaptureOn(s, "https://staging.example.dev")).toBe(false);
-    expect(errorCaptureOn({ ...s, sites: { "https://staging.example.dev": { errorCapture: true } } }, "https://staging.example.dev")).toBe(true);
+    expect(errorCaptureOn(s, "https://staging.example.dev")).toBe(true);
+    expect(errorCaptureOn({ ...s, sites: { "https://staging.example.dev": { errorCapture: false } } }, "https://staging.example.dev")).toBe(false);
     expect(s.appearance).toBe("auto");
   });
 });
