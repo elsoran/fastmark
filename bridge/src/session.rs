@@ -16,13 +16,19 @@ use tokio::sync::watch;
 pub const MAX_PAUSE_IDLE: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// Settings the extension syncs to the bridge (ARCHITECTURE.md: Settings).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub idle_minutes: i32,
     pub allow_questions: bool,
     pub local_only: bool,
     pub retention_days: i32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tunnel_mode: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tunnel_command: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tunnel_url: String,
 }
 
 impl Default for Settings {
@@ -32,6 +38,9 @@ impl Default for Settings {
             allow_questions: true,
             local_only: false,
             retention_days: 30,
+            tunnel_mode: String::new(),
+            tunnel_command: String::new(),
+            tunnel_url: String::new(),
         }
     }
 }
@@ -42,6 +51,13 @@ impl Settings {
         if self.retention_days < 1 {
             self.retention_days = 30;
         }
+        self.tunnel_mode = match self.tunnel_mode.trim() {
+            "ssh" => "ssh".to_owned(),
+            "custom" => "custom".to_owned(),
+            _ => String::new(),
+        };
+        self.tunnel_command = self.tunnel_command.trim().to_owned();
+        self.tunnel_url = self.tunnel_url.trim().trim_end_matches('/').to_owned();
         self
     }
 }
@@ -146,7 +162,7 @@ impl Session {
     }
 
     pub fn settings(&self) -> Settings {
-        self.inner.lock().unwrap().settings
+        self.inner.lock().unwrap().settings.clone()
     }
 
     pub fn set_settings(&self, v: Settings) {

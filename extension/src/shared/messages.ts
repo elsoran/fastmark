@@ -26,6 +26,8 @@ export type Request =
   | { t: "discard"; id: string }
   | { t: "activity" }
   | { t: "endSession" }
+  | { t: "useLocalLink" }
+  | { t: "switchTunnel"; mode: "cloudflare" | "ssh" | "custom"; command?: string; url?: string }
   | { t: "setSettings"; patch: Partial<Settings> }
   | { t: "alwaysOn"; origin: string; on: boolean }
   | { t: "armTab"; tabId: number }
