@@ -172,8 +172,22 @@ async function dropPanelToken(tabId: number): Promise<void> {
 
 async function toggleArm(tab: chrome.tabs.Tab): Promise<void> {
   await armedReady;
-  if (tab.id !== undefined && armed.has(tab.id)) await disarm(tab.id);
-  else await arm(tab);
+  if (tab.id === undefined) return;
+  if (armed.has(tab.id)) {
+    await disarm(tab.id);
+    return;
+  }
+  // If an overlay is still mounted on the tab (e.g. after SW restart), remove all UI cleanly.
+  const wasMounted = await chrome.tabs
+    .sendMessage(tab.id, { t: "disarm" } satisfies Broadcast)
+    .then((r) => !!(r as { ok?: boolean } | undefined)?.ok, () => false);
+  if (wasMounted) {
+    stopEmulation(tab.id);
+    await dropPanelToken(tab.id);
+    updateBadge();
+    return;
+  }
+  await arm(tab);
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -406,7 +420,7 @@ chrome.runtime.onInstalled.addListener((d) => {
   if (d.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/index.html") });
 });
 
-// One toggle (toolbar icon or Ctrl+Shift+M): opens or closes Fastmark completely on this tab.
+// One toggle (toolbar icon or Alt+Shift+M): opens or closes Fastmark completely on this tab.
 chrome.action.onClicked.addListener(async (tab) => {
   await toggleArm(tab);
 });

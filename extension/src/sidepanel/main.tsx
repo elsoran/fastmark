@@ -202,7 +202,7 @@ function Panel() {
             </button>
           )}
           {params.framed && params.tabId !== null && (
-            <button class="nav-row danger" title="Close Fastmark on this tab (Ctrl+Shift+M)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
+            <button class="nav-row danger" title="Close Fastmark on this tab (Alt+Shift+M)" onClick={() => rpc({ t: "disarmTab", tabId: params.tabId! })}>
               <span>Close Fastmark</span>
             </button>
           )}

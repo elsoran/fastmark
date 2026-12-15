@@ -54,6 +54,7 @@ class Overlay {
   }
 
   mount(openPanel = false): void {
+    document.querySelectorAll("fastmark-root").forEach((n) => n.remove());
     document.documentElement.append(this.host);
     this.show();
     render(<App store={this.store} />, this.stage);
@@ -182,7 +183,7 @@ class Overlay {
   }
 
   private listen(): void {
-    const onMsg = (msg: Broadcast) => {
+    const onMsg = (msg: Broadcast, _sender: chrome.runtime.MessageSender, respond: (r?: unknown) => void) => {
       switch (msg.t) {
         case "state":
           this.apply(msg.snapshot);
@@ -207,6 +208,7 @@ class Overlay {
           break;
         case "disarm":
           this.destroy();
+          respond({ ok: true });
           break;
         case "viewport":
           this.store.set({ vp: msg.state });

@@ -89,8 +89,9 @@ export const overlayCSS = /* css */ `
   font: 700 9px/11px var(--font-mono);
 }
 .pin.draft {
-  opacity: 0.9;
-  border-style: dashed;
+  background: #ffffff;
+  color: #161616;
+  border-color: rgba(0, 0, 0, 0.22);
 }
 
 /* Precision popover / editor dialog */
