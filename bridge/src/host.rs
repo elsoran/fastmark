@@ -532,7 +532,7 @@ fn handle_message<W: Write + Send + 'static>(
         "item.delete" => {
             sess.activity();
             let p: DeletePayload = serde_json::from_str(raw).unwrap_or_default();
-            match store.delete_draft(&p.id) {
+            match sess.delete(&p.id) {
                 Ok(deleted) => {
                     sh.reply_ok(env, &serde_json::json!({ "ok": true, "deleted": deleted }))
                 }

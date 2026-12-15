@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
 import { detectOS, installCommand } from "../ui/install";
-import { STATUS_LABEL, recommendedChoiceIndex, sortForList, tone, type Item } from "../shared/item";
+import { STATUS_LABEL, pinNumbers, recommendedChoiceIndex, sortForList, tone, type Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot } from "../shared/messages";
 import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
 import { HELP } from "../shared/help";
@@ -259,6 +259,7 @@ function Panel() {
 
   function mainView() {
     const draftCount = siteItems.filter((i) => i.status === "draft").length;
+    const nums = tab?.url ? pinNumbers(siteItems, tab.url) : new Map<string, number>();
     return (
       <>
         {draftCount > 0 && (
@@ -292,7 +293,7 @@ function Panel() {
                 </div>
               )}
               {shown.map((it) => (
-                <ItemCard key={it.id} item={it} tabId={tabId ?? undefined} />
+                <ItemCard key={it.id} item={it} pinNum={nums.get(it.id)} tabId={tabId ?? undefined} />
               ))}
             </div>
           </>
@@ -614,7 +615,7 @@ function SessionCard({ snap }: { snap: Snapshot }) {
   );
 }
 
-function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
+function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?: number }) {
   const [reopen, setReopen] = useState(false);
   const reply = useRef<HTMLTextAreaElement>(null);
   const note = useRef<HTMLTextAreaElement>(null);
@@ -628,6 +629,7 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
     }
   };
   const canReply = ["sent", "claimed", "needs_input", "reopened"].includes(item.status);
+  const canDelete = item.status !== "resolved" && item.status !== "accepted";
   const hasThread = item.thread.length > 0;
   const hasRes = !!item.resolution;
   const statusLabel = item.status === "claimed" ? "Working" : STATUS_LABEL[item.status];
@@ -655,32 +657,41 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
     <div
       class={`thread-item tone-${tone(item.status)}`}
       data-item={item.id}
+      title="Click to focus this mark on the page"
       onClick={() => tabId !== undefined && rpc({ t: "focusItem", tabId, id: item.id })}
     >
       <div class="tl-row">
         <div class="tl-gutter">
-          <span class="tl-avatar">Y</span>
+          <span class={`tl-pin${item.status === "draft" ? " draft" : ""}`}>{pinNum ?? "•"}</span>
           {(hasThread || hasRes) && <span class="tl-stem" />}
         </div>
         <div class="tl-content">
           <div class="tl-top">
-            <span class="tl-name">You</span>
-            {!hasThread && !hasRes ? (
-              <span class="status-pill">
-                <span class="dot" /> {statusLabel}
-              </span>
-            ) : (
-              <span class="tl-loc">{loc}</span>
-            )}
+            <span class="tl-loc">{pinNum !== undefined ? `#${pinNum} · ${item.kind}` : loc}</span>
+            <span class="row" style={{ gap: "4px", flexWrap: "nowrap" }}>
+              {!hasThread && !hasRes && (
+                <span class="status-pill">
+                  <span class="dot" /> {statusLabel}
+                </span>
+              )}
+              {canDelete && (
+                <button
+                  class="tl-del"
+                  aria-label="Delete mark"
+                  title="Delete mark"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    rpc({ t: "discard", id: item.id });
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+                  </svg>
+                </button>
+              )}
+            </span>
           </div>
           <div class="tl-text">{item.comment}</div>
-          {item.status === "draft" && (
-            <div class="tl-actions" onClick={(e) => e.stopPropagation()}>
-              <button class="btn" onClick={() => rpc({ t: "discard", id: item.id })}>
-                Delete
-              </button>
-            </div>
-          )}
           {!hasThread && !hasRes && inlineReply}
         </div>
       </div>

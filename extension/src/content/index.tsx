@@ -10,6 +10,7 @@ import { overlayCSS } from "./overlay.css";
 import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
+import { resolveSelector } from "./context";
 import { listenForErrors, setZoom } from "./evidence";
 
 
@@ -204,7 +205,7 @@ class Overlay {
   private focusItem(id: string): void {
     const it = this.store.state.items.find((i) => i.id === id);
     if (!it) return;
-    const el = document.querySelector(it.anchor.selector);
+    const el = it.anchor.selector ? resolveSelector(it.anchor.selector, it.targets[0]?.shadowHosts) : null;
     if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
     else scrollTo({ top: it.anchor.docPoint.y - innerHeight / 2, behavior: "smooth" });
     this.store.set({ openItem: id, draft: null, hidden: false });

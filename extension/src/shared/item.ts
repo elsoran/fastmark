@@ -133,6 +133,26 @@ export function recommendedChoiceIndex(choices: readonly string[]): number {
   return tagged >= 0 ? tagged : 0;
 }
 
+export function samePage(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.origin === y.origin && x.pathname === y.pathname;
+  } catch {
+    return false;
+  }
+}
+
+/** Stable 1..N pin numbers for active items on a given page URL (creation order). */
+export function pinNumbers(items: Item[], href: string): Map<string, number> {
+  const map = new Map<string, number>();
+  const onPage = items
+    .filter((i) => i.status !== "accepted" && samePage(i.url, href))
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  onPage.forEach((it, idx) => map.set(it.id, idx + 1));
+  return map;
+}
+
 // Panel ordering: questions first, then newest.
 export function sortForList(items: Item[]): Item[] {
   return [...items].sort((a, b) => {

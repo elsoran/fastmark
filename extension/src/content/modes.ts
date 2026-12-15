@@ -128,7 +128,6 @@ function pickKey(store: Store, e: KeyboardEvent): boolean {
 // ---------- Draw ----------
 
 const TOOL_KEYS: Record<string, StrokeTool> = { f: "pen", r: "rect", a: "arrow" };
-const TOOL_LABEL: Record<StrokeTool, string> = { pen: "Pen", rect: "Box", arrow: "Arrow" };
 
 function bboxOf(strokes: Stroke[]): Rect {
   let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -218,7 +217,7 @@ export function SavedDrawings({ items }: { items: Item[] }) {
 
 export function DrawLayer({ store }: { store: Store }) {
   const s = useStore(store);
-  const { tool, strokes, current } = s.draw;
+  const { strokes, current } = s.draw;
   const drafting = s.draft?.kind === "draw";
   const all = current ? [...strokes, current] : strokes;
   const doc = (e: PointerEvent): [number, number] => [Math.round(e.clientX + scrollX), Math.round(e.clientY + scrollY)];
@@ -252,24 +251,10 @@ export function DrawLayer({ store }: { store: Store }) {
           store.set((st) => ({ draw: { ...st.draw, current: null, strokes: keep ? [...st.draw.strokes, c] : st.draw.strokes } }));
         },
       };
-  return h(
-    "div",
-    null,
-    h(Strokes, { strokes: all, cls: `draw-live${drafting ? "" : " active"}`, onPointer: handlers }),
-    drafting
-      ? null
-      : h(
-          "div",
-          { class: "draw-hint surface", role: "status" },
-          (["pen", "rect", "arrow"] as StrokeTool[]).map((t) =>
-            h("button", { class: "btn", "aria-pressed": tool === t, onClick: () => store.set((st) => ({ draw: { ...st.draw, tool: t } })) }, `${TOOL_LABEL[t]} ${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()}`),
-          ),
-          h("span", { class: "meta" }, strokes.length ? "Enter to comment" : ""),
-        ),
-  );
+  return h("div", null, h(Strokes, { strokes: all, cls: `draw-live${drafting ? "" : " active"}`, onPointer: handlers }));
 }
 
-function finishDrawing(store: Store): void {
+export function finishDrawing(store: Store): void {
   const { strokes } = store.state.draw;
   if (!strokes.length) return;
   const bbox = bboxOf(strokes);

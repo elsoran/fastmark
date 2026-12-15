@@ -21,6 +21,7 @@ export interface EditorProps {
   onInput?: (value: string) => void;
   onSave: (value: string, note: string) => void;
   onCancel: () => void;
+  onDelete?: () => void;
   /** Shown between the heading and the field (an item's thread). */
   children?: ComponentChildren;
 }
@@ -88,6 +89,11 @@ export function EditorBox(p: EditorProps) {
         </div>
       )}
       <div class="row end">
+        {p.onDelete && (
+          <button class="btn" style={{ marginRight: "auto", color: "var(--st-danger-ink)" }} onClick={p.onDelete}>
+            Delete
+          </button>
+        )}
         <button class="btn" onClick={p.onCancel}>
           Cancel <kbd>Esc</kbd>
         </button>

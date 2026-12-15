@@ -348,6 +348,14 @@ impl Session {
         Ok(saved)
     }
 
+    pub fn delete(&self, id: &str) -> Result<bool, SessionError> {
+        let deleted = self.store.delete_item(id)?;
+        if deleted {
+            self.note_busy_maybe_end();
+        }
+        Ok(deleted)
+    }
+
     pub fn reply(&self, id: &str, body: &str) -> Result<Item, SessionError> {
         let body = clean(body, 4000);
         if body.is_empty() {

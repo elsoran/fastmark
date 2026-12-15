@@ -231,8 +231,9 @@ impl Store {
         }
     }
 
-    /// Deletes a draft item and any blobs no longer referenced by remaining items.
-    pub fn delete_draft(&self, id: &str) -> Result<bool, StoreError> {
+    /// Deletes any unresolved item (draft, sent, claimed, needs_input, reopened)
+    /// and any blobs no longer referenced by remaining items.
+    pub fn delete_item(&self, id: &str) -> Result<bool, StoreError> {
         if !item::valid_id(id) {
             return Err(StoreError::Validation("store: bad id".into()));
         }
@@ -240,9 +241,9 @@ impl Store {
         let Some(it) = guard.get(id) else {
             return Ok(false);
         };
-        if it.status != Status::Draft {
+        if matches!(it.status, Status::Resolved | Status::Accepted) {
             return Err(StoreError::Transition(format!(
-                "cannot delete {} item",
+                ": cannot delete {} item",
                 it.status
             )));
         }
