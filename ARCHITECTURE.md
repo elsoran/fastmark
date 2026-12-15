@@ -69,7 +69,7 @@ actions, issue-tracker export, a shared team server, or a standalone website.
 
 ## Session lifecycle
 
-1. The toolbar button or `Ctrl+Shift+M` opens or closes Fastmark on the tab (showing the top viewport bar, bottom tool bar, and panel together). The extension connects to
+1. The toolbar button or `Alt+Shift+M` opens or closes Fastmark on the tab (showing the top viewport bar, bottom tool bar, and panel together). The extension connects to
    the bridge; the open native messaging port keeps the service worker alive.
 2. The bridge listens on a random loopback port and opens a quick tunnel. The
    link is shown only after a readiness probe succeeds. The probe queries

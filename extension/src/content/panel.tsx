@@ -235,7 +235,7 @@ export function SlideOver({ store }: { store: Store }) {
             <path d="M10 2.5v11" />
           </svg>
         </button>
-        <button title="Close Fastmark (Ctrl+Shift+M)" aria-label="Close Fastmark" onClick={() => rpc({ t: "disarmSelf" })}>
+        <button title="Close Fastmark (Alt+Shift+M)" aria-label="Close Fastmark" onClick={() => rpc({ t: "disarmSelf" })}>
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>

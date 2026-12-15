@@ -1,6 +1,6 @@
 // Keyboard shortcuts shown in the panel Menu → Shortcuts.
 export const HELP: [string, string][] = [
-  ["Ctrl+Shift+M", "Open or close Fastmark on this tab"],
+  ["Alt+Shift+M", "Open or close Fastmark on this tab"],
   ["C", "Comment: click anywhere to pin a comment"],
   ["P", "Pick element (↑ ↓ ← → walk DOM, Shift+click multi-select)"],
   ["D", "Draw (F pen, R box, A arrow, Z undo, Enter to comment)"],

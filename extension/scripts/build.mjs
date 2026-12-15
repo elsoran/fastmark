@@ -86,7 +86,7 @@ async function buildOnce() {
     // Pin the extension ID for unpacked/dev installs; Chrome Web Store rejects `key`.
     ...(!cws ? { key: fs.readFileSync(path.join(root, "manifest-key.txt"), "utf8").trim() } : {}),
     icons,
-    action: { default_title: "Fastmark: open or close on this tab (Ctrl+Shift+M)", default_icon: icons },
+    action: { default_title: "Fastmark: open or close on this tab (Alt+Shift+M)", default_icon: icons },
     background: { service_worker: "background.js", type: "module" },
     permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite", "debugger"],
     // The overlay frames the panel page in its slide-over. A framed panel renders
@@ -94,7 +94,7 @@ async function buildOnce() {
     web_accessible_resources: [{ resources: ["sidepanel/index.html"], matches: ["<all_urls>"] }],
     optional_host_permissions: ["<all_urls>"],
     commands: {
-      arm: { suggested_key: { default: "Ctrl+Shift+M", mac: "Command+Shift+M" }, description: "Open or close Fastmark on this tab" },
+      arm: { suggested_key: { default: "Alt+Shift+M" }, description: "Open or close Fastmark on this tab" },
     },
   };
   // E2E builds may inject without a user gesture (tests can't click the toolbar).
