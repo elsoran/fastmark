@@ -1,0 +1,782 @@
+//! Native messaging host runtime: one process is one review session.
+
+use crate::agentapi::Server;
+use crate::item::{self, Item, Status};
+use crate::nm::{Envelope, NmError, Reader, Writer};
+use crate::session::{Session, Settings, new_secret};
+use crate::store::{Filter, OPEN_STATUSES, Store};
+use crate::tunnel::{self, Manager, MatcherFn, ProbeFn, TunnelState};
+use crate::update::Release;
+use axum::Router;
+use axum::extract::State as AxumState;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::future::Future;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use subtle::ConstantTimeEq;
+use tokio::net::TcpListener;
+use tokio::sync::{mpsc, watch};
+
+/// Grace period letting waiting agents receive 410 before closing the tunnel.
+pub const END_GRACE: Duration = Duration::from_millis(750);
+
+pub type UpdateCheckFn =
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<Release>> + Send>> + Send + Sync>;
+
+pub struct Config {
+    pub home: PathBuf,
+    pub cloudflared: String,
+    pub allowed_origins: Vec<String>,
+    pub origin: String,
+    pub version: String,
+    pub tunnel_matcher: Option<MatcherFn>,
+    pub probe_override: Option<ProbeFn>,
+    pub idle_tick: Duration,
+    pub check_update: Option<UpdateCheckFn>,
+    pub end_grace: Duration,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            home: PathBuf::new(),
+            cloudflared: String::new(),
+            allowed_origins: Vec::new(),
+            origin: String::new(),
+            version: crate::VERSION.to_owned(),
+            tunnel_matcher: None,
+            probe_override: None,
+            idle_tick: Duration::from_secs(15),
+            check_update: None,
+            end_grace: END_GRACE,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct State {
+    pub session_id: String,
+    pub link: String,
+    pub prompt: String,
+    pub tunnel: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tunnel_error: String,
+    pub local_only: bool,
+    pub agent_connected: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dead_links: Vec<String>,
+    pub ended: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<Release>,
+}
+
+pub fn prompt(link: &str) -> String {
+    format!(
+        "Connect to my Fastmark review session: {link} Read it with curl, follow the instructions there, and wait for my feedback."
+    )
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HelloPayload {
+    #[serde(default)]
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Settings>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub check: bool,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendPayload {
+    #[serde(default)]
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlobPayload {
+    pub name: String,
+    pub data: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadPayload {
+    pub id: String,
+    pub body: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeepalivePayload {
+    #[serde(default)]
+    pub active: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Runtime {
+    pub pid: u32,
+    pub control_port: u16,
+    pub token: String,
+    pub started_at: String,
+}
+
+pub fn runtime_path(home: &Path) -> PathBuf {
+    home.join("run").join("session.json")
+}
+
+pub fn rand_hex(nbytes: usize) -> String {
+    let mut b = vec![0u8; nbytes];
+    getrandom::fill(&mut b).expect("CSPRNG failure");
+    hex::encode(b)
+}
+
+/// Verifies the caller's origin against the allowed extension origins using constant-time comparison.
+pub fn check_origin(origin: &str, allowed: &[String]) -> Result<(), String> {
+    let ob = origin.as_bytes();
+    for a in allowed {
+        let ab = a.as_bytes();
+        if ob.len() == ab.len() && bool::from(ob.ct_eq(ab)) {
+            return Ok(());
+        }
+    }
+    Err("caller is not the Fastmark extension".to_owned())
+}
+
+struct SharedHost<W: Write + Send + 'static> {
+    writer: Writer<W>,
+    state: Mutex<State>,
+    update: Mutex<Option<Release>>,
+    store: Arc<Store>,
+    end_tx: mpsc::UnboundedSender<String>,
+}
+
+impl<W: Write + Send + 'static> SharedHost<W> {
+    fn send<T: Serialize>(&self, msg_type: &str, id: &str, payload: &T) {
+        if let Err(e) = self.writer.send(msg_type, id, Some(payload)) {
+            eprintln!("fastmark: send {msg_type} failed: {e}");
+        }
+    }
+
+    fn set_state(&self, f: impl FnOnce(&mut State)) {
+        let snapshot = {
+            let mut st = self.state.lock().unwrap();
+            f(&mut st);
+            st.update = self.update.lock().unwrap().clone();
+            st.clone()
+        };
+        self.send("session.state", "", &snapshot);
+    }
+
+    fn reply_ok<T: Serialize>(&self, env: &Envelope, payload: &T) {
+        self.send(&env.msg_type, &env.id, payload);
+    }
+
+    fn reply_err(&self, env: &Envelope, msg: &str) {
+        self.send(&env.msg_type, &env.id, &serde_json::json!({ "error": msg }));
+    }
+}
+
+pub async fn run<R, W>(
+    cfg: Config,
+    input: R,
+    output: W,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<String, String>
+where
+    R: Read + Send + 'static,
+    W: Write + Send + 'static,
+{
+    check_origin(&cfg.origin, &cfg.allowed_origins)?;
+
+    let store = Arc::new(Store::open(&cfg.home).map_err(|e| e.to_string())?);
+    let mut reader = Reader::new(input);
+
+    // Wait for initial `hello` on a blocking thread so async cancellation stays responsive.
+    let first_res = tokio::task::spawn_blocking(move || {
+        let env = reader.read();
+        (reader, env)
+    })
+    .await
+    .map_err(|e| format!("reader join: {e}"))?;
+    let (mut reader, first) = first_res;
+    let first = first.map_err(|e| format!("waiting for hello: {e}"))?;
+    if first.msg_type != "hello" {
+        return Err(format!("first message was {:?}, not hello", first.msg_type));
+    }
+
+    let hello: HelloPayload = first
+        .payload
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw.get()).ok())
+        .unwrap_or_default();
+
+    let writer = Writer::new(output);
+    if hello.check {
+        let _ = writer.send(
+            "hello",
+            &first.id,
+            Some(&serde_json::json!({ "ok": true, "version": cfg.version })),
+        );
+        return Ok("check".to_owned());
+    }
+
+    let settings = hello.settings.unwrap_or_default().clamp();
+    let retention = Duration::from_secs(settings.retention_days as u64 * 24 * 60 * 60);
+    if let Ok(n) = store.purge(retention)
+        && n > 0
+    {
+        eprintln!("fastmark: purged {n} old items");
+    }
+
+    let (end_tx, mut end_rx) = mpsc::unbounded_channel::<String>();
+    let shared = Arc::new(SharedHost {
+        writer,
+        state: Mutex::new(State::default()),
+        update: Mutex::new(None),
+        store: store.clone(),
+        end_tx: end_tx.clone(),
+    });
+
+    let sess = Arc::new(Session::new(store.clone(), new_secret()));
+    sess.set_settings(settings);
+    {
+        let sh = shared.clone();
+        sess.set_notify(Arc::new(move |it: &Item| {
+            sh.send("item.update", "", it);
+        }));
+    }
+    {
+        let sh = shared.clone();
+        sess.set_agent_connected(Arc::new(move || {
+            sh.set_state(|s| s.agent_connected = true);
+        }));
+    }
+
+    let probe_token = rand_hex(16);
+    let api = Server::new(sess.clone(), probe_token.clone());
+
+    let api_ln = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| e.to_string())?;
+    let api_port = api_ln.local_addr().map_err(|e| e.to_string())?.port();
+    let (srv_stop_tx, mut srv_stop_rx) = watch::channel(false);
+    let api_router = api.clone().router();
+    let api_handle = tokio::spawn(async move {
+        let _ = axum::serve(api_ln, api_router)
+            .with_graceful_shutdown(async move {
+                let _ = srv_stop_rx.changed().await;
+            })
+            .await;
+    });
+
+    // Control endpoint for CLI (`fastmark status`, `fastmark quit`).
+    let ctl_token = rand_hex(32);
+    let ctl_ln = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| e.to_string())?;
+    let ctl_port = ctl_ln.local_addr().map_err(|e| e.to_string())?.port();
+    let (ctl_stop_tx, mut ctl_stop_rx) = watch::channel(false);
+    let ctl_router = control_router(shared.clone(), ctl_token.clone());
+    let ctl_handle = tokio::spawn(async move {
+        let _ = axum::serve(ctl_ln, ctl_router)
+            .with_graceful_shutdown(async move {
+                let _ = ctl_stop_rx.changed().await;
+            })
+            .await;
+    });
+
+    let rt = Runtime {
+        pid: std::process::id(),
+        control_port: ctl_port,
+        token: ctl_token,
+        started_at: item::now_utc(),
+    };
+    write_runtime(&cfg.home, &rt).map_err(|e| e.to_string())?;
+
+    let session_id = rand_hex(8);
+    shared.send(
+        "hello",
+        &first.id,
+        &serde_json::json!({ "ok": true, "version": cfg.version, "sessionId": session_id }),
+    );
+    let local_link = format!("http://127.0.0.1:{api_port}/s/{}/", sess.secret);
+
+    let (tunnel_stop_tx, tunnel_stop_rx) = watch::channel(false);
+    let tunnel_handle = if settings.local_only {
+        shared.set_state(|s| {
+            *s = State {
+                session_id: session_id.clone(),
+                link: local_link.clone(),
+                prompt: prompt(&local_link),
+                tunnel: "off".to_owned(),
+                local_only: true,
+                ..Default::default()
+            };
+        });
+        None
+    } else {
+        shared.set_state(|s| {
+            *s = State {
+                session_id: session_id.clone(),
+                tunnel: "starting".to_owned(),
+                ..Default::default()
+            };
+        });
+        let mut mgr = Manager::new(
+            cfg.cloudflared.clone(),
+            format!("http://127.0.0.1:{api_port}"),
+        );
+        if let Some(m) = cfg.tunnel_matcher {
+            mgr.matcher = m;
+        }
+        let secret = sess.secret.clone();
+        let ptok = probe_token.clone();
+        mgr.probe = Some(cfg.probe_override.unwrap_or_else(|| {
+            Arc::new(move |base: String| {
+                let secret = secret.clone();
+                let ptok = ptok.clone();
+                Box::pin(async move { tunnel::dns_safe_probe(&base, &secret, &ptok).await })
+            })
+        }));
+        let sh = shared.clone();
+        let stop_check = tunnel_stop_rx.clone();
+        let secret_for_cb = sess.secret.clone();
+        mgr.on_change = Some(Arc::new(move |ts: TunnelState| {
+            if *stop_check.borrow() {
+                return;
+            }
+            sh.set_state(|s| {
+                if ts.up {
+                    s.link = format!("{}/s/{}/", ts.url, secret_for_cb);
+                    s.prompt = prompt(&s.link);
+                    s.tunnel = "up".to_owned();
+                    s.tunnel_error.clear();
+                    return;
+                }
+                if !s.link.is_empty() {
+                    let old = std::mem::take(&mut s.link);
+                    s.dead_links.push(old);
+                }
+                s.prompt.clear();
+                s.tunnel = "down".to_owned();
+                s.tunnel_error = ts.err;
+            });
+        }));
+        let rx = tunnel_stop_rx.clone();
+        Some(tokio::spawn(async move {
+            mgr.run(rx).await;
+        }))
+    };
+
+    if let Some(check_fn) = cfg.check_update {
+        let sh = shared.clone();
+        tokio::spawn(async move {
+            if let Some(rel) = check_fn().await {
+                *sh.update.lock().unwrap() = Some(rel);
+                sh.set_state(|_| {});
+            }
+        });
+    }
+
+    // Push existing non-accepted items to the extension panel.
+    if let Ok(items) = store.list(&Filter::default()) {
+        for it in items {
+            if it.status != Status::Accepted {
+                shared.send("item.update", "", &it);
+            }
+        }
+    }
+
+    // Blocking stdin reader loop feeding messages into the main loop.
+    let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<Result<Envelope, NmError>>();
+    std::thread::spawn(move || {
+        loop {
+            match reader.read() {
+                Ok(env) => {
+                    if msg_tx.send(Ok(env)).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = msg_tx.send(Err(e));
+                    break;
+                }
+            }
+        }
+    });
+
+    let mut tick = tokio::time::interval(cfg.idle_tick);
+    tick.tick().await; // consume immediate first tick
+
+    let reason = loop {
+        tokio::select! {
+            maybe = msg_rx.recv() => match maybe {
+                Some(Ok(env)) => handle_message(&shared, &sess, &store, &env),
+                Some(Err(NmError::BadVersion(_) | NmError::TooLarge(_))) => {
+                    break "protocol error".to_owned();
+                }
+                Some(Err(_)) | None => break "browser closed".to_owned(),
+            },
+            _ = tick.tick() => {
+                if sess.idle_expired(Instant::now()) {
+                    break "idle".to_owned();
+                }
+            }
+            Some(r) = end_rx.recv() => break r,
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() {
+                    break "stopped".to_owned();
+                }
+            }
+        }
+    };
+
+    eprintln!("fastmark: session ending ({reason})");
+    // Tell agents first (waiting long-polls get 410 through the tunnel), then close it.
+    api.close();
+    if !settings.local_only && !cfg.end_grace.is_zero() {
+        tokio::select! {
+            _ = tokio::time::sleep(cfg.end_grace) => {}
+            _ = shutdown.changed() => {}
+        }
+    }
+    let _ = tunnel_stop_tx.send(true);
+    if let Some(h) = tunnel_handle {
+        let _ = h.await;
+    }
+
+    if reason != "browser closed" {
+        shared.set_state(|s| {
+            if !s.link.is_empty() {
+                let old = std::mem::take(&mut s.link);
+                s.dead_links.push(old);
+            }
+            s.prompt.clear();
+            s.ended = true;
+            s.reason = reason.clone();
+            s.tunnel = "off".to_owned();
+        });
+    }
+
+    let _ = srv_stop_tx.send(true);
+    let _ = ctl_stop_tx.send(true);
+    let _ = api_handle.await;
+    let _ = ctl_handle.await;
+    let _ = fs::remove_file(runtime_path(&cfg.home));
+
+    Ok(reason)
+}
+
+fn handle_message<W: Write + Send + 'static>(
+    sh: &SharedHost<W>,
+    sess: &Session,
+    store: &Store,
+    env: &Envelope,
+) {
+    let raw = env.payload.as_deref().map(|r| r.get()).unwrap_or("{}");
+    match env.msg_type.as_str() {
+        "keepalive" => {
+            if let Ok(p) = serde_json::from_str::<KeepalivePayload>(raw)
+                && p.active
+            {
+                sess.activity();
+            }
+            sh.reply_ok(env, &serde_json::json!({ "ok": true }));
+        }
+        "settings.sync" => match serde_json::from_str::<Settings>(raw) {
+            Ok(s) => {
+                sess.set_settings(s);
+                sh.reply_ok(env, &serde_json::json!({ "ok": true }));
+            }
+            Err(e) => sh.reply_err(env, &e.to_string()),
+        },
+        "item.upsert" => {
+            sess.activity();
+            match serde_json::from_str::<Item>(raw) {
+                Ok(it) => match sess.upsert(it) {
+                    Ok(saved) => {
+                        sh.reply_ok(env, &serde_json::json!({ "ok": true, "item": saved }))
+                    }
+                    Err(e) => sh.reply_err(env, &e.to_string()),
+                },
+                Err(e) => sh.reply_err(env, &e.to_string()),
+            }
+        }
+        "item.send" => {
+            sess.activity();
+            let p: SendPayload = serde_json::from_str(raw).unwrap_or_default();
+            match sess.send(&p.ids) {
+                Ok(items) => {
+                    let mut ids = Vec::with_capacity(items.len());
+                    for it in items {
+                        ids.push(it.id.clone());
+                        sh.send("item.update", "", &it);
+                    }
+                    sh.reply_ok(env, &serde_json::json!({ "ok": true, "sent": ids }));
+                }
+                Err(e) => sh.reply_err(env, &e.to_string()),
+            }
+        }
+        "blob.put" => {
+            sess.activity();
+            match serde_json::from_str::<BlobPayload>(raw) {
+                Ok(p) => match STANDARD.decode(p.data.as_bytes()) {
+                    Ok(bytes) => match store.put_blob(&p.name, &bytes) {
+                        Ok(()) => sh.reply_ok(env, &serde_json::json!({ "ok": true })),
+                        Err(e) => sh.reply_err(env, &e.to_string()),
+                    },
+                    Err(e) => sh.reply_err(env, &e.to_string()),
+                },
+                Err(e) => sh.reply_err(env, &e.to_string()),
+            }
+        }
+        "thread.append" => {
+            sess.activity();
+            let p: ThreadPayload = match serde_json::from_str(raw) {
+                Ok(p) => p,
+                Err(e) => {
+                    sh.reply_err(env, &e.to_string());
+                    return;
+                }
+            };
+            match sess.reply(&p.id, &p.body) {
+                Ok(it) => {
+                    sh.send("item.update", "", &it);
+                    sh.reply_ok(env, &serde_json::json!({ "ok": true }));
+                }
+                Err(e) => sh.reply_err(env, &e.to_string()),
+            }
+        }
+        other => sh.reply_err(env, &format!("unknown message type {other:?}")),
+    }
+}
+
+struct ControlState<W: Write + Send + 'static> {
+    shared: Arc<SharedHost<W>>,
+    token: String,
+}
+
+fn control_router<W: Write + Send + 'static>(shared: Arc<SharedHost<W>>, token: String) -> Router {
+    let st = Arc::new(ControlState { shared, token });
+    Router::new()
+        .route("/status", get(ctl_status::<W>))
+        .route("/quit", post(ctl_quit::<W>))
+        .with_state(st)
+}
+
+fn check_ctl_auth(headers: &HeaderMap, expected_token: &str) -> bool {
+    if headers.contains_key(header::ORIGIN) {
+        return false;
+    }
+    let want = format!("Bearer {expected_token}");
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|got| {
+            let a = got.as_bytes();
+            let b = want.as_bytes();
+            a.len() == b.len() && bool::from(a.ct_eq(b))
+        })
+}
+
+async fn ctl_status<W: Write + Send + 'static>(
+    AxumState(ctl): AxumState<Arc<ControlState<W>>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if !check_ctl_auth(&headers, &ctl.token) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let state = ctl.shared.state.lock().unwrap().clone();
+    let open = ctl
+        .shared
+        .store
+        .list(&Filter {
+            site: None,
+            statuses: OPEN_STATUSES.to_vec(),
+        })
+        .map(|v| v.len())
+        .unwrap_or(0);
+    let body = serde_json::json!({
+        "state": state,
+        "openItems": open,
+        "pid": std::process::id(),
+    });
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+async fn ctl_quit<W: Write + Send + 'static>(
+    AxumState(ctl): AxumState<Arc<ControlState<W>>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if !check_ctl_auth(&headers, &ctl.token) {
+        return StatusCode::NOT_FOUND;
+    }
+    let _ = ctl.shared.end_tx.send("quit".to_owned());
+    StatusCode::NO_CONTENT
+}
+
+fn write_runtime(home: &Path, rt: &Runtime) -> std::io::Result<()> {
+    let dir = home.join("run");
+    fs::create_dir_all(&dir)?;
+    let raw = serde_json::to_vec(rt).unwrap_or_default();
+    let path = runtime_path(home);
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, raw)?;
+    fs::rename(&tmp, &path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// Checks every fixture in `../protocol/fixtures` decodes strictly into our
+    /// Rust types and re-encodes to identical JSON.
+    #[test]
+    fn protocol_fixtures_round_trip() {
+        let fixtures_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("protocol")
+            .join("fixtures");
+        let mut seen = HashSet::new();
+        for dir in ["ext-to-bridge", "bridge-to-ext"] {
+            let p = fixtures_root.join(dir);
+            for entry in fs::read_dir(&p).expect("read fixtures dir") {
+                let entry = entry.unwrap();
+                let fname = entry.file_name().to_string_lossy().into_owned();
+                let raw = fs::read_to_string(entry.path()).unwrap();
+                let env: Envelope =
+                    serde_json::from_str(&raw).unwrap_or_else(|e| panic!("{dir}/{fname}: {e}"));
+                assert_eq!(env.v, crate::nm::VERSION, "{dir}/{fname}");
+                seen.insert(env.msg_type.clone());
+                let payload_str = env.payload.as_deref().expect("fixture payload").get();
+                let key = format!("{dir}/{}", fname.trim_end_matches(".json"));
+                let reencoded: serde_json::Value = match key.as_str() {
+                    "ext-to-bridge/hello" | "ext-to-bridge/hello.check" => {
+                        let v: HelloPayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/item.upsert" | "bridge-to-ext/item.update" => {
+                        let v: Item = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        v.validate().unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/item.send" => {
+                        let v: SendPayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/blob.put" => {
+                        let v: BlobPayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/thread.append" => {
+                        let v: ThreadPayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/settings.sync" => {
+                        let v: Settings = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/keepalive" => {
+                        let v: KeepalivePayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "bridge-to-ext/session.state" | "bridge-to-ext/session.state.ended" => {
+                        let v: State = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "bridge-to-ext/hello.reply" | "bridge-to-ext/error.reply" => {
+                        serde_json::from_str(payload_str).unwrap()
+                    }
+                    _ => panic!("unhandled fixture {key}"),
+                };
+                let expected: serde_json::Value = serde_json::from_str(payload_str).unwrap();
+                assert!(
+                    json_eq(&reencoded, &expected),
+                    "Rust re-encoding differs from fixture {key}\nleft:  {reencoded}\nright: {expected}"
+                );
+            }
+        }
+        for req in [
+            "hello",
+            "item.upsert",
+            "item.send",
+            "blob.put",
+            "item.update",
+            "thread.append",
+            "session.state",
+            "settings.sync",
+            "keepalive",
+        ] {
+            assert!(seen.contains(req), "missing fixture for {req}");
+        }
+    }
+
+    fn json_eq(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+        use serde_json::Value::*;
+        match (a, b) {
+            (Number(x), Number(y)) => x.as_f64() == y.as_f64(),
+            (Array(x), Array(y)) => {
+                x.len() == y.len() && x.iter().zip(y).all(|(u, v)| json_eq(u, v))
+            }
+            (Object(x), Object(y)) => {
+                x.len() == y.len()
+                    && x.iter()
+                        .all(|(k, v)| y.get(k).is_some_and(|w| json_eq(v, w)))
+            }
+            _ => a == b,
+        }
+    }
+
+    #[test]
+    fn origin_check_works() {
+        let allowed = vec!["chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/".to_owned()];
+        assert!(
+            check_origin(
+                "chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/",
+                &allowed
+            )
+            .is_ok()
+        );
+        assert!(
+            check_origin(
+                "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/",
+                &allowed
+            )
+            .is_err()
+        );
+    }
+}
