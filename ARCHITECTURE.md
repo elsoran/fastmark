@@ -152,7 +152,7 @@ off the last Always-on site gives the permission back. E2E builds use
 A toolbar at the top of the page (`W`) offers Mobile (375×667), Tablet
 (768×1024), and Desktop (1280×800) presets, width × height inputs, Device mode,
 Rotate and Reset, backed by `Emulation.setDeviceMetricsOverride` and
-`Page.captureScreenshot` via the optional `debugger` permission.
+`Page.captureScreenshot` via the `debugger` permission.
 
 ### Panel and threads
 The panel (`L`) is framed inside the overlay's closed shadow root using a

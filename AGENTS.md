@@ -28,7 +28,7 @@ local-only link.
 | `extension/src/ui` | Anomaly-inspired design tokens (`theme.css.ts`, `page.css.ts`) and install block. |
 | `extension/src/content` | Overlay UI (Preact, closed shadow root), modes, evidence, framed panel. |
 | `extension/src/background` | Service worker: native port, screenshots, viewport emulation. |
-| `extension/src/sidepanel`, `welcome`, `permit`, `offscreen` | Extension pages. |
+| `extension/src/sidepanel`, `welcome`, `offscreen` | Extension pages. |
 | `extension/preview` | Live Vite HMR UI sandbox (`npm run preview:ui`). |
 | `protocol/fixtures` | One JSON file per extension ⇄ bridge message. |
 | `e2e/` | Playwright end-to-end tests with Chrome for Testing and the Rust bridge. |

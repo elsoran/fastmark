@@ -42,6 +42,10 @@ export function PickLayer({ store }: { store: Store }) {
   const s = useStore(store);
   const { el, extra } = s.pick;
   const locked = s.draft?.kind === "pick";
+  const hoverRaf = useRef(0);
+  const hoverPt = useRef<{ x: number; y: number } | null>(null);
+  const flushedPt = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => () => cancelAnimationFrame(hoverRaf.current), []);
   const boxes: JSX.Element[] = [];
   for (const x of extra) boxes.push(h(Box, { el: x, extra: true }));
   const cur = locked ? s.draft!.el : el;
@@ -54,14 +58,30 @@ export function PickLayer({ store }: { store: Store }) {
       : h("div", {
           class: "capture pick",
           onPointerMove: (e: PointerEvent) => {
-            const t = elementAt(e.clientX, e.clientY, store.host);
-            if (t !== store.state.pick.el) store.set((st) => ({ pick: { ...st.pick, el: t } }));
+            hoverPt.current = { x: e.clientX, y: e.clientY };
+            if (hoverRaf.current) return;
+            hoverRaf.current = requestAnimationFrame(() => {
+              hoverRaf.current = 0;
+              const pt = hoverPt.current;
+              if (!pt) return;
+              flushedPt.current = pt;
+              const t = elementAt(pt.x, pt.y, store.host);
+              if (t !== store.state.pick.el) store.set((st) => ({ pick: { ...st.pick, el: t } }));
+            });
           },
           onPointerDown: (e: PointerEvent) => e.preventDefault(),
           onClick: (e: MouseEvent) => {
             e.preventDefault();
-            const t = store.state.pick.el ?? elementAt(e.clientX, e.clientY, store.host);
+            const pending = hoverRaf.current !== 0;
+            if (pending) {
+              cancelAnimationFrame(hoverRaf.current);
+              hoverRaf.current = 0;
+            }
+            const last = flushedPt.current;
+            const moved = !last || Math.abs(e.clientX - last.x) > 1 || Math.abs(e.clientY - last.y) > 1;
+            const t = pending || moved ? elementAt(e.clientX, e.clientY, store.host) : (store.state.pick.el ?? elementAt(e.clientX, e.clientY, store.host));
             if (!t) return;
+            flushedPt.current = { x: e.clientX, y: e.clientY };
             if (e.shiftKey) {
               store.set((st) => {
                 const has = st.pick.extra.includes(t);
@@ -501,6 +521,11 @@ export function TextLayer({ store }: { store: Store }) {
   edits.current ??= new TextEdits(store);
   const [session, setSession] = useState<Session | null>(null);
   const [hover, setHover] = useState<Text | null>(null);
+  const hoverRaf = useRef(0);
+  const hoverPt = useRef<{ x: number; y: number } | null>(null);
+  const hoverRef = useRef<Text | null>(null);
+  hoverRef.current = hover;
+  useEffect(() => () => cancelAnimationFrame(hoverRaf.current), []);
 
   const open = (node: Text) => {
     const box = textBox(node);
@@ -533,12 +558,23 @@ export function TextLayer({ store }: { store: Store }) {
       class: "capture pick",
       "data-testid": "text-capture",
       onPointerMove: (e: PointerEvent) => {
-        const t = textAt(e.clientX, e.clientY, store.host);
-        if (t !== hover) setHover(t);
+        hoverPt.current = { x: e.clientX, y: e.clientY };
+        if (hoverRaf.current) return;
+        hoverRaf.current = requestAnimationFrame(() => {
+          hoverRaf.current = 0;
+          const pt = hoverPt.current;
+          if (!pt) return;
+          const t = textAt(pt.x, pt.y, store.host);
+          if (t !== hoverRef.current) setHover(t);
+        });
       },
       onPointerDown: (e: PointerEvent) => e.preventDefault(),
       onClick: (e: MouseEvent) => {
         e.preventDefault();
+        if (hoverRaf.current) {
+          cancelAnimationFrame(hoverRaf.current);
+          hoverRaf.current = 0;
+        }
         const t = textAt(e.clientX, e.clientY, store.host);
         if (t) open(t);
       },

@@ -8,9 +8,7 @@
     "nativeMessaging": "Talk to the local dev.fastmark.bridge binary that stores items and serves the ephemeral session API.",
     "notifications": "Notify the reviewer when an agent asks a clarifying question on an item.",
     "offscreen": "Write the agent prompt to the clipboard when a page blocks clipboard access inside the framed panel.",
-    "clipboardWrite": "Copy the agent prompt and install command when requested by the user."
-  },
-  "optional_permissions": {
+    "clipboardWrite": "Copy the agent prompt and install command when requested by the user.",
     "debugger": "Emulate narrow viewports (< 500 px) and mobile devices via Emulation.setDeviceMetricsOverride and Page.captureScreenshot."
   },
   "optional_host_permissions": {

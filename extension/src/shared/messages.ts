@@ -37,7 +37,6 @@ export type Request =
   | { t: "zoom" }
   | { t: "viewport"; op: ViewportOp }
   | { t: "viewportState" }
-  | { t: "permitDone"; granted: boolean }
   | { t: "toast"; text: string }
   | { t: "focusItem"; tabId: number; id: string }
   | { t: "copyPrompt" }

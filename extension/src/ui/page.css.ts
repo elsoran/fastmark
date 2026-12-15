@@ -1,4 +1,4 @@
-// Extension pages (panel, welcome, permit): Anomaly-style flat architectural layout.
+// Extension pages (panel, welcome): Anomaly-style flat architectural layout.
 export const pageCSS = /* css */ `
 html, body { margin: 0; min-height: 100%; background: var(--bg-base); }
 body { font: 400 13px/1.45 var(--font-sans); color: var(--text); }

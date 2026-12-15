@@ -40,7 +40,6 @@ async function buildOnce() {
           sidepanel: path.join(src, "sidepanel/index.html"),
           welcome: path.join(src, "welcome/index.html"),
           offscreen: path.join(src, "offscreen/index.html"),
-          permit: path.join(src, "permit/index.html"),
           background: path.join(src, "background/index.ts"),
         },
         output: {
@@ -89,11 +88,10 @@ async function buildOnce() {
     icons,
     action: { default_title: "Fastmark: arm this tab, or open its panel (Alt+Shift+G turns it off)", default_icon: icons },
     background: { service_worker: "background.js", type: "module" },
-    permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite"],
+    permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite", "debugger"],
     // The overlay frames the panel page in its slide-over. A framed panel renders
     // only with its tab's token (src/shared/panel.ts), so other sites get a blank page.
     web_accessible_resources: [{ resources: ["sidepanel/index.html"], matches: ["<all_urls>"] }],
-    optional_permissions: ["debugger"],
     optional_host_permissions: ["<all_urls>"],
     commands: {
       arm: { suggested_key: { default: "Alt+Shift+G" }, description: "Arm or disarm Fastmark on this tab" },
@@ -104,8 +102,6 @@ async function buildOnce() {
   // E2E builds may inject without a user gesture (tests can't click the toolbar).
   if (e2e) {
     manifest.host_permissions = ["<all_urls>"];
-    manifest.permissions.push("debugger");
-    manifest.optional_permissions = [];
   }
   fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   const mode = cws ? "cws" : e2e ? "e2e" : dev ? "dev" : "release";
