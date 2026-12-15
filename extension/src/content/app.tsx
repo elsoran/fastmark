@@ -71,6 +71,7 @@ function useTick(store: Store, items: Item[]): number {
   // Re-render pins on scroll/resize (rAF-throttled) and when anchored elements resize.
   const [tick, setTick] = useState(0);
   useEffect(() => {
+    if (items.length === 0) return;
     let raf = 0;
     const bump = () => {
       if (raf) return;
@@ -171,19 +172,24 @@ const KIND_TITLE: Record<Draft["kind"], string> = { comment: "Comment", pick: "P
 function Composer({ store }: { store: Store }) {
   const s = useStore(store);
   const d = s.draft!;
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
   const pos = clampBox(d.x, d.y, 320, 190);
   const extra = d.extra?.length ? ` +${d.extra.length}` : "";
   const title = d.kind === "pick" ? `Pick · ${shortLabel(d.el)}${extra}` : KIND_TITLE[d.kind];
 
-  const doSave = async (value: string) => {
+  const doSave = (value: string) => {
     const comment = value.trim();
-    if (!comment || busy) return;
-    setBusy(true);
-    const error = await saveDraft(store, d, comment);
-    setBusy(false);
-    if (error) setErr(error);
+    if (!comment) return;
+    // Dismiss the composer immediately (<5ms) so saving feels instant and screenshots stay clean.
+    store.set((st) => ({
+      draft: null,
+      ...(d.kind === "pick" ? { pick: { el: null, extra: [] } } : {}),
+      ...(d.kind === "draw" ? { draw: st.draw } : {}),
+    }));
+    store.track(
+      saveDraft(store, d, comment).then((error) => {
+        if (error) store.toast(error);
+      }),
+    );
   };
   return (
     <EditorBox
@@ -193,9 +199,7 @@ function Composer({ store }: { store: Store }) {
       top={pos.top}
       placeholder="What should change?"
       action="Save"
-      busy={busy}
-      error={err}
-      onSave={(v) => store.track(doSave(v))}
+      onSave={doSave}
       onCancel={() => store.set({ draft: null })}
     />
   );
@@ -240,15 +244,21 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
     rect: d.crop,
     keep: d.kind === "draw" ? store.root.querySelector<HTMLElement>(".draw-live") : null,
   });
-  const shots = shotsOn ? [...ev.screenshots, ...extraShots] : [];
-  const res = await rpc<{ item?: Item; error?: string }>({ t: "save", item: { ...item, errors: ev.errors }, screenshots: shots });
-  if (!res || res.error) return res?.error ?? "Fastmark couldn't save this item";
+  const optimistic: Item = { ...item, errors: ev.errors };
+  // Drop the pin immediately right after screenshot capture, before bridge persistence finishes.
   store.set((st) => ({
     draft: null,
-    items: upsert(st.items, res.item!),
+    items: upsert(st.items, optimistic),
     ...(d.kind === "draw" ? { draw: { ...st.draw, strokes: [], current: null } } : {}),
     ...(d.kind === "pick" ? { pick: { el: null, extra: [] } } : {}),
   }));
+  const shots = shotsOn ? [...ev.screenshots, ...extraShots] : [];
+  const res = await rpc<{ item?: Item; error?: string }>({ t: "save", item: optimistic, screenshots: shots });
+  if (!res || res.error) {
+    store.set((st) => ({ items: st.items.filter((x) => x.id !== optimistic.id) }));
+    return res?.error ?? "Fastmark couldn't save this item";
+  }
+  store.set((st) => ({ items: upsert(st.items, res.item!) }));
 }
 
 export function upsert(items: Item[], it: Item): Item[] {
@@ -412,11 +422,10 @@ function AskErrorCapture({ store }: { store: Store }) {
 
 /** Run a viewport op in the service worker and keep the overlay's state in step. */
 export async function viewport(store: Store, op: ViewportOp): Promise<void> {
-  const r = await rpc<ViewportState & { error?: string; needsPermission?: boolean }>({ t: "viewport", op });
+  const r = await rpc<ViewportState & { error?: string }>({ t: "viewport", op });
   if (!r) return;
   store.set({ vp: { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale } });
   if (r.error) store.toast(`Viewport sizes failed: ${r.error}`);
-  else if (r.needsPermission) store.toast("Allow viewport sizes in the window that opened, then try again");
 }
 
 /** Drag the viewport's right edge to resize it live. */

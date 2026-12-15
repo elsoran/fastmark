@@ -23,11 +23,12 @@ export const panelCSS = /* css */ `
   box-shadow: var(--elev-overlay);
   transform: translateX(calc(100% + 16px));
   visibility: hidden;
-  transition: transform 200ms var(--ease), visibility 0s linear 200ms;
+  will-change: transform;
+  transition: transform 120ms var(--ease), visibility 0s linear 120ms;
   display: flex;
   flex-direction: column;
 }
-.slideover[data-open] { transform: none; visibility: visible; transition: transform 200ms var(--ease), visibility 0s; }
+.slideover[data-open] { transform: none; visibility: visible; transition: transform 120ms var(--ease), visibility 0s; }
 .slideover iframe { display: block; width: 100%; flex: 1; min-height: 0; border: 0; background: var(--bg-base); color-scheme: normal; }
 .slideover[data-floating] { right: auto; bottom: auto; max-width: none; transition: visibility 0s linear 0s; }
 .slideover[data-floating]:not([data-open]) { transform: none; }
@@ -82,13 +83,37 @@ export const panelCSS = /* css */ `
 @media (prefers-reduced-motion: reduce) { .slideover, .slideover[data-open] { transition: none; } }
 `;
 
+let panelSrcPending: Promise<void> | null = null;
+
 /** Get (once) the panel frame's URL, registering a fresh token for this tab. */
-async function panelSrc(store: Store): Promise<void> {
+async function panelSrc(store: Store, silent = false): Promise<void> {
   if (store.state.panelSrc) return;
-  const token = newPanelToken();
-  const r = await rpc<{ tabId?: number; error?: string }>({ t: "panelToken", token });
-  if (r?.tabId === undefined) return store.toast("The panel could not open");
-  store.set({ panelSrc: panelURL(chrome.runtime.getURL("sidepanel/index.html"), r.tabId, token) });
+  if (panelSrcPending) return panelSrcPending;
+  panelSrcPending = (async () => {
+    const token = newPanelToken();
+    const r = await rpc<{ tabId?: number; error?: string }>({ t: "panelToken", token });
+    if (r?.tabId === undefined) {
+      if (!silent) store.toast("The panel could not open");
+      return;
+    }
+    store.set({ panelSrc: panelURL(chrome.runtime.getURL("sidepanel/index.html"), r.tabId, token) });
+  })().finally(() => {
+    panelSrcPending = null;
+  });
+  return panelSrcPending;
+}
+
+/** Pre-warm the panel frame during idle time so opening it (L) slides in immediately (<16ms). */
+export function warmPanel(store: Store): () => void {
+  const run = () => {
+    if (!store.state.panelSrc) panelSrc(store, true);
+  };
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(run, { timeout: 250 });
+    return () => cancelIdleCallback(id);
+  }
+  const id = window.setTimeout(run, 80);
+  return () => clearTimeout(id);
 }
 
 const winKey = () => `fm.panelWin:${location.origin}`;

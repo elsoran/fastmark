@@ -11,7 +11,7 @@ import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
 import { listenForErrors, setZoom } from "./evidence";
-import { panelCSS, restorePanel, setPanel } from "./panel";
+import { panelCSS, restorePanel, setPanel, warmPanel } from "./panel";
 
 
 function sheet(css: string): CSSStyleSheet | null {
@@ -68,6 +68,7 @@ class Overlay {
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
     if (openPanel) setPanel(this.store, true);
     restorePanel(this.store);
+    this.cleanups.push(warmPanel(this.store));
   }
 
   show(): void {

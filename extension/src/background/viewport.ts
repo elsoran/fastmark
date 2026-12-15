@@ -54,6 +54,8 @@ export interface Current extends Inner {
 
 const emulated = new Map<number, Emulation>(); // tabId
 const tabInner = new Map<number, Inner>(); // tabId → the tab's own (un-emulated) inner size
+const attached = new Set<number>(); // tabs we've already attached chrome.debugger to in this SW lifetime
+const touchState = new Map<number, boolean>(); // last touch-emulation flag sent per tab
 
 const clamp = (w: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(w)));
 
@@ -104,7 +106,7 @@ export function stateOf(tabId: number | undefined): ViewportState {
 
 // The service worker can be stopped between ops: keep the emulation state in
 // session storage so the next op knows the tab's own size and current target.
-const KEY = "gm.viewport";
+const KEY = "fm.viewport";
 let loaded: Promise<void> | undefined;
 export function ready(): Promise<void> {
   loaded ??= (async () => {
@@ -131,35 +133,40 @@ export function isEmulated(tabId: number | undefined): boolean {
   return tabId !== undefined && emulated.has(tabId);
 }
 
-async function hasDebugger(): Promise<boolean> {
-  return chrome.permissions.contains({ permissions: ["debugger"] });
-}
-
 async function send<T = unknown>(tabId: number, method: string, params?: object): Promise<T> {
   return (await chrome.debugger.sendCommand({ tabId }, method, params)) as T;
 }
 
-/** Attach unless already attached (a restarted service worker may not know). */
+/** Attach unless already attached (cached in memory for sub-50ms drag/resize). */
 async function attach(tabId: number): Promise<void> {
+  if (attached.has(tabId)) return;
   try {
     await chrome.debugger.attach({ tabId }, "1.3");
   } catch (e) {
     if (!/already attached/i.test(message(e))) throw e;
   }
+  attached.add(tabId);
 }
 
 async function emulate(tabId: number, e: Emulation): Promise<void> {
   await attach(tabId);
   emulated.set(tabId, e);
   persist();
-  await send(tabId, "Emulation.setDeviceMetricsOverride", {
-    width: e.width,
-    height: e.height,
-    deviceScaleFactor: e.mobile ? e.dpr : 0,
-    mobile: e.mobile,
-    scale: e.scale,
-  });
-  await send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: e.mobile, maxTouchPoints: e.mobile ? 5 : 1 });
+  const prevTouch = touchState.get(tabId);
+  const ops: Promise<unknown>[] = [
+    send(tabId, "Emulation.setDeviceMetricsOverride", {
+      width: e.width,
+      height: e.height,
+      deviceScaleFactor: e.mobile ? e.dpr : 0,
+      mobile: e.mobile,
+      scale: e.scale,
+    }),
+  ];
+  if (prevTouch !== e.mobile) {
+    touchState.set(tabId, e.mobile);
+    ops.push(send(tabId, "Emulation.setTouchEmulationEnabled", { enabled: e.mobile, maxTouchPoints: e.mobile ? 5 : 1 }));
+  }
+  await Promise.all(ops);
 }
 
 export async function stopEmulation(tabId: number): Promise<void> {
@@ -167,6 +174,8 @@ export async function stopEmulation(tabId: number): Promise<void> {
   if (!emulated.has(tabId)) return;
   emulated.delete(tabId);
   tabInner.delete(tabId);
+  attached.delete(tabId);
+  touchState.delete(tabId);
   persist();
   try {
     await send(tabId, "Emulation.clearDeviceMetricsOverride");
@@ -202,13 +211,13 @@ export function fit(t: Target, real: Inner): Emulation {
 /**
  * Apply a viewport op to a tab. `inner` is the page's current inner size as
  * the content script sees it (emulated size while emulating). Returns the new
- * state, or `needsPermission` when emulation needs the debugger permission.
+ * state.
  */
 export async function viewportOp(
   tab: chrome.tabs.Tab | undefined,
   op: ViewportOp,
   presets: number[],
-): Promise<ViewportState & { error?: string; needsPermission?: boolean }> {
+): Promise<ViewportState & { error?: string }> {
   if (tab?.id === undefined) return { ...stateOf(undefined), error: "no tab" };
   await ready();
   const tabId = tab.id;
@@ -225,26 +234,30 @@ export async function viewportOp(
       await stopEmulation(tabId);
       return stateOf(tabId);
     }
-    if (!(await hasDebugger())) return { ...stateOf(tabId), needsPermission: true };
     listenForDetach();
     await emulate(tabId, fit(t, real));
     return stateOf(tabId);
   } catch (e) {
+    attached.delete(tabId);
+    touchState.delete(tabId);
     await stopEmulation(tabId).catch(() => {});
     return { ...stateOf(tabId), error: message(e) };
   }
 }
 
 let detachListener = false;
-/** chrome.debugger exists only once the optional permission is granted. */
 function listenForDetach(): void {
   if (detachListener || !chrome.debugger) return;
   detachListener = true;
   chrome.debugger.onDetach.addListener((src) => {
-    if (src.tabId !== undefined && emulated.delete(src.tabId)) {
-      tabInner.delete(src.tabId);
-      persist();
-      onDetached?.(src.tabId);
+    if (src.tabId !== undefined) {
+      attached.delete(src.tabId);
+      touchState.delete(src.tabId);
+      if (emulated.delete(src.tabId)) {
+        tabInner.delete(src.tabId);
+        persist();
+        onDetached?.(src.tabId);
+      }
     }
   });
 }
@@ -256,6 +269,8 @@ export function setOnDetached(fn: (tabId: number) => void): void {
 }
 
 globalThis.chrome?.tabs?.onRemoved.addListener((tabId) => {
+  attached.delete(tabId);
+  touchState.delete(tabId);
   if (emulated.delete(tabId) || tabInner.delete(tabId)) persist();
 });
 
