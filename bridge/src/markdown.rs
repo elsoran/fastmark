@@ -94,7 +94,7 @@ pub fn render_index(items: &[Item], allow_ask: bool) -> String {
     b.push_str("POST items/<id>/claim\n");
     if allow_ask {
         b.push_str(
-            "POST items/<id>/ask         {\"question\": \"...\", \"choices\": [\"...\", \"...\"]}  (choices optional, max 4)\n",
+            "POST items/<id>/ask         {\"question\": \"...\", \"choices\": [\"...\", \"...\"]}  (choices optional, max 4; put recommended first)\n",
         );
     }
     b.push_str(

@@ -40,8 +40,6 @@ export interface OverlayState {
   draw: DrawState;
   /** Viewport emulation state for this tab. */
   vp: ViewportState;
-  /** The viewport toolbar (W) is open. */
-  deviceBar: boolean;
   /** Text mode: show original text instead of edits (\\ toggles). */
   showOriginal: boolean;
   openItem: string | null;
@@ -83,7 +81,6 @@ export class Store {
     draw: { tool: "pen", strokes: [], current: null },
     showOriginal: false,
     vp: { emulated: false, mobile: false },
-    deviceBar: false,
     openItem: null,
     panel: false,
     panelSrc: null,

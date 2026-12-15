@@ -262,7 +262,7 @@ export function DrawLayer({ store }: { store: Store }) {
           "div",
           { class: "draw-hint surface", role: "status" },
           (["pen", "rect", "arrow"] as StrokeTool[]).map((t) =>
-            h("button", { class: "btn chip", "aria-pressed": tool === t, onClick: () => store.set((st) => ({ draw: { ...st.draw, tool: t } })) }, `${TOOL_LABEL[t]} ${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()}`),
+            h("button", { class: "btn", "aria-pressed": tool === t, onClick: () => store.set((st) => ({ draw: { ...st.draw, tool: t } })) }, `${TOOL_LABEL[t]} ${Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === t)!.toUpperCase()}`),
           ),
           h("span", { class: "meta" }, strokes.length ? "Enter to comment" : ""),
         ),

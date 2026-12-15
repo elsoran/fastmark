@@ -126,6 +126,13 @@ export function now(): string {
   return new Date().toISOString();
 }
 
+/** Index of the agent's recommended choice (explicitly tagged, else the first choice). */
+export function recommendedChoiceIndex(choices: readonly string[]): number {
+  if (!choices.length) return -1;
+  const tagged = choices.findIndex((c) => /\(recommended\)/i.test(c) || c.trimStart().startsWith("★"));
+  return tagged >= 0 ? tagged : 0;
+}
+
 // Panel ordering: questions first, then newest.
 export function sortForList(items: Item[]): Item[] {
   return [...items].sort((a, b) => {

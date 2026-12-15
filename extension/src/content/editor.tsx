@@ -67,7 +67,6 @@ export function EditorBox(p: EditorProps) {
         </div>
       )}
       <div class="row end">
-        <span class="meta hint">Shift+↵ new line</span>
         <button class="btn" onClick={p.onCancel}>
           Cancel <kbd>Esc</kbd>
         </button>

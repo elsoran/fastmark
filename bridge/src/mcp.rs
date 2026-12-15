@@ -133,7 +133,7 @@ pub async fn handle(
                         "properties": {
                             "id": { "type": "string", "description": "item id" },
                             "question": { "type": "string" },
-                            "choices": { "type": "array", "items": { "type": "string" }, "description": "optional, max 4" }
+                            "choices": { "type": "array", "items": { "type": "string" }, "description": "optional, max 4; put recommended option first" }
                         },
                         "required": ["id", "question"]
                     }

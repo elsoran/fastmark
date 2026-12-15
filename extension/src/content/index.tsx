@@ -268,9 +268,12 @@ class Overlay {
         this.store.set({ passNext: true });
         this.toast("Next key goes to the page");
         break;
-      case "exactWidth":
-        this.store.set({ deviceBar: !st.deviceBar, draft: null, openItem: null });
+      case "exactWidth": {
+        const input = this.root.querySelector<HTMLInputElement>(".device-bar input[type=number]");
+        input?.focus();
+        input?.select();
         break;
+      }
       default:
         viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });
     }
