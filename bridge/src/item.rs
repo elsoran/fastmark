@@ -300,7 +300,11 @@ impl Item {
             return Err(format!("item: bad kind {:?}", self.kind));
         }
         for s in &self.screenshots {
-            if !is_valid_role(&s.role) || !valid_blob(&s.blob) {
+            if !is_valid_role(&s.role)
+                || !valid_blob(&s.blob)
+                || !s.blob.starts_with(&self.id)
+                || s.blob.as_bytes().get(self.id.len()) != Some(&b'-')
+            {
                 return Err(format!("item: bad screenshot {:?}/{:?}", s.role, s.blob));
             }
         }

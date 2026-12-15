@@ -42,6 +42,11 @@ const BrandMark = () => (
   </svg>
 );
 
+function autoSize(el: HTMLTextAreaElement): void {
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+}
+
 const Icon = ({ d, size = 16 }: { d: string; size?: number }) => (
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d={d} />
@@ -345,7 +350,12 @@ function Showcase() {
             </div>
             <div class="popover surface editor demo-inline" style={{ width: "100%", maxWidth: "340px" }}>
               <div class="editor-title">Pick · button[data-testid="save"]</div>
-              <textarea class="field" rows={2} value="Tighten horizontal padding to 12px and align with the secondary button." />
+              <textarea
+                class="field"
+                rows={2}
+                defaultValue="Tighten horizontal padding to 12px and align with the secondary button."
+                onInput={(e) => autoSize(e.currentTarget as HTMLTextAreaElement)}
+              />
               <div class="row end">
                 <button class="btn">
                   Cancel <kbd>Esc</kbd>
@@ -436,15 +446,16 @@ function Showcase() {
                     <div class="row between">
                       <strong>Marks on app.example.com</strong>
                     </div>
-                    <div class="seg" role="tablist">
+                    <div class="tabs" role="tablist">
                       {[
-                        ["open", "Open"],
-                        ["needs", "Needs answer 1"],
-                        ["resolved", "Resolved"],
-                        ["all", "All"],
-                      ].map(([id, label]) => (
-                        <button key={id} class="btn" role="tab" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+                        ["open", "Open", 0],
+                        ["needs", "Needs answer", 1],
+                        ["resolved", "Resolved", 0],
+                        ["all", "All", 0],
+                      ].map(([id, label, count]) => (
+                        <button key={id} class="tab" role="tab" aria-pressed={filter === id} onClick={() => setFilter(id as string)}>
                           {label}
+                          {(count as number) > 0 && <span class="tab-count">{count}</span>}
                         </button>
                       ))}
                     </div>
@@ -484,7 +495,12 @@ function Showcase() {
                               ))}
                             </div>
                             <div class="tl-reply">
-                              <textarea class="field" rows={1} placeholder="Or type a reply…" />
+                              <textarea
+                                class="field"
+                                rows={1}
+                                placeholder="Or type a reply…"
+                                onInput={(e) => autoSize(e.currentTarget as HTMLTextAreaElement)}
+                              />
                             </div>
                           </div>
                         </div>

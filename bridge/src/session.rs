@@ -155,18 +155,40 @@ impl Session {
         self.inner.lock().unwrap().last_activity = at;
     }
 
-    /// Reports whether the session has been idle too long.
-    /// While any item is claimed or needs input, the idle limit extends by
-    /// `MAX_PAUSE_IDLE` (2 hours) from last reviewer activity.
-    pub fn idle_expired(&self, now: Instant) -> bool {
-        let busy = self
-            .store
+    fn is_busy(&self) -> bool {
+        self.store
             .list(&Filter {
                 site: None,
                 statuses: vec![Status::Claimed, Status::NeedsInput],
             })
             .map(|items| !items.is_empty())
-            .unwrap_or(false);
+            .unwrap_or(false)
+    }
+
+    fn note_busy_start(&self) {
+        self.inner.lock().unwrap().was_busy = true;
+    }
+
+    fn note_busy_maybe_end(&self) {
+        if self.is_busy() {
+            return;
+        }
+        let mut inner = self.inner.lock().unwrap();
+        if inner.was_busy {
+            inner.was_busy = false;
+            let now = Instant::now();
+            let limit = Duration::from_secs(inner.settings.idle_minutes as u64 * 60);
+            if now.saturating_duration_since(inner.last_activity) < limit + MAX_PAUSE_IDLE {
+                inner.last_activity = inner.last_activity.max(now);
+            }
+        }
+    }
+
+    /// Reports whether the session has been idle too long.
+    /// While any item is claimed or needs input, the idle limit extends by
+    /// `MAX_PAUSE_IDLE` (2 hours) from last reviewer activity.
+    pub fn idle_expired(&self, now: Instant) -> bool {
+        let busy = self.is_busy();
 
         let mut inner = self.inner.lock().unwrap();
         let limit = Duration::from_secs(inner.settings.idle_minutes as u64 * 60);
@@ -236,27 +258,38 @@ impl Session {
         tokio::pin!(deadline);
 
         loop {
-            let (out, seq) = {
+            let (raw, seq) = {
                 let mut inner = self.inner.lock().unwrap();
                 let from = if since < 0 { inner.cursor } else { since };
-                let out: Vec<Event> = inner
+                let raw: Vec<Event> = inner
                     .events
                     .iter()
                     .filter(|e| e.seq > from)
                     .cloned()
                     .collect();
                 let seq = inner.seq;
-                if !out.is_empty() {
+                if !raw.is_empty() {
                     if seq > inner.cursor {
                         inner.cursor = seq;
                     }
-                    return (out, seq);
+                } else {
+                    // Mark the current watch value as seen while holding the lock.
+                    let _ = *rx.borrow_and_update();
                 }
-                // Mark the current watch value as seen while holding the lock.
-                let _ = *rx.borrow_and_update();
-                (out, seq)
+                (raw, seq)
             };
-            debug_assert!(out.is_empty());
+            let out: Vec<Event> = raw
+                .into_iter()
+                .filter(|e| {
+                    self.store
+                        .get(&e.item)
+                        .map(|it| it.status.is_visible())
+                        .unwrap_or(false)
+                })
+                .collect();
+            if !out.is_empty() {
+                return (out, seq);
+            }
 
             if timeout.is_zero() || *cancel.borrow() {
                 return (Vec::new(), seq);
@@ -322,6 +355,9 @@ impl Session {
         }
         let body_clone = body.clone();
         let it = self.store.update::<SessionError, _>(id, move |it| {
+            if !it.status.is_visible() {
+                return Err(SessionError::Invalid);
+            }
             it.thread.push(Message {
                 author: "reviewer".into(),
                 agent: String::new(),
@@ -359,7 +395,7 @@ impl Session {
     }
 
     pub fn claim(&self, id: &str) -> Result<Item, SessionError> {
-        self.agent_update(id, |it| {
+        let it = self.agent_update(id, |it| {
             if !it.status.is_open() {
                 return Err(SessionError::Closed);
             }
@@ -367,7 +403,9 @@ impl Session {
                 it.status = Status::Claimed;
             }
             Ok(())
-        })
+        })?;
+        self.note_busy_start();
+        Ok(it)
     }
 
     pub fn ask(
@@ -390,7 +428,7 @@ impl Session {
             .filter(|c| !c.is_empty())
             .collect();
         let agent = clean(agent, 60);
-        self.agent_update(id, move |it| {
+        let it = self.agent_update(id, move |it| {
             if !it.status.is_open() {
                 return Err(SessionError::Closed);
             }
@@ -404,7 +442,9 @@ impl Session {
             });
             it.status = Status::NeedsInput;
             Ok(())
-        })
+        })?;
+        self.note_busy_start();
+        Ok(it)
     }
 
     pub fn resolve(
@@ -424,7 +464,7 @@ impl Session {
             .filter(|f| !f.is_empty())
             .collect();
         let commit = clean(commit, 64);
-        self.agent_update(id, move |it| {
+        let it = self.agent_update(id, move |it| {
             if !it.status.is_open() {
                 return Err(SessionError::Closed);
             }
@@ -436,23 +476,27 @@ impl Session {
                 at: item::now_utc(),
             });
             Ok(())
-        })
+        })?;
+        self.note_busy_maybe_end();
+        Ok(it)
     }
 }
 
-/// Trims, drops control characters except `\n` and `\t`, and caps UTF-8 byte length.
+/// Drops control characters except `\n` and `\t`, trims, and caps UTF-8 byte length.
 pub fn clean(s: &str, max_bytes: usize) -> String {
-    let mut out: String = s
-        .trim()
+    let raw: String = s
         .chars()
         .filter(|&c| c == '\n' || c == '\t' || (c >= ' ' && c != '\x7f'))
         .collect();
+    let mut out = raw.trim().to_owned();
     if out.len() > max_bytes {
         let mut cut = max_bytes;
         while cut > 0 && !out.is_char_boundary(cut) {
             cut -= 1;
         }
         out.truncate(cut);
+        let end = out.trim_end().len();
+        out.truncate(end);
     }
     out
 }

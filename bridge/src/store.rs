@@ -69,6 +69,7 @@ pub struct Filter {
 
 pub struct Store {
     items: Mutex<BTreeMap<String, Item>>,
+    blob_lock: Mutex<()>,
     dir: PathBuf,
     items_dir: PathBuf,
     blobs_dir: PathBuf,
@@ -103,6 +104,7 @@ impl Store {
 
         Ok(Self {
             items: Mutex::new(map),
+            blob_lock: Mutex::new(()),
             dir,
             items_dir,
             blobs_dir,
@@ -202,11 +204,17 @@ impl Store {
         if !item::valid_blob(name) || data.len() > MAX_BLOB || !data.starts_with(PNG_MAGIC) {
             return Err(StoreError::BadBlob);
         }
-        let tmp = self.blobs_dir.join(format!("{name}.tmp"));
+        let _guard = self.blob_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = self
+            .blobs_dir
+            .join(format!("{name}.{}.tmp", std::process::id()));
         let dst = self.blobs_dir.join(name);
         fs::write(&tmp, data)?;
         set_file_private(&tmp);
-        fs::rename(&tmp, &dst)?;
+        if let Err(e) = fs::rename(&tmp, &dst) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.into());
+        }
         Ok(())
     }
 
@@ -245,8 +253,12 @@ impl Store {
             guard.remove(id);
             let _ = fs::remove_file(self.items_dir.join(format!("{id}.json")));
         }
+        let live_blobs: std::collections::HashSet<&str> = guard
+            .values()
+            .flat_map(|it| it.screenshots.iter().map(|sc| sc.blob.as_str()))
+            .collect();
         for b in blobs {
-            if item::valid_blob(&b) {
+            if item::valid_blob(&b) && !live_blobs.contains(b.as_str()) {
                 let _ = fs::remove_file(self.blobs_dir.join(b));
             }
         }

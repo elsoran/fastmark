@@ -169,9 +169,26 @@ async function emulate(tabId: number, e: Emulation): Promise<void> {
   await Promise.all(ops);
 }
 
-export async function stopEmulation(tabId: number): Promise<void> {
+const queues = new Map<number, Promise<unknown>>();
+/** Serialize viewport/debugger operations per tab so overlapping ops never race or desync. */
+function serialize<T>(tabId: number, fn: () => Promise<T>): Promise<T> {
+  const prev = queues.get(tabId) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  const tail = next.then(
+    () => {
+      if (queues.get(tabId) === tail) queues.delete(tabId);
+    },
+    () => {
+      if (queues.get(tabId) === tail) queues.delete(tabId);
+    },
+  );
+  queues.set(tabId, tail);
+  return next;
+}
+
+async function stopEmulationUnlocked(tabId: number): Promise<void> {
   await ready();
-  if (!emulated.has(tabId)) return;
+  if (!emulated.has(tabId) && !attached.has(tabId)) return;
   emulated.delete(tabId);
   tabInner.delete(tabId);
   attached.delete(tabId);
@@ -184,6 +201,10 @@ export async function stopEmulation(tabId: number): Promise<void> {
   } catch {
     /* already detached */
   }
+}
+
+export async function stopEmulation(tabId: number): Promise<void> {
+  return serialize(tabId, () => stopEmulationUnlocked(tabId));
 }
 
 /** A screenshot of the emulated viewport (captureVisibleTab would show the whole window). */
@@ -219,30 +240,32 @@ export async function viewportOp(
   presets: number[],
 ): Promise<ViewportState & { error?: string }> {
   if (tab?.id === undefined) return { ...stateOf(undefined), error: "no tab" };
-  await ready();
   const tabId = tab.id;
-  const em = emulated.get(tabId);
-  // The content script sees the emulated size while emulating, so remember
-  // the tab's own size from before.
-  if (!em) tabInner.set(tabId, { ...op.inner });
-  const real = tabInner.get(tabId) ?? op.inner;
-  const cur: Current = em ?? { ...op.inner, fixedHeight: false, mobile: false };
-  const t = target(op, presets, cur);
-  if (!t) return stateOf(tabId);
-  try {
-    if (t === "restore") {
-      await stopEmulation(tabId);
+  return serialize(tabId, async () => {
+    await ready();
+    const em = emulated.get(tabId);
+    // The content script sees the emulated size while emulating, so remember
+    // the tab's own size from before.
+    if (!em) tabInner.set(tabId, { ...op.inner });
+    const real = tabInner.get(tabId) ?? op.inner;
+    const cur: Current = em ?? { ...op.inner, fixedHeight: false, mobile: false };
+    const t = target(op, presets, cur);
+    if (!t) return stateOf(tabId);
+    try {
+      if (t === "restore") {
+        await stopEmulationUnlocked(tabId);
+        return stateOf(tabId);
+      }
+      listenForDetach();
+      await emulate(tabId, fit(t, real));
       return stateOf(tabId);
+    } catch (e) {
+      attached.delete(tabId);
+      touchState.delete(tabId);
+      await stopEmulationUnlocked(tabId).catch(() => {});
+      return { ...stateOf(tabId), error: message(e) };
     }
-    listenForDetach();
-    await emulate(tabId, fit(t, real));
-    return stateOf(tabId);
-  } catch (e) {
-    attached.delete(tabId);
-    touchState.delete(tabId);
-    await stopEmulation(tabId).catch(() => {});
-    return { ...stateOf(tabId), error: message(e) };
-  }
+  });
 }
 
 let detachListener = false;
