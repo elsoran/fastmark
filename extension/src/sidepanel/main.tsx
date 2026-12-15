@@ -23,6 +23,12 @@ const BrandIcon = () => (
   </svg>
 );
 
+function autoSize(el: HTMLTextAreaElement | null): void {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+}
+
 const rpc = <T,>(r: Request) => chrome.runtime.sendMessage(r) as Promise<T>;
 
 const params = panelParams(location, window.top !== window);
@@ -229,16 +235,23 @@ function Panel() {
                 </button>
               )}
             </div>
-            <div class="seg" role="tablist">
-              {FILTERS.map(([f, label]) => (
-                <button class="btn" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                  {label}
-                  {f === "needs" && siteItems.some((i) => i.status === "needs_input") ? ` ${siteItems.filter((i) => i.status === "needs_input").length}` : ""}
-                </button>
-              ))}
+            <div class="tabs" role="tablist">
+              {FILTERS.map(([f, label]) => {
+                const needsCount = f === "needs" ? siteItems.filter((i) => i.status === "needs_input").length : 0;
+                return (
+                  <button class="tab" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                    {label}
+                    {needsCount > 0 && <span class="tab-count">{needsCount}</span>}
+                  </button>
+                );
+              })}
             </div>
             <div class="list">
-              {shown.length === 0 && <div class="muted small">No marks yet</div>}
+              {shown.length === 0 && (
+                <div class="muted small" style={{ padding: "16px 14px" }}>
+                  No marks yet
+                </div>
+              )}
               {shown.map((it) => (
                 <ItemCard key={it.id} item={it} tabId={tab?.id} />
               ))}
@@ -380,7 +393,10 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
     const body = reply.current?.value.trim();
     if (!body) return;
     await rpc({ t: "reply", id: item.id, body });
-    if (reply.current) reply.current.value = "";
+    if (reply.current) {
+      reply.current.value = "";
+      reply.current.style.height = "";
+    }
   };
   const canReply = ["sent", "claimed", "needs_input", "reopened"].includes(item.status);
   const hasThread = item.thread.length > 0;
@@ -395,6 +411,7 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
         class="field"
         rows={1}
         placeholder={item.status === "needs_input" ? "Or type a reply…" : "Note for the agent…"}
+        onInput={(e) => autoSize(e.target as HTMLTextAreaElement)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
@@ -491,8 +508,9 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
                     <textarea
                       ref={note}
                       class="field"
-                      rows={2}
+                      rows={1}
                       placeholder="What's still wrong? (optional)"
+                      onInput={(e) => autoSize(e.target as HTMLTextAreaElement)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();

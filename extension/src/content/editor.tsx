@@ -25,6 +25,12 @@ export interface EditorProps {
   children?: ComponentChildren;
 }
 
+function autoSize(el: HTMLTextAreaElement | null): void {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+}
+
 export function EditorBox(p: EditorProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const note = useRef<HTMLTextAreaElement>(null);
@@ -33,6 +39,7 @@ export function EditorBox(p: EditorProps) {
     if (!f) return;
     // Set once: a value prop would reset the field on every re-render.
     if (p.initial !== undefined) f.value = p.initial;
+    autoSize(f);
     f.focus();
     if (p.initial) f.select();
   }, []);
@@ -58,9 +65,23 @@ export function EditorBox(p: EditorProps) {
         aria-label={p.label}
         rows={2}
         placeholder={p.placeholder}
-        onInput={(e) => p.onInput?.((e.target as HTMLTextAreaElement).value)}
+        onInput={(e) => {
+          const el = e.target as HTMLTextAreaElement;
+          autoSize(el);
+          p.onInput?.(el.value);
+        }}
       />
-      {p.note && <textarea ref={note} class="field note" data-fastmark-field rows={1} aria-label={p.note.label} placeholder={p.note.placeholder} />}
+      {p.note && (
+        <textarea
+          ref={note}
+          class="field note"
+          data-fastmark-field
+          rows={1}
+          aria-label={p.note.label}
+          placeholder={p.note.placeholder}
+          onInput={(e) => autoSize(e.target as HTMLTextAreaElement)}
+        />
+      )}
       {p.error && (
         <div class="meta" role="alert">
           {p.error}

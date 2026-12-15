@@ -76,12 +76,59 @@ body { font: 400 13px/1.45 var(--font-sans); color: var(--text); }
   color: var(--text);
 }
 
+/* Editorial underline filter tabs */
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 -12px -10px;
+  padding: 0 14px;
+  border-bottom: 0.5px solid var(--border-muted);
+}
+.tab {
+  all: unset;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 0 9px;
+  font: 500 12px/1 var(--font-sans);
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: color var(--dur) var(--ease);
+}
+.tab:hover { color: var(--text); }
+.tab[aria-pressed="true"] { color: var(--text); }
+.tab[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.5px;
+  height: 1.5px;
+  background: var(--text);
+  border-radius: 1px;
+}
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font: 600 10.5px/1 var(--font-mono);
+  background: color-mix(in srgb, var(--st-needs-sig) 16%, var(--bg-layer-1));
+  color: var(--st-needs-ink);
+}
+
 /* Option C: Connected Timeline thread list (hairline-divided, zero double cards) */
 .list {
   display: flex;
   flex-direction: column;
   margin: 0 -12px;
-  border-top: 0.5px solid var(--border-muted);
 }
 
 .thread-item {

@@ -162,17 +162,16 @@ impl Server {
                     }
                 }
                 "reply" => {
-                    let question = self
-                        .sess
-                        .store
-                        .get(&e.item)
-                        .map(|it| one_line(&question_for(&it, &e.body), 500))
-                        .unwrap_or_default();
-                    res.replies.push(WaitReply {
-                        id: e.item,
-                        question,
-                        reply: e.body,
-                    });
+                    if let Ok(it) = self.sess.store.get(&e.item)
+                        && it.status.is_visible()
+                    {
+                        let question = one_line(&question_for(&it, &e.body), 500);
+                        res.replies.push(WaitReply {
+                            id: e.item,
+                            question,
+                            reply: e.body,
+                        });
+                    }
                 }
                 _ => {}
             }
