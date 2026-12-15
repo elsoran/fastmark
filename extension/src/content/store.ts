@@ -43,20 +43,10 @@ export interface OverlayState {
   /** Text mode: show original text instead of edits (\\ toggles). */
   showOriginal: boolean;
   openItem: string | null;
-  /** The slide-over panel is open; panelSrc is its frame URL once registered. */
-  panel: boolean;
-  panelSrc: string | null;
-  /** Where the panel window sits: null = docked on the right; pinned = opens by itself on this site. */
-  panelWin: PanelWin;
   hidden: boolean;
   help: boolean;
   toast: string | null;
   passNext: boolean;
-}
-
-export interface PanelWin {
-  side: "left" | "right";
-  box: { x: number; y: number; width: number; height: number } | null;
 }
 
 type Listener = () => void;
@@ -82,9 +72,6 @@ export class Store {
     showOriginal: false,
     vp: { emulated: false, mobile: false },
     openItem: null,
-    panel: true,
-    panelSrc: null,
-    panelWin: { side: "right", box: null },
     hidden: false,
     help: false,
     toast: null,

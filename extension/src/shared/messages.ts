@@ -25,27 +25,21 @@ export type Request =
   | { t: "reopen"; id: string; note?: string }
   | { t: "discard"; id: string }
   | { t: "activity" }
-  | { t: "panelToken"; token: string }
-  | { t: "panelCheck"; tabId: number | null; token: string; framed: boolean }
   | { t: "endSession" }
   | { t: "setSettings"; patch: Partial<Settings> }
   | { t: "alwaysOn"; origin: string; on: boolean }
-  | { t: "errorCapture"; on: boolean }
   | { t: "armTab"; tabId: number }
   | { t: "disarmTab"; tabId: number }
   | { t: "disarmSelf" }
   | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[]; mark?: Point } }
   | { t: "zoom" }
-  | { t: "viewport"; op: ViewportOp }
-  | { t: "viewportState" }
+  | { t: "viewport"; tabId?: number; op: ViewportOp }
+  | { t: "viewportState"; tabId?: number }
+  | { t: "focusWidth" }
   | { t: "toast"; text: string }
   | { t: "focusItem"; tabId: number; id: string }
   | { t: "copyPrompt" }
   | { t: "shouldArm" };
-
-/** Panel page → its tab's overlay (chrome.tabs.sendMessage), and service worker → overlay. */
-/** open: undefined toggles. */
-export type PanelMessage = { t: "panel"; open?: boolean };
 
 /** Service worker → content / pages (broadcast). */
 export type Broadcast =
@@ -56,6 +50,7 @@ export type Broadcast =
   | { t: "toast"; text: string }
   | { t: "disarm" }
   | { t: "focusItem"; id: string }
+  | { t: "focusWidth" }
   | { t: "command"; command: "send" }
-  | { t: "viewport"; state: ViewportState }
-  | PanelMessage;
+  | { t: "viewport"; tabId?: number; state: ViewportState }
+  | { t: "close" };

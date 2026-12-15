@@ -11,7 +11,6 @@ import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
 import { listenForErrors, setZoom } from "./evidence";
-import { panelCSS, restorePanel, setPanel } from "./panel";
 
 
 function sheet(css: string): CSSStyleSheet | null {
@@ -36,7 +35,7 @@ class Overlay {
     this.host = document.createElement("fastmark-root");
     this.host.setAttribute("style", "all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483647;");
     this.root = this.host.attachShadow({ mode: __DEV__ ? "open" : "closed" });
-    const css = [themeCSS, overlayCSS, panelCSS];
+    const css = [themeCSS, overlayCSS];
     const sheets = css.map(sheet).filter((x): x is CSSStyleSheet => !!x);
     if (sheets.length === css.length) {
       this.root.adoptedStyleSheets = sheets;
@@ -53,7 +52,7 @@ class Overlay {
     this.store.root = this.root;
   }
 
-  mount(openPanel = false): void {
+  mount(): void {
     document.querySelectorAll("fastmark-root").forEach((n) => n.remove());
     document.documentElement.append(this.host);
     this.show();
@@ -67,8 +66,6 @@ class Overlay {
     rpc<ViewportState>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
-    setPanel(this.store, openPanel);
-    restorePanel(this.store);
   }
 
   show(): void {
@@ -139,42 +136,7 @@ class Overlay {
   }
 
   private lastHidden = false;
-  private lastDock: "left" | "right" | null = null;
-  private savedHtmlStyle: { padL: string; padR: string; box: string } | null = null;
-
-  private applyPagePush(dock: "left" | "right" | null): void {
-    if (dock === this.lastDock) return;
-    const el = document.documentElement;
-    if (!this.savedHtmlStyle) {
-      this.savedHtmlStyle = {
-        padL: el.style.paddingLeft,
-        padR: el.style.paddingRight,
-        box: el.style.boxSizing,
-      };
-    }
-    this.lastDock = dock;
-    if (dock === "right") {
-      el.style.boxSizing = "border-box";
-      el.style.paddingLeft = this.savedHtmlStyle.padL;
-      el.style.paddingRight = "396px";
-    } else if (dock === "left") {
-      el.style.boxSizing = "border-box";
-      el.style.paddingRight = this.savedHtmlStyle.padR;
-      el.style.paddingLeft = "396px";
-    } else {
-      el.style.paddingLeft = this.savedHtmlStyle.padL;
-      el.style.paddingRight = this.savedHtmlStyle.padR;
-      el.style.boxSizing = this.savedHtmlStyle.box;
-    }
-  }
-
   private sync(): void {
-    // Centred UI shifts clear of whichever side the panel is docked on, and
-    // docked panels push page content over so nothing renders behind them.
-    const dock = this.store.state.panel && !this.store.state.panelWin.box ? this.store.state.panelWin.side : null;
-    if (dock) this.stage.setAttribute("data-panel", dock);
-    else this.stage.removeAttribute("data-panel");
-    this.applyPagePush(dock);
     const h = this.store.state.hidden;
     if (h !== this.lastHidden) {
       this.lastHidden = h;
@@ -212,11 +174,6 @@ class Overlay {
           break;
         case "viewport":
           this.store.set({ vp: msg.state });
-          break;
-        case "panel":
-          // From the panel's close button or Escape, or the toolbar icon (toggle).
-          setPanel(this.store, msg.open ?? !this.store.state.panel);
-          if (!this.store.state.panel) (document.activeElement as HTMLElement | null)?.blur?.();
           break;
       }
     };
@@ -295,9 +252,6 @@ class Overlay {
       case "send":
         sendAll(this.store);
         break;
-      case "panel":
-        setPanel(this.store, !st.panel);
-        break;
       case "hide":
         this.store.set({ hidden: !st.hidden });
         break;
@@ -308,19 +262,15 @@ class Overlay {
         this.store.set({ passNext: true });
         this.toast("Next key goes to the page");
         break;
-      case "exactWidth": {
-        const input = this.root.querySelector<HTMLInputElement>(".device-bar input[type=number]");
-        input?.focus();
-        input?.select();
+      case "exactWidth":
+        rpc({ t: "focusWidth" }).catch(() => {});
         break;
-      }
       default:
         viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });
     }
   }
 
   destroy(): void {
-    this.applyPagePush(null);
     for (const c of this.cleanups) c();
     render(null, this.stage);
     this.host.remove();
@@ -331,12 +281,12 @@ class Overlay {
 async function boot(): Promise<void> {
   if (window.__fastmark) return;
   window.__fastmark = true;
-  const r = await rpc<{ arm: boolean; panel?: boolean }>({ t: "shouldArm" }).catch(() => ({ arm: false, panel: false }));
+  const r = await rpc<{ arm: boolean }>({ t: "shouldArm" }).catch(() => ({ arm: false }));
   if (!r?.arm) {
     window.__fastmark = false;
     return;
   }
-  const start = () => new Overlay().mount(r.panel !== false);
+  const start = () => new Overlay().mount();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else start();
 }

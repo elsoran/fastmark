@@ -1,12 +1,11 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { STATUS_LABEL, recommendedChoiceIndex, tone, now, type Item } from "../shared/item";
 import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor, shortLabel, usefulTarget } from "./context";
 import { EditorBox } from "./editor";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
-import { SlideOver, setPanel } from "./panel";
 import { screenshotsOn } from "../shared/settings";
 import { HELP } from "../shared/help";
 import { type Draft, type Mode, type Store, useStore } from "./store";
@@ -114,13 +113,11 @@ export function App({ store }: { store: Store }) {
       {s.mode === "draw" && <DrawLayer store={store} />}
       <TextLayer store={store} />
       <ResizeHandle store={store} />
-      <DeviceBar store={store} />
       {s.draft && <Composer store={store} />}
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
       {s.help && <Help store={store} />}
       {s.toast && <div class="toast">{s.toast}</div>}
-      <SlideOver store={store} />
     </>
   );
 }
@@ -434,14 +431,6 @@ function Toolbar({ store }: { store: Store }) {
           {ICON(m.icon)}
         </button>
       ))}
-      {!s.panel && (
-        <>
-          <span class="sep" />
-          <button class="btn icon" aria-label="Open panel" title="Open panel (L)" onClick={() => setPanel(store, true)}>
-            {ICON("M4 4h16v16H4zM14 4v16")}
-          </button>
-        </>
-      )}
       {draftCount > 0 && (
         <>
           <span class="sep" />
@@ -455,24 +444,11 @@ function Toolbar({ store }: { store: Store }) {
   );
 }
 
-let panelAutoHidden = false;
-
 /** Run a viewport op in the service worker and keep the overlay's state in step. */
 export async function viewport(store: Store, op: ViewportOp): Promise<void> {
   const r = await rpc<ViewportState & { error?: string }>({ t: "viewport", op });
   if (!r) return;
-  const vp = { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale };
-  const narrow = vp.emulated && (vp.width ?? innerWidth) < 760;
-  if (narrow && store.state.panel) {
-    panelAutoHidden = true;
-    store.set({ vp, panel: false });
-  } else if (!narrow && panelAutoHidden) {
-    panelAutoHidden = false;
-    store.set({ vp });
-    setPanel(store, true);
-  } else {
-    store.set({ vp });
-  }
+  store.set({ vp: { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale } });
   if (r.error) store.toast(`Viewport sizes failed: ${r.error}`);
 }
 
@@ -508,84 +484,6 @@ function ResizeHandle({ store }: { store: Store }) {
         drag.current = null;
       }}
     />
-  );
-}
-
-/** The always-on device bar's three width presets (CSS px). */
-export const DEVICE_PRESETS = [
-  { label: "Mobile", width: 375, device: true, icon: "M7 3h10a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 17 21H7a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 7 3zM11 18h2" },
-  { label: "Tablet", width: 768, device: true, icon: "M4.5 4h15a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4zM11 17h2" },
-  { label: "Desktop", width: 1280, device: false, icon: "M3 5h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 20h8M12 17v3" },
-] as const;
-
-const RESET = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5";
-
-/**
- * Compact always-on viewport bar: icon presets (Mobile, Tablet, Desktop),
- * custom width input, and reset. Sizes emulate inside the tab without resizing
- * the browser window.
- */
-function DeviceBar({ store }: { store: Store }) {
-  const s = useStore(store);
-  const vp = s.vp;
-  const w = useRef<HTMLInputElement>(null);
-  const [, redraw] = useState(0);
-  useEffect(() => {
-    const onResize = () => redraw((n) => n + 1);
-    addEventListener("resize", onResize);
-    return () => removeEventListener("resize", onResize);
-  }, []);
-  const width = vp.emulated && vp.width ? vp.width : Math.round(innerWidth);
-  useLayoutEffect(() => {
-    const active = store.root?.activeElement;
-    if (w.current && active !== w.current) w.current.value = String(width);
-  });
-  const inner = () => ({ width: innerWidth, height: innerHeight });
-  const set = (op: { width: number; device?: boolean }) => viewport(store, { kind: "set", width: op.width, height: null, device: op.device, inner: inner() });
-  const apply = () => {
-    const nw = Number(w.current?.value);
-    if (!Number.isFinite(nw) || nw <= 0) return;
-    set({ width: nw });
-  };
-  const active = (p: (typeof DEVICE_PRESETS)[number]) => vp.emulated && vp.width === p.width;
-  return (
-    <div class="device-bar surface markup" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
-      {DEVICE_PRESETS.map((p) => (
-        <button class="btn icon" aria-label={p.label} aria-pressed={!!active(p)} title={`${p.label} (${p.width}px)`} onClick={() => set({ width: p.width, device: p.device })}>
-          {ICON(p.icon)}
-        </button>
-      ))}
-      <span class="sep" />
-      <label class="vp-w" title="Custom viewport width (W)">
-        <input
-          ref={w}
-          type="number"
-          min={200}
-          max={4000}
-          data-fastmark-field
-          aria-label="Width"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              apply();
-              (e.currentTarget as HTMLInputElement).blur();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              (e.currentTarget as HTMLInputElement).blur();
-              redraw((n) => n + 1);
-            }
-          }}
-        />
-        <span>px</span>
-      </label>
-      {vp.emulated && vp.scale !== undefined && vp.scale < 1 && <span class="meta">{Math.round(vp.scale * 100)}%</span>}
-      {vp.emulated && (
-        <button class="btn icon" aria-label="Reset" title="Reset to tab width (0)" onClick={() => viewport(store, { kind: "viewportRestore", inner: inner() })}>
-          {ICON(RESET)}
-        </button>
-      )}
-    </div>
   );
 }
 

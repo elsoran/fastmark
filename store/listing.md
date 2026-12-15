@@ -39,7 +39,8 @@ Let reviewers annotate live web pages and send structured visual feedback (scree
 - `notifications`: Show a desktop notification when a coding agent asks a clarifying question on a review item (configurable in Settings).
 - `offscreen`: Copy the agent handoff prompt to the clipboard when a site's permissions policy blocks clipboard access from the framed panel.
 - `clipboardWrite`: Copy the agent handoff prompt and bridge install command when requested by the user.
-- `debugger`: Emulate narrow viewports (< 500 px) and mobile devices via `Emulation.setDeviceMetricsOverride` and `Page.captureScreenshot` when the user opens or uses the viewport bar.
+- `debugger`: Emulate narrow viewports (< 500 px) and mobile devices via `Emulation.setDeviceMetricsOverride` and `Page.captureScreenshot` when the user uses the viewport controls.
+- `sidePanel`: Display Fastmark's review threads, session controls, and viewport switcher in the browser's native Side Panel alongside the active webpage.
 - `<all_urls>` (optional host permission): Requested only if the user enables "Always on for this site", so the overlay and screenshots continue working across navigations on opted-in sites.
 
 **Remote code:** No. All extension code is bundled inside the package.
