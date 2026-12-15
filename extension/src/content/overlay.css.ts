@@ -93,6 +93,9 @@ export const overlayCSS = /* css */ `
   color: #161616;
   border-color: rgba(0, 0, 0, 0.22);
 }
+.pin[data-open] {
+  box-shadow: 0 0 0 3px var(--accent-focus), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
 
 /* Precision popover / editor dialog */
 .popover {
@@ -250,19 +253,4 @@ export const overlayCSS = /* css */ `
 .ink, .ink * { vector-effect: non-scaling-stroke; }
 .ink { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .ink line, .ink polyline { fill: none; }
-
-.draw-hint {
-  position: fixed;
-  left: 50%;
-  top: 14px;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border-radius: var(--r-xl);
-  background: var(--bg-layer-1);
-  box-shadow: var(--elev-overlay);
-  pointer-events: auto;
-}
 `;

@@ -291,10 +291,10 @@ async function setStatus(id: string, status: Item["status"]): Promise<{ error?: 
   return {};
 }
 
-async function discardDraft(id: string): Promise<{ error?: string }> {
+async function deleteItem(id: string): Promise<{ error?: string }> {
   const it = items.get(id);
   if (!it) return {};
-  if (it.status !== "draft") return { error: "only drafts can be deleted" };
+  if (it.status === "resolved" || it.status === "accepted") return { error: "resolved items cannot be deleted" };
   if (!(await startSession())) return { error: "The Fastmark app is not running" };
   const r = await bridge.request("item.delete", { id });
   if (r.error) return { error: r.error };
@@ -454,7 +454,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
     }
     case "discard":
       active = true;
-      return discardDraft(msg.id);
+      return deleteItem(msg.id);
     case "activity":
       active = true;
       return {};

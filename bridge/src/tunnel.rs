@@ -87,9 +87,9 @@ impl Manager {
             matcher: Arc::new(find_quick_url),
             probe: None,
             on_change: None,
-            start_timeout: Duration::from_secs(90),
-            min_backoff: Duration::from_secs(5),
-            max_backoff: Duration::from_secs(5 * 60),
+            start_timeout: Duration::from_secs(60),
+            min_backoff: Duration::from_secs(2),
+            max_backoff: Duration::from_secs(2 * 60),
             max_failures: 8,
             state: Mutex::new(TunnelState::default()),
         }
@@ -150,10 +150,17 @@ impl Manager {
 
     async fn once(&self, mut stop: watch::Receiver<bool>) -> Option<String> {
         let mut cmd = Command::new(&self.binary);
-        cmd.args(["tunnel", "--no-autoupdate", "--url", &self.target])
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+        cmd.args([
+            "tunnel",
+            "--no-autoupdate",
+            "--protocol",
+            "http2",
+            "--url",
+            &self.target,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
 
         #[cfg(target_os = "linux")]
         unsafe {
@@ -224,7 +231,7 @@ impl Manager {
 
         if let Some(probe) = &self.probe {
             loop {
-                let probe_fut = tokio::time::timeout(Duration::from_secs(10), probe(url.clone()));
+                let probe_fut = tokio::time::timeout(Duration::from_secs(5), probe(url.clone()));
                 let probe_res = tokio::select! {
                     r = probe_fut => r,
                     status = child.wait() => {
@@ -245,7 +252,7 @@ impl Manager {
                     Ok(Ok(())) => break,
                     Ok(Err(e)) => {
                         tokio::select! {
-                            _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                            _ = tokio::time::sleep(Duration::from_millis(350)) => {}
                             status = child.wait() => {
                                 return Some(format!("cloudflared exited: {status:?}"));
                             }
@@ -263,7 +270,7 @@ impl Manager {
                     }
                     Err(_) => {
                         tokio::select! {
-                            _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                            _ = tokio::time::sleep(Duration::from_millis(350)) => {}
                             _ = &mut deadline => {
                                 let _ = child.kill().await;
                                 let _ = child.wait().await;
@@ -308,7 +315,7 @@ pub async fn dns_safe_probe(base: &str, secret: &str, probe_token: &str) -> Resu
     let addr = SocketAddr::new(ip, 443);
     let client = reqwest::Client::builder()
         .resolve(host, addr)
-        .timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(4))
         .build()
         .map_err(|e| format!("client: {e}"))?;
     let url = format!("{base}/s/{secret}/");
@@ -324,13 +331,52 @@ pub async fn dns_safe_probe(base: &str, secret: &str, probe_token: &str) -> Resu
     Ok(())
 }
 
+/// Resolves a quick-tunnel host without touching the OS DNS cache: races
+/// direct UDP to 1.1.1.1:53 with Cloudflare DoH over HTTPS/443 (works even on
+/// networks that block outbound UDP/53).
 async fn resolve_via_1111(host: &str) -> Result<IpAddr, String> {
-    if let Ok(ip) = dns_query_1111(host, 1).await {
-        return Ok(ip);
+    let udp = dns_query_1111(host, 1);
+    let doh = doh_query_1111(host);
+    tokio::pin!(udp);
+    tokio::pin!(doh);
+    tokio::select! {
+        r = &mut udp => match r {
+            Ok(ip) => Ok(ip),
+            Err(_) => doh.await,
+        },
+        r = &mut doh => match r {
+            Ok(ip) => Ok(ip),
+            Err(_) => udp.await,
+        },
     }
-    dns_query_1111(host, 28)
+}
+
+async fn doh_query_1111(host: &str) -> Result<IpAddr, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let url = format!("https://1.1.1.1/dns-query?name={host}&type=A");
+    let resp: serde_json::Value = client
+        .get(&url)
+        .header("Accept", "application/dns-json")
+        .send()
         .await
-        .map_err(|e| format!("dns: {e}"))
+        .map_err(|e| format!("doh: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("doh json: {e}"))?;
+    if let Some(answers) = resp.get("Answer").and_then(|v| v.as_array()) {
+        for a in answers {
+            if a.get("type").and_then(|v| v.as_u64()) == Some(1)
+                && let Some(data) = a.get("data").and_then(|v| v.as_str())
+                && let Ok(ip) = data.parse::<IpAddr>()
+            {
+                return Ok(ip);
+            }
+        }
+    }
+    Err("doh: no answer".into())
 }
 
 async fn dns_query_1111(host: &str, qtype: u16) -> Result<IpAddr, String> {
@@ -363,7 +409,7 @@ async fn dns_query_1111(host: &str, qtype: u16) -> Result<IpAddr, String> {
         .map_err(|e| e.to_string())?;
 
     let mut buf = [0u8; 512];
-    let (n, _) = tokio::time::timeout(Duration::from_secs(4), sock.recv_from(&mut buf))
+    let (n, _) = tokio::time::timeout(Duration::from_millis(1500), sock.recv_from(&mut buf))
         .await
         .map_err(|_| "dns timeout".to_string())?
         .map_err(|e| e.to_string())?;

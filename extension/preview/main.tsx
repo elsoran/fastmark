@@ -240,24 +240,48 @@ function Showcase() {
           {/* Column 1: On-page overlay (minimal 4-tool pill + pins + editor) */}
           <div class="demo-col">
             <div class="demo-label">
-              On-Page Floating Pill <span class="demo-tag">only UI on webpage</span>
+              On-Page Floating Pill <span class="demo-tag">click Draw to see draw icons</span>
             </div>
-            <div class="toolbar surface demo-inline" role="toolbar">
-              {[
-                ["comment", "Comment", "C", "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"],
-                ["pick", "Pick", "P", "M4 4l6.5 16 2.3-6.7L19.5 11zM13 13l6 6"],
-                ["draw", "Draw", "D", "M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4"],
-                ["text", "Text", "T", "M5 6V4h14v2M12 4v16M9 20h6"],
-              ].map(([id, label, key, d]) => (
-                <button key={id} class="btn icon" aria-pressed={activeMode === id} title={`${label} (${key})`} onClick={() => setActiveMode(id)}>
-                  <Icon d={d} size={16} />
+            {activeMode === "draw" ? (
+              <div class="toolbar surface demo-inline" role="toolbar" aria-label="Drawing tools">
+                <button class="btn icon" aria-pressed="true" title="Pen (F)">
+                  <Icon d="M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4" size={16} />
                 </button>
-              ))}
-              <span class="sep" />
-              <button class="btn primary" title="Send drafts (S)">
-                Send 1
-              </button>
-            </div>
+                <button class="btn icon" title="Box (R)">
+                  <Icon d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" size={16} />
+                </button>
+                <button class="btn icon" title="Arrow (A)">
+                  <Icon d="M5 19L19 5M11 5h8v8" size={16} />
+                </button>
+                <span class="sep" />
+                <button class="btn icon" title="Undo (Z)">
+                  <Icon d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" size={16} />
+                </button>
+                <button class="btn primary" title="Add comment (Enter)">
+                  <Icon d="M20 6L9 17l-5-5" size={15} />
+                </button>
+                <button class="btn icon" title="Exit draw (Esc)" onClick={() => setActiveMode("comment")}>
+                  <Icon d="M6 6l12 12M18 6L6 18" size={16} />
+                </button>
+              </div>
+            ) : (
+              <div class="toolbar surface demo-inline" role="toolbar">
+                {[
+                  ["comment", "Comment", "C", "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"],
+                  ["pick", "Pick", "P", "M4 4l6.5 16 2.3-6.7L19.5 11zM13 13l6 6"],
+                  ["draw", "Draw", "D", "M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4"],
+                  ["text", "Text", "T", "M5 6V4h14v2M12 4v16M9 20h6"],
+                ].map(([id, label, key, d]) => (
+                  <button key={id} class="btn icon" aria-pressed={activeMode === id} title={`${label} (${key})`} onClick={() => setActiveMode(id)}>
+                    <Icon d={d} size={16} />
+                  </button>
+                ))}
+                <span class="sep" />
+                <button class="btn primary" title="Send drafts (S)">
+                  Send 1
+                </button>
+              </div>
+            )}
 
             <div class="card demo-pins">
               <button class="pin tone-draft draft">1</button>
@@ -428,13 +452,17 @@ function Showcase() {
                         <div class="thread-item tone-needs">
                           <div class="tl-row">
                             <div class="tl-gutter">
-                              <span class="tl-avatar">Y</span>
+                              <span class="tl-pin">1</span>
                               <span class="tl-stem" />
                             </div>
                             <div class="tl-content">
                               <div class="tl-top">
-                                <span class="tl-name">You</span>
-                                <span class="tl-loc">pick · /settings</span>
+                                <span class="tl-loc">#1 · pick</span>
+                                <button class="tl-del" aria-label="Delete mark" title="Delete mark">
+                                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+                                  </svg>
+                                </button>
                               </div>
                               <div class="tl-text">Make the header action bar stay sticky on mobile widths.</div>
                             </div>
@@ -473,13 +501,20 @@ function Showcase() {
                         <div class="thread-item tone-claimed">
                           <div class="tl-row">
                             <div class="tl-gutter">
-                              <span class="tl-avatar">Y</span>
+                              <span class="tl-pin">2</span>
                             </div>
                             <div class="tl-content">
                               <div class="tl-top">
-                                <span class="tl-name">You</span>
-                                <span class="status-pill">
-                                  <span class="dot" /> Working
+                                <span class="tl-loc">#2 · comment</span>
+                                <span class="row" style={{ gap: "4px", flexWrap: "nowrap" }}>
+                                  <span class="status-pill">
+                                    <span class="dot" /> Working
+                                  </span>
+                                  <button class="tl-del" aria-label="Delete mark" title="Delete mark">
+                                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                      <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+                                    </svg>
+                                  </button>
                                 </span>
                               </div>
                               <div class="tl-text">Invoice table overflows horizontally at 375px.</div>
@@ -490,13 +525,12 @@ function Showcase() {
                         <div class="thread-item tone-resolved">
                           <div class="tl-row">
                             <div class="tl-gutter">
-                              <span class="tl-avatar">Y</span>
+                              <span class="tl-pin">3</span>
                               <span class="tl-stem" />
                             </div>
                             <div class="tl-content">
                               <div class="tl-top">
-                                <span class="tl-name">You</span>
-                                <span class="tl-loc">text · /pricing</span>
+                                <span class="tl-loc">#3 · text</span>
                               </div>
                               <div class="tl-text">Update CTA label to "Start free trial".</div>
                             </div>

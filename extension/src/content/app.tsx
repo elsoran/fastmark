@@ -1,6 +1,6 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { STATUS_LABEL, recommendedChoiceIndex, tone, now, type Item } from "../shared/item";
+import { STATUS_LABEL, recommendedChoiceIndex, samePage, tone, now, type Item, type StrokeTool } from "../shared/item";
 import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor, shortLabel, usefulTarget } from "./context";
 import { EditorBox } from "./editor";
@@ -9,7 +9,7 @@ import { rpc } from "./rpc";
 import { screenshotsOn } from "../shared/settings";
 import { HELP } from "../shared/help";
 import { type Draft, type Mode, type Store, useStore } from "./store";
-import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
+import { DrawLayer, PickLayer, SavedDrawings, TextLayer, finishDrawing } from "./modes";
 import type { ViewportOp, ViewportState } from "../background/viewport";
 
 const ICON = (d: string) => (
@@ -25,16 +25,6 @@ const MODES: { mode: Mode; label: string; key: string; icon: string }[] = [
   { mode: "draw", label: "Draw", key: "D", icon: "M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4" },
   { mode: "text", label: "Text", key: "T", icon: "M5 6V4h14v2M12 4v16M9 20h6" },
 ];
-
-function samePage(a: string, b: string): boolean {
-  try {
-    const x = new URL(a);
-    const y = new URL(b);
-    return x.origin === y.origin && x.pathname === y.pathname;
-  } catch {
-    return false;
-  }
-}
 
 /** Items to show as pins on this page, numbered in creation order. */
 export function pagePins(items: Item[], href: string): { item: Item; n: number }[] {
@@ -104,7 +94,7 @@ export function App({ store }: { store: Store }) {
     <>
       <div class="pins markup">
         {pins.map(({ item, n }) => (
-          <Pin key={item.id} item={item} n={n} onOpen={() => store.set({ openItem: item.id, draft: null })} />
+          <Pin key={item.id} item={item} n={n} open={s.openItem === item.id} onOpen={() => store.set({ openItem: item.id, draft: null })} />
         ))}
       </div>
       <SavedDrawings items={pins.map((p) => p.item)} />
@@ -122,12 +112,13 @@ export function App({ store }: { store: Store }) {
   );
 }
 
-function Pin({ item, n, onOpen }: { item: Item; n: number; onOpen: () => void }) {
+function Pin({ item, n, open, onOpen }: { item: Item; n: number; open: boolean; onOpen: () => void }) {
   const p = anchorPoint(item);
   if (p.x < -20 || p.y < -20 || p.x > innerWidth + 20 || p.y > innerHeight + 20) return null;
   return (
     <button
       class={`pin tone-${tone(item.status)}${item.status === "draft" ? " draft" : ""}`}
+      data-open={open ? "" : undefined}
       style={{ transform: `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)` }}
       title={`${n}. ${STATUS_LABEL[item.status]}: ${item.comment}`}
       onClick={(e) => {
@@ -348,10 +339,25 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
   );
   const status = item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status];
 
-  // Open items take a note or an answer; a resolved one being reopened takes what's still wrong.
+  const doDelete = async () => {
+    await rpc({ t: "discard", id: item.id });
+    close();
+  };
+
+  // Open items take a note or an answer (and can be deleted before resolution).
   if (item.status !== "draft" && item.status !== "resolved") {
     return (
-      <EditorBox label="Item" title={status} left={pos.left} top={pos.top} placeholder={question ? "Answer the agent" : "Note for the agent"} action="Send" onSave={sendReply} onCancel={close}>
+      <EditorBox
+        label="Item"
+        title={status}
+        left={pos.left}
+        top={pos.top}
+        placeholder={question ? "Answer the agent" : "Note for the agent"}
+        action="Send"
+        onSave={sendReply}
+        onCancel={close}
+        onDelete={doDelete}
+      >
         {head}
       </EditorBox>
     );
@@ -381,13 +387,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
       {head}
       <div class="row end">
         {item.status === "draft" && (
-          <button
-            class="btn"
-            onClick={async () => {
-              await rpc({ t: "discard", id: item.id });
-              close();
-            }}
-          >
+          <button class="btn" style={{ marginRight: "auto", color: "var(--st-danger-ink)" }} onClick={doDelete}>
             Delete
           </button>
         )}
@@ -409,10 +409,56 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
   );
 }
 
+const DRAW_TOOLS: { tool: StrokeTool; label: string; key: string; icon: string }[] = [
+  { tool: "pen", label: "Pen", key: "F", icon: "M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4" },
+  { tool: "rect", label: "Box", key: "R", icon: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" },
+  { tool: "arrow", label: "Arrow", key: "A", icon: "M5 19L19 5M11 5h8v8" },
+];
+
 function Toolbar({ store }: { store: Store }) {
   const s = useStore(store);
   const session = s.snapshot.session;
   const draftCount = s.items.filter((i) => i.status === "draft").length;
+
+  // In drawing mode, replace the bottom toolbar cleanly with icon-only drawing tools.
+  if (s.mode === "draw" && !s.draft) {
+    const { tool, strokes } = s.draw;
+    return (
+      <div class="toolbar surface" role="toolbar" aria-label="Drawing tools">
+        {DRAW_TOOLS.map((t) => (
+          <button
+            key={t.tool}
+            class="btn icon"
+            aria-pressed={tool === t.tool}
+            aria-label={t.label}
+            title={`${t.label} (${t.key})`}
+            onClick={() => store.set((st) => ({ draw: { ...st.draw, tool: t.tool } }))}
+          >
+            {ICON(t.icon)}
+          </button>
+        ))}
+        <span class="sep" />
+        <button
+          class="btn icon"
+          aria-label="Undo"
+          title="Undo (Z)"
+          disabled={strokes.length === 0}
+          onClick={() => store.set((st) => ({ draw: { ...st.draw, strokes: st.draw.strokes.slice(0, -1) } }))}
+        >
+          {ICON("M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11")}
+        </button>
+        {strokes.length > 0 && (
+          <button class="btn primary" aria-label="Add comment" title="Add comment (Enter)" onClick={() => finishDrawing(store)}>
+            {ICON("M20 6L9 17l-5-5")}
+          </button>
+        )}
+        <button class="btn icon" aria-label="Exit draw" title="Exit draw (Esc)" onClick={() => store.setMode("mouse")}>
+          {ICON("M6 6l12 12M18 6L6 18")}
+        </button>
+      </div>
+    );
+  }
+
   let status = "";
   if (s.snapshot.app === "missing") status = "App not installed";
   else if (s.snapshot.app === "connecting" || session?.tunnel === "starting") status = "Starting…";

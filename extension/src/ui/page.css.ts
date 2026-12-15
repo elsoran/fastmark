@@ -308,6 +308,37 @@ body { font: 400 13px/1.45 var(--font-sans); color: var(--text); }
   border: 0.5px solid var(--border);
   color: var(--muted);
 }
+.tl-pin {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font: 600 10.5px/1 var(--font-mono);
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--tone-sig, var(--accent));
+  color: #ffffff;
+  border: 0.5px solid rgba(0, 0, 0, 0.16);
+}
+.tl-pin.draft {
+  background: #ffffff;
+  color: #161616;
+  border: 1px solid rgba(0, 0, 0, 0.24);
+}
+.tl-del {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  color: var(--faint);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.tl-del:hover { background: var(--hover); color: var(--st-danger-ink); }
+.tl-del svg { display: block; }
 .tl-avatar.agent-needs {
   background: color-mix(in srgb, var(--st-needs-sig) 14%, var(--bg-layer-1));
   border-color: color-mix(in srgb, var(--st-needs-sig) 35%, var(--bg-layer-1));
