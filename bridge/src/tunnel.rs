@@ -35,6 +35,63 @@ pub fn find_quick_url(line: &str) -> Option<String> {
     None
 }
 
+/// Matches a `localhost.run` SSH tunnel URL (`https://<id>.lhr.life` or `*.app.lhr.life`).
+pub fn find_lhr_url(line: &str) -> Option<String> {
+    let mut rest = line;
+    while let Some(pos) = rest.find("https://") {
+        let cand = &rest[pos..];
+        let after = &cand["https://".len()..];
+        let end = after
+            .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.'))
+            .unwrap_or(after.len());
+        let host = &after[..end];
+        if let Some(sub) = host.strip_suffix(".lhr.life")
+            && !sub.is_empty()
+            && !sub.starts_with('.')
+            && !sub.ends_with('.')
+            && sub
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
+        {
+            return Some(format!("https://{host}"));
+        }
+        rest = &cand["https://".len()..];
+    }
+    None
+}
+
+/// Extracts any public tunnel HTTPS URL from a custom command's output, skipping
+/// common documentation/marketing domains.
+pub fn find_custom_url(line: &str) -> Option<String> {
+    if let Some(u) = find_quick_url(line).or_else(|| find_lhr_url(line)) {
+        return Some(u);
+    }
+    let mut rest = line;
+    while let Some(pos) = rest.find("https://") {
+        let cand = &rest[pos..];
+        let after = &cand["https://".len()..];
+        let end = after
+            .find(|c: char| {
+                !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.' || c == ':')
+            })
+            .unwrap_or(after.len());
+        let host = after[..end].trim_end_matches('.');
+        let blocked = host.is_empty()
+            || !host.contains('.')
+            || host == "cloudflare.com"
+            || host.ends_with(".cloudflare.com")
+            || host == "localhost.run"
+            || host.ends_with(".localhost.run")
+            || host == "github.com"
+            || host.ends_with(".github.com");
+        if !blocked {
+            return Some(format!("https://{host}"));
+        }
+        rest = &cand["https://".len()..];
+    }
+    None
+}
+
 /// Matches either a Cloudflare quick-tunnel URL or a loopback URL (test stub only).
 pub fn find_stub_url(line: &str) -> Option<String> {
     if let Some(u) = find_quick_url(line) {
@@ -66,9 +123,21 @@ pub type ProbeFn =
     Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
 pub type MatcherFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum TunnelKind {
+    /// Default Cloudflare anonymous quick tunnel (`cloudflared tunnel --url ...`).
+    #[default]
+    CloudflareQuick,
+    /// Built-in OpenSSH reverse tunnel via `nokey@localhost.run` (zero install, zero 429).
+    SshLocalhostRun,
+    /// User-supplied shell command template (`{port}`, `{target}`) with optional fixed HTTPS URL.
+    Custom { command: String, fixed_url: String },
+}
+
 pub struct Manager {
     pub binary: String,
     pub target: String,
+    pub kind: TunnelKind,
     pub matcher: MatcherFn,
     pub probe: Option<ProbeFn>,
     pub on_change: Option<Arc<dyn Fn(TunnelState) + Send + Sync>>,
@@ -84,6 +153,7 @@ impl Manager {
         Self {
             binary,
             target,
+            kind: TunnelKind::CloudflareQuick,
             matcher: Arc::new(find_quick_url),
             probe: None,
             on_change: None,
@@ -93,6 +163,20 @@ impl Manager {
             max_failures: 8,
             state: Mutex::new(TunnelState::default()),
         }
+    }
+
+    pub fn with_kind(mut self, kind: TunnelKind) -> Self {
+        match &kind {
+            TunnelKind::CloudflareQuick => {}
+            TunnelKind::SshLocalhostRun => {
+                self.matcher = Arc::new(find_lhr_url);
+            }
+            TunnelKind::Custom { .. } => {
+                self.matcher = Arc::new(find_custom_url);
+            }
+        }
+        self.kind = kind;
+        self
     }
 
     fn set(&self, s: TunnelState) {
@@ -124,8 +208,8 @@ impl Manager {
             }
             failures += 1;
             let msg = err.unwrap_or_else(|| "tunnel stopped".to_owned());
-            if msg.contains("429") && backoff < Duration::from_secs(15) {
-                backoff = Duration::from_secs(15);
+            if msg.contains("429") && backoff < Duration::from_secs(60) {
+                backoff = Duration::from_secs(60);
             }
             if failures >= self.max_failures {
                 self.set(TunnelState {
@@ -151,19 +235,75 @@ impl Manager {
         self.set(TunnelState::default());
     }
 
+    fn target_port(&self) -> &str {
+        self.target.rsplit(':').next().unwrap_or("80")
+    }
+
+    fn build_command(&self) -> Command {
+        match &self.kind {
+            TunnelKind::CloudflareQuick => {
+                let mut cmd = Command::new(&self.binary);
+                cmd.args([
+                    "tunnel",
+                    "--no-autoupdate",
+                    "--protocol",
+                    "http2",
+                    "--url",
+                    &self.target,
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+                cmd
+            }
+            TunnelKind::SshLocalhostRun => {
+                let null_hosts = if cfg!(windows) { "NUL" } else { "/dev/null" };
+                let forward = format!("80:127.0.0.1:{}", self.target_port());
+                let mut cmd = Command::new("ssh");
+                cmd.args([
+                    "-o",
+                    "StrictHostKeyChecking=no",
+                    "-o",
+                    &format!("UserKnownHostsFile={null_hosts}"),
+                    "-o",
+                    "ServerAliveInterval=30",
+                    "-o",
+                    "ServerAliveCountMax=3",
+                    "-o",
+                    "ExitOnForwardFailure=yes",
+                    "-T",
+                    "-R",
+                    &forward,
+                    "nokey@localhost.run",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+                cmd
+            }
+            TunnelKind::Custom { command, .. } => {
+                let expanded = command
+                    .replace("{target}", &self.target)
+                    .replace("{port}", self.target_port());
+                let mut cmd = if cfg!(windows) {
+                    let mut c = Command::new("cmd");
+                    c.args(["/C", &expanded]);
+                    c
+                } else {
+                    let mut c = Command::new("sh");
+                    c.args(["-c", &expanded]);
+                    c
+                };
+                cmd.stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                cmd
+            }
+        }
+    }
+
     async fn once(&self, mut stop: watch::Receiver<bool>) -> Option<String> {
-        let mut cmd = Command::new(&self.binary);
-        cmd.args([
-            "tunnel",
-            "--no-autoupdate",
-            "--protocol",
-            "http2",
-            "--url",
-            &self.target,
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        let mut cmd = self.build_command();
+        cmd.kill_on_drop(true);
 
         #[cfg(target_os = "linux")]
         unsafe {
@@ -181,83 +321,110 @@ impl Manager {
 
         let mut child = match cmd.spawn() {
             Ok(c) => c,
-            Err(e) => return Some(format!("start cloudflared: {e}")),
+            Err(e) => return Some(format!("start tunnel: {e}")),
         };
 
         #[cfg(windows)]
         win_job::attach(&child);
 
-        let stderr = match child.stderr.take() {
-            Some(s) => s,
-            None => return Some("missing stderr pipe".to_owned()),
+        let fixed_url = match &self.kind {
+            TunnelKind::Custom { fixed_url, .. } if !fixed_url.is_empty() => {
+                Some(fixed_url.clone())
+            }
+            _ => None,
         };
 
         let (url_tx, mut url_rx) = tokio::sync::oneshot::channel::<String>();
         let (ready_tx, mut ready_rx) = tokio::sync::oneshot::channel::<()>();
+        let url_tx = Arc::new(Mutex::new(Some(url_tx)));
+        let ready_tx = Arc::new(Mutex::new(Some(ready_tx)));
         let last_err = Arc::new(Mutex::new(String::new()));
-        let last_err_reader = last_err.clone();
-        let matcher = self.matcher.clone();
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stderr).lines();
-            let mut utx = Some(url_tx);
-            let mut rtx = Some(ready_tx);
-            while let Ok(Some(line)) = reader.next_line().await {
-                if let Some(u) = matcher(&line)
-                    && let Some(sender) = utx.take()
-                {
-                    let _ = sender.send(u);
+
+        let spawn_reader = |pipe: Option<Box<dyn tokio::io::AsyncRead + Unpin + Send>>| {
+            let Some(pipe) = pipe else { return };
+            let utx = url_tx.clone();
+            let rtx = ready_tx.clone();
+            let err_ref = last_err.clone();
+            let matcher = self.matcher.clone();
+            tokio::spawn(async move {
+                let mut reader = BufReader::new(pipe).lines();
+                while let Ok(Some(line)) = reader.next_line().await {
+                    if let Some(u) = matcher(&line)
+                        && let Some(sender) = utx.lock().unwrap().take()
+                    {
+                        let _ = sender.send(u);
+                    }
+                    if line.contains("Registered tunnel connection")
+                        && let Some(sender) = rtx.lock().unwrap().take()
+                    {
+                        let _ = sender.send(());
+                    }
+                    if line.contains("429")
+                        || line.contains(" ERR ")
+                        || line.contains("provisioning failed")
+                        || line.contains("Permission denied")
+                        || line.contains("Connection refused")
+                    {
+                        *err_ref.lock().unwrap() = line;
+                    }
                 }
-                if line.contains("Registered tunnel connection")
-                    && let Some(sender) = rtx.take()
-                {
-                    let _ = sender.send(());
-                }
-                if line.contains("429")
-                    || line.contains(" ERR ")
-                    || line.contains("provisioning failed")
-                {
-                    *last_err_reader.lock().unwrap() = line;
-                }
-            }
-        });
+            });
+        };
+
+        spawn_reader(
+            child
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+        );
+        spawn_reader(
+            child
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+        );
 
         let format_exit = |status: std::io::Result<std::process::ExitStatus>| -> String {
             let detail = last_err.lock().unwrap().clone();
             if detail.contains("429") {
-                return "Cloudflare rate-limited quick tunnels (429); retrying shortly".to_owned();
+                return "Cloudflare rate-limited quick tunnels (429). Use local link or SSH tunnel instead.".to_owned();
             }
             if !detail.is_empty() {
-                return format!("cloudflared exited: {detail}");
+                return format!("tunnel exited: {detail}");
             }
-            format!("cloudflared exited before printing a URL: {status:?}")
+            format!("tunnel exited before printing a URL: {status:?}")
         };
 
         let deadline = tokio::time::sleep(self.start_timeout);
         tokio::pin!(deadline);
 
-        let url = tokio::select! {
-            res = &mut url_rx => match res {
-                Ok(u) => u,
-                Err(_) => {
-                    let status = child.wait().await;
+        let url = if let Some(u) = fixed_url {
+            u
+        } else {
+            tokio::select! {
+                res = &mut url_rx => match res {
+                    Ok(u) => u,
+                    Err(_) => {
+                        let status = child.wait().await;
+                        return Some(format_exit(status));
+                    }
+                },
+                status = child.wait() => {
                     return Some(format_exit(status));
                 }
-            },
-            status = child.wait() => {
-                return Some(format_exit(status));
-            }
-            _ = &mut deadline => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
-                return Some(format!("cloudflared printed no URL within {:?}", self.start_timeout));
-            }
-            _ = stop.changed() => {
-                if *stop.borrow() {
+                _ = &mut deadline => {
                     let _ = child.kill().await;
                     let _ = child.wait().await;
-                    return None;
+                    return Some(format!("tunnel printed no URL within {:?}", self.start_timeout));
                 }
-                return Some("stopped".to_owned());
+                _ = stop.changed() => {
+                    if *stop.borrow() {
+                        let _ = child.kill().await;
+                        let _ = child.wait().await;
+                        return None;
+                    }
+                    return Some("stopped".to_owned());
+                }
             }
         };
 
@@ -376,13 +543,14 @@ pub async fn dns_safe_probe(base: &str, secret: &str, probe_token: &str) -> Resu
     let host = base
         .strip_prefix("https://")
         .ok_or_else(|| format!("unexpected tunnel url {base}"))?;
-    let ip = resolve_without_poisoning(host).await?;
-    let addr = SocketAddr::new(ip, 443);
-    let client = reqwest::Client::builder()
-        .resolve(host, addr)
-        .timeout(Duration::from_secs(4))
-        .build()
-        .map_err(|e| format!("client: {e}"))?;
+    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(4));
+    if host.ends_with(".trycloudflare.com") {
+        let ip = resolve_without_poisoning(host).await?;
+        builder = builder.resolve(host, SocketAddr::new(ip, 443));
+    } else if let Ok(ip) = resolve_without_poisoning(host).await {
+        builder = builder.resolve(host, SocketAddr::new(ip, 443));
+    }
+    let client = builder.build().map_err(|e| format!("client: {e}"))?;
     let url = format!("{base}/s/{secret}/");
     let resp = client
         .get(&url)
@@ -706,6 +874,24 @@ mod tests {
             Some("https://quiet-river-1234.trycloudflare.com".into())
         );
         assert_eq!(find_quick_url("INF | http://127.0.0.1:4321 |"), None);
+        assert_eq!(
+            find_lhr_url(
+                "a0333cec26fa41.app.lhr.life tunneled with tls termination, https://a0333cec26fa41.app.lhr.life"
+            ),
+            Some("https://a0333cec26fa41.app.lhr.life".into())
+        );
+        assert_eq!(
+            find_lhr_url("To set up custom domains go to https://admin.localhost.run/"),
+            None
+        );
+        assert_eq!(
+            find_custom_url("Forwarding https://abc-123.ngrok-free.app -> http://127.0.0.1:8080"),
+            Some("https://abc-123.ngrok-free.app".into())
+        );
+        assert_eq!(
+            find_custom_url("See https://developers.cloudflare.com/cloudflare-one/"),
+            None
+        );
         assert_eq!(
             find_stub_url("INF |  http://127.0.0.1:4321  |"),
             Some("http://127.0.0.1:4321".into())

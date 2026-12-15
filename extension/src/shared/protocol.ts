@@ -13,6 +13,8 @@ export type MessageType =
   | "item.update"
   | "thread.append"
   | "session.state"
+  | "session.local"
+  | "session.tunnel"
   | "settings.sync"
   | "site.link"
   | "site.rotate"
@@ -30,6 +32,9 @@ export interface BridgeSettings {
   allowQuestions: boolean;
   localOnly: boolean;
   retentionDays: number;
+  tunnelMode?: "cloudflare" | "ssh" | "custom";
+  tunnelCommand?: string;
+  tunnelUrl?: string;
 }
 
 export interface SiteSession {
@@ -64,6 +69,8 @@ export interface Requests {
   "blob.put": { name: string; data: string };
   "thread.append": { id: string; body: string };
   "settings.sync": BridgeSettings;
+  "session.local": Record<string, never>;
+  "session.tunnel": { mode?: string; command?: string; url?: string };
   "site.link": { site: string };
   "site.rotate": { site: string };
   keepalive: { active: boolean };

@@ -479,6 +479,18 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
     case "endSession":
       endSession();
       return {};
+    case "useLocalLink":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("session.local", {});
+    case "switchTunnel":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("session.tunnel", {
+        mode: msg.mode,
+        ...(msg.command ? { command: msg.command } : {}),
+        ...(msg.url ? { url: msg.url } : {}),
+      });
     case "setSettings":
       await saveSettings(msg.patch);
       return snapshot();

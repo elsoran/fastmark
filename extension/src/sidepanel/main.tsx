@@ -8,7 +8,7 @@ import { pageCSS } from "../ui/page.css";
 import { detectOS, installCommand } from "../ui/install";
 import { STATUS_LABEL, pinNumbers, recommendedChoiceIndex, sortForList, tone, type Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot } from "../shared/messages";
-import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
+import { errorCaptureOn, screenshotsOn, withDefaults, type Settings, type TunnelMode } from "../shared/settings";
 import { HELP } from "../shared/help";
 import type { ViewportOp, ViewportState } from "../background/viewport";
 
@@ -257,7 +257,7 @@ function Panel() {
         )}
         {view === "site" && (site ? <SiteSettings site={site} settings={s} tabId={tabId} /> : <div class="muted small">No website open</div>)}
         {view === "shortcuts" && <Shortcuts />}
-        {view === "settings" && <GeneralSettings settings={s} />}
+        {view === "settings" && <GeneralSettings settings={s} live={!!(snap.session && !snap.session.ended)} />}
         {!view && mainView()}
       </div>
     </div>
@@ -591,11 +591,28 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
           </button>
         </div>
       )}
-      {live && se.tunnel === "starting" && <div class="muted small">Opening the temporary link…</div>}
-      {live && se.tunnel === "down" && (
-        <div class="muted small">
-          {se.tunnelError?.startsWith("gave up") ? `The link couldn't be opened: ${se.tunnelError}` : `Reconnecting… ${se.tunnelError ?? ""}`}
+      {live && se.tunnel === "starting" && (
+        <div class="row between">
+          <span class="muted small">Opening the temporary link…</span>
+          <button class="btn" title="Switch to http://127.0.0.1 for local agents" onClick={() => rpc({ t: "useLocalLink" })}>
+            Use local link
+          </button>
         </div>
+      )}
+      {live && se.tunnel === "down" && (
+        <>
+          <div class="muted small">
+            {se.tunnelError?.startsWith("gave up") ? `The link couldn't be opened: ${se.tunnelError}` : `Reconnecting… ${se.tunnelError ?? ""}`}
+          </div>
+          <div class="row">
+            <button class="btn primary" onClick={() => rpc({ t: "useLocalLink" })}>
+              Use local link
+            </button>
+            <button class="btn" title="Switch to localhost.run over built-in SSH" onClick={() => rpc({ t: "switchTunnel", mode: "ssh" })}>
+              Try SSH tunnel
+            </button>
+          </div>
+        </>
       )}
       {live && link && (
         <>
@@ -877,21 +894,101 @@ function Shortcuts() {
   );
 }
 
-function GeneralSettings({ settings }: { settings: Settings }) {
+function GeneralSettings({ settings, live }: { settings: Settings; live: boolean }) {
   const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
+  const [cmd, setCmd] = useState(settings.tunnelCommand);
+  const [pubUrl, setPubUrl] = useState(settings.tunnelUrl);
+  useEffect(() => {
+    setCmd(settings.tunnelCommand);
+    setPubUrl(settings.tunnelUrl);
+  }, [settings.tunnelCommand, settings.tunnelUrl]);
+
   const check = (key: keyof Settings, label: string) => (
     <label class="opt check">
       <input type="checkbox" checked={!!settings[key]} onChange={(e) => set({ [key]: (e.target as HTMLInputElement).checked } as Partial<Settings>)} />
       {label}
     </label>
   );
+  const selectTunnel = (mode: TunnelMode) => {
+    void set({ tunnelMode: mode });
+    if (live && !settings.localOnly && mode !== "custom") {
+      void rpc({ t: "switchTunnel", mode });
+    }
+  };
+  const applyCustom = () => {
+    const command = cmd.trim();
+    const url = pubUrl.trim();
+    void set({ tunnelMode: "custom", tunnelCommand: command, tunnelUrl: url });
+    if (live && !settings.localOnly && command) {
+      void rpc({ t: "switchTunnel", mode: "custom", command, url });
+    }
+  };
   return (
     <section class="card page">
       {check("allowQuestions", "Agents may ask questions")}
       {check("notifyQuestions", "Desktop notification for questions")}
       {check("copyPromptOnStart", "Copy agent prompt on session start")}
       {check("screenshots", "Screenshots")}
-      {check("localOnly", "Local only (no tunnel; applies next session)")}
+      <label class="opt check">
+        <input
+          type="checkbox"
+          checked={!!settings.localOnly}
+          onChange={(e) => {
+            const on = (e.target as HTMLInputElement).checked;
+            void set({ localOnly: on });
+            if (live) {
+              if (on) void rpc({ t: "useLocalLink" });
+              else void rpc({ t: "switchTunnel", mode: settings.tunnelMode, command: settings.tunnelCommand, url: settings.tunnelUrl });
+            }
+          }}
+        />
+        Local only (127.0.0.1, no tunnel)
+      </label>
+      {!settings.localOnly && (
+        <>
+          <div class="opt">
+            <span>Tunnel</span>
+            <div class="seg" role="radiogroup" aria-label="Tunnel provider">
+              {([
+                ["cloudflare", "Cloudflare"],
+                ["ssh", "SSH"],
+                ["custom", "Custom"],
+              ] as const).map(([m, label]) => (
+                <button class="btn" aria-pressed={settings.tunnelMode === m} onClick={() => selectTunnel(m)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {settings.tunnelMode === "ssh" && (
+            <div class="small muted">Uses built-in SSH via localhost.run — zero account, avoids Cloudflare 429 limits.</div>
+          )}
+          {settings.tunnelMode === "custom" && (
+            <div class="editor" style={{ gap: "6px" }}>
+              <input
+                class="field"
+                type="text"
+                placeholder="Command, e.g. cloudflared tunnel run --token … or ssh -R 80:127.0.0.1:{port} …"
+                value={cmd}
+                onInput={(e) => setCmd((e.target as HTMLInputElement).value)}
+              />
+              <input
+                class="field"
+                type="text"
+                placeholder="Public URL (optional, e.g. https://fm.example.com for named tunnels)"
+                value={pubUrl}
+                onInput={(e) => setPubUrl((e.target as HTMLInputElement).value)}
+              />
+              <div class="row between">
+                <span class="small muted">Placeholders: <code>{"{port}"}</code>, <code>{"{target}"}</code></span>
+                <button class="btn primary" disabled={!cmd.trim()} onClick={applyCustom}>
+                  Apply
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
       <label class="opt">
         <span>Session idle timeout</span>
         <span class="row">
