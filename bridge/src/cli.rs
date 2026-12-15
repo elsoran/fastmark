@@ -35,7 +35,16 @@ fn exe_suffix() -> &'static str {
 
 fn self_exe() -> PathBuf {
     let p = env::current_exe().unwrap_or_else(|_| PathBuf::from("fastmark"));
-    fs::canonicalize(&p).unwrap_or(p)
+    let p = fs::canonicalize(&p).unwrap_or(p);
+    #[cfg(windows)]
+    {
+        if let Some(s) = p.to_str()
+            && let Some(stripped) = s.strip_prefix(r"\\?\")
+        {
+            return PathBuf::from(stripped);
+        }
+    }
+    p
 }
 
 fn cloudflared_path() -> String {
