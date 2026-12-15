@@ -14,6 +14,8 @@ export type MessageType =
   | "thread.append"
   | "session.state"
   | "settings.sync"
+  | "site.link"
+  | "site.rotate"
   | "keepalive";
 
 export interface Envelope<T = unknown> {
@@ -30,6 +32,12 @@ export interface BridgeSettings {
   retentionDays: number;
 }
 
+export interface SiteSession {
+  link: string;
+  prompt: string;
+  agentConnected: boolean;
+}
+
 export interface SessionState {
   sessionId: string;
   link: string;
@@ -43,6 +51,8 @@ export interface SessionState {
   reason?: string;
   /** A newer release, when one is out (checked at most once a day). */
   update?: { version: string; url: string };
+  /** Per-site unique secret links sharing the active tunnel. */
+  sites?: Record<string, SiteSession>;
 }
 
 export interface Requests {
@@ -54,6 +64,8 @@ export interface Requests {
   "blob.put": { name: string; data: string };
   "thread.append": { id: string; body: string };
   "settings.sync": BridgeSettings;
+  "site.link": { site: string };
+  "site.rotate": { site: string };
   keepalive: { active: boolean };
 }
 

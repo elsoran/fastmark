@@ -38,7 +38,9 @@ export type Request =
   | { t: "focusWidth" }
   | { t: "toast"; text: string }
   | { t: "focusItem"; tabId: number; id: string }
-  | { t: "copyPrompt" }
+  | { t: "copyPrompt"; site?: string }
+  | { t: "siteLink"; site: string }
+  | { t: "rotateSiteLink"; site: string }
   | { t: "shouldArm" };
 
 /** Service worker → content / pages (broadcast). */
