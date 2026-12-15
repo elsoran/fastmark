@@ -1,6 +1,6 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { STATUS_LABEL, tone, now, type Item } from "../shared/item";
+import { STATUS_LABEL, recommendedChoiceIndex, tone, now, type Item } from "../shared/item";
 import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor, shortLabel, usefulTarget } from "./context";
 import { EditorBox } from "./editor";
@@ -114,7 +114,7 @@ export function App({ store }: { store: Store }) {
       {s.mode === "draw" && <DrawLayer store={store} />}
       <TextLayer store={store} />
       <ResizeHandle store={store} />
-      {s.deviceBar && <DeviceBar store={store} />}
+      <DeviceBar store={store} />
       {s.draft && <Composer store={store} />}
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
@@ -284,35 +284,71 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
     else close();
   };
 
+  const hasThread = item.thread.length > 0;
+  const hasRes = !!item.resolution;
   const head = (
-    <>
-      <div>{item.comment}</div>
-      {item.thread.length > 0 && (
-        <div class="thread">
-          {item.thread.map((m) => (
-            <div class={`msg ${m.author}`}>
-              <div class="who">{m.author === "agent" ? (m.kind === "question" ? "Agent asks" : "Agent") : "You"}</div>
-              {m.body}
+    <div class="tl">
+      <div class="tl-row">
+        <div class="tl-gutter">
+          <span class="tl-avatar">Y</span>
+          {(hasThread || hasRes) && <span class="tl-stem" />}
+        </div>
+        <div class="tl-content">
+          <div class="tl-top">
+            <span class="tl-name">You</span>
+          </div>
+          <div class="tl-text">{item.comment}</div>
+        </div>
+      </div>
+      {item.thread.map((m, idx) => {
+        const isLast = idx === item.thread.length - 1 && !hasRes;
+        const isAgent = m.author === "agent";
+        const isAsk = isAgent && m.kind === "question";
+        const recIdx = m.choices ? recommendedChoiceIndex(m.choices) : -1;
+        return (
+          <div class="tl-row">
+            <div class="tl-gutter">
+              <span class={`tl-avatar${isAsk ? " agent-needs" : ""}`}>{isAgent ? "A" : "Y"}</span>
+              {!isLast && <span class="tl-stem" />}
+            </div>
+            <div class="tl-content">
+              <div class="tl-top">
+                <span class={`tl-name${isAsk ? " needs" : ""}`}>{isAgent ? (isAsk ? "Agent asks" : "Agent") : "You"}</span>
+              </div>
+              <div class="tl-text">{m.body}</div>
               {m.choices && m.choices.length > 0 && question && (
-                <div class="row" style={{ marginTop: "4px" }}>
-                  {m.choices.map((c) => (
-                    <button class="btn chip" onClick={() => rpc({ t: "reply", id: item.id, body: c })}>
+                <div class="tl-actions">
+                  {m.choices.map((c, ci) => (
+                    <button
+                      class={`btn${ci === recIdx ? " primary" : ""}`}
+                      onClick={() => {
+                        rpc({ t: "reply", id: item.id, body: c });
+                        close();
+                      }}
+                    >
                       {c}
                     </button>
                   ))}
                 </div>
               )}
             </div>
-          ))}
-        </div>
-      )}
+          </div>
+        );
+      })}
       {item.resolution && (
-        <div class="resolution">
-          <div class="who meta">Agent's summary</div>
-          {item.resolution.summary}
+        <div class="tl-row">
+          <div class="tl-gutter">
+            <span class="tl-avatar agent-ok">A</span>
+          </div>
+          <div class="tl-content">
+            <div class="tl-top">
+              <span class="tl-name ok">Agent resolved</span>
+            </div>
+            <div class="tl-text">{item.resolution.summary}</div>
+          </div>
         </div>
       )}
-    </>
+    </div>
   );
   const status = item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status];
 
@@ -387,15 +423,6 @@ function Toolbar({ store }: { store: Store }) {
           {ICON(m.icon)}
         </button>
       ))}
-      <button
-        class="btn icon"
-        aria-pressed={s.deviceBar}
-        aria-label="Viewport sizes"
-        title="Viewport sizes (W)"
-        onClick={() => store.set({ deviceBar: !s.deviceBar })}
-      >
-        {ICON(VIEWPORT)}
-      </button>
       {status && <span class="label">{status}</span>}
     </div>
   );
@@ -463,29 +490,24 @@ function ResizeHandle({ store }: { store: Store }) {
   );
 }
 
-/** The toolbar's three device presets (CSS px). */
+/** The always-on device bar's three width presets (CSS px). */
 export const DEVICE_PRESETS = [
-  { label: "Mobile", width: 375, height: 667, device: true },
-  { label: "Tablet", width: 768, height: 1024, device: true },
-  { label: "Desktop", width: 1280, height: 800, device: false },
+  { label: "Mobile", width: 375, device: true, icon: "M7 3h10a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 17 21H7a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 7 3zM11 18h2" },
+  { label: "Tablet", width: 768, device: true, icon: "M4.5 4h15a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4zM11 17h2" },
+  { label: "Desktop", width: 1280, device: false, icon: "M3 5h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 20h8M12 17v3" },
 ] as const;
 
-const VIEWPORT = "M3 5h13v10H3zM7 19h5M9.5 15v4M18 9h3v10h-3z";
-const ROTATE = "M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4";
-const TOUCH = "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2";
 const RESET = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5";
-const CLOSE = "M6 6l12 12M18 6L6 18";
 
 /**
- * The viewport toolbar (ARCHITECTURE.md: Viewport), like a browser's device toolbar: three
- * presets, width × height, device mode, rotate and reset. Sizes are emulated
- * inside the tab and scaled to fit; the window is never resized.
+ * Compact always-on viewport bar: icon presets (Mobile, Tablet, Desktop),
+ * custom width input, and reset. Sizes emulate inside the tab without resizing
+ * the browser window.
  */
 function DeviceBar({ store }: { store: Store }) {
   const s = useStore(store);
   const vp = s.vp;
   const w = useRef<HTMLInputElement>(null);
-  const h = useRef<HTMLInputElement>(null);
   const [, redraw] = useState(0);
   useEffect(() => {
     const onResize = () => redraw((n) => n + 1);
@@ -493,79 +515,55 @@ function DeviceBar({ store }: { store: Store }) {
     return () => removeEventListener("resize", onResize);
   }, []);
   const width = vp.emulated && vp.width ? vp.width : Math.round(innerWidth);
-  const height = vp.emulated && vp.height ? vp.height : Math.round(innerHeight);
-  const heightText = vp.emulated && !vp.fixedHeight ? "" : String(height);
-  // Show the current size unless the user is typing in that field.
   useLayoutEffect(() => {
     const active = store.root?.activeElement;
     if (w.current && active !== w.current) w.current.value = String(width);
-    if (h.current && active !== h.current) h.current.value = heightText;
   });
   const inner = () => ({ width: innerWidth, height: innerHeight });
-  const set = (op: { width: number; height?: number | null; device?: boolean }) => viewport(store, { kind: "set", ...op, inner: inner() });
+  const set = (op: { width: number; device?: boolean }) => viewport(store, { kind: "set", width: op.width, height: null, device: op.device, inner: inner() });
   const apply = () => {
     const nw = Number(w.current?.value);
-    const raw = h.current?.value.trim() ?? "";
-    const nh = raw === "" ? null : Number(raw);
-    if (!Number.isFinite(nw) || nw <= 0 || (nh !== null && (!Number.isFinite(nh) || nh <= 0))) return;
-    set({ width: nw, height: nh });
+    if (!Number.isFinite(nw) || nw <= 0) return;
+    set({ width: nw });
   };
-  const field = (ref: typeof w, label: string, placeholder?: string) => (
-    <input
-      ref={ref}
-      class="field"
-      type="number"
-      min={200}
-      max={4000}
-      placeholder={placeholder}
-      data-fastmark-field
-      aria-label={label}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          apply();
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          const el = e.currentTarget as HTMLInputElement;
-          el.blur();
-          redraw((n) => n + 1);
-        }
-      }}
-    />
-  );
-  const active = (p: (typeof DEVICE_PRESETS)[number]) => vp.emulated && vp.width === p.width && vp.height === p.height && vp.fixedHeight;
+  const active = (p: (typeof DEVICE_PRESETS)[number]) => vp.emulated && vp.width === p.width;
   return (
-    <div class="device-bar surface" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
+    <div class="device-bar surface markup" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
       {DEVICE_PRESETS.map((p) => (
-        <button class="btn" aria-pressed={!!active(p)} title={`${p.width} × ${p.height}`} onClick={() => set(p)}>
-          {p.label}
+        <button class="btn icon" aria-label={p.label} aria-pressed={!!active(p)} title={`${p.label} (${p.width}px)`} onClick={() => set({ width: p.width, device: p.device })}>
+          {ICON(p.icon)}
         </button>
       ))}
       <span class="sep" />
-      {field(w, "Width")}
-      <span class="meta">×</span>
-      {field(h, "Height", "fill")}
+      <label class="vp-w" title="Custom viewport width (W)">
+        <input
+          ref={w}
+          type="number"
+          min={200}
+          max={4000}
+          data-fastmark-field
+          aria-label="Width"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              apply();
+              (e.currentTarget as HTMLInputElement).blur();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              (e.currentTarget as HTMLInputElement).blur();
+              redraw((n) => n + 1);
+            }
+          }}
+        />
+        <span>px</span>
+      </label>
       {vp.emulated && vp.scale !== undefined && vp.scale < 1 && <span class="meta">{Math.round(vp.scale * 100)}%</span>}
-      <span class="sep" />
-      <button
-        class="btn icon"
-        aria-label="Device mode"
-        title="Device mode: pixel ratio, touch and mobile layout"
-        aria-pressed={vp.emulated && vp.mobile}
-        onClick={() => set({ width, device: !(vp.emulated && vp.mobile) })}
-      >
-        {ICON(TOUCH)}
-      </button>
-      <button class="btn icon" aria-label="Rotate" title="Rotate (swap width and height)" onClick={() => viewport(store, { kind: "swap", inner: inner() })}>
-        {ICON(ROTATE)}
-      </button>
-      <button class="btn icon" aria-label="Reset" title="Back to the tab's own size" disabled={!vp.emulated} onClick={() => viewport(store, { kind: "viewportRestore", inner: inner() })}>
-        {ICON(RESET)}
-      </button>
-      <button class="btn icon" aria-label="Close viewport toolbar" title="Close (the size stays)" onClick={() => store.set({ deviceBar: false })}>
-        {ICON(CLOSE)}
-      </button>
+      {vp.emulated && (
+        <button class="btn icon" aria-label="Reset" title="Reset to tab width (0)" onClick={() => viewport(store, { kind: "viewportRestore", inner: inner() })}>
+          {ICON(RESET)}
+        </button>
+      )}
     </div>
   );
 }

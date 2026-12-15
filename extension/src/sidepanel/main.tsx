@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
 import { InstallApp } from "../ui/install";
-import { STATUS_LABEL, sortForList, tone, type Item } from "../shared/item";
+import { STATUS_LABEL, recommendedChoiceIndex, sortForList, tone, type Item } from "../shared/item";
 import type { Broadcast, PanelMessage, Request, Snapshot } from "../shared/messages";
 import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
 import { HELP } from "../shared/help";
@@ -268,15 +268,16 @@ function isConnected(snap: Snapshot): boolean {
   return !!se && !se.ended && !!se.link && se.tunnel !== "down" && se.tunnel !== "starting";
 }
 
-/** The connected session as a status dot; hovering (or clicking) shows the full card. */
+/** Labeled session status pill; clicking (or hovering) shows the session & agent prompt card. */
 function SessionIndicator({ snap }: { snap: Snapshot }) {
   const [open, setOpen] = useState(false);
   const se = snap.session!;
   const label = se.agentConnected ? "Agent connected" : "Waiting for agent";
+  const text = se.agentConnected ? "Connected" : "Copy link";
   return (
     <span class="session-ind" data-open={open ? "" : undefined} onMouseLeave={() => setOpen(false)}>
       <button
-        class={`btn ind-btn${se.agentConnected ? " on" : ""}`}
+        class={`btn session-pill${se.agentConnected ? " on" : ""}`}
         data-testid="session-indicator"
         aria-label={`Review session: ${label}`}
         aria-expanded={open}
@@ -284,6 +285,10 @@ function SessionIndicator({ snap }: { snap: Snapshot }) {
         onClick={() => setOpen((o) => !o)}
       >
         <span class="dot" />
+        <span>{text}</span>
+        <svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.5 6.5L8 10l3.5-3.5" />
+        </svg>
         {se.update && <span class="badge" aria-label="Update available" />}
       </button>
       <div class="session-pop">
@@ -377,108 +382,149 @@ function ItemCard({ item, tabId }: { item: Item; tabId?: number }) {
     await rpc({ t: "reply", id: item.id, body });
     if (reply.current) reply.current.value = "";
   };
+  const canReply = ["sent", "claimed", "needs_input", "reopened"].includes(item.status);
+  const hasThread = item.thread.length > 0;
+  const hasRes = !!item.resolution;
+  const statusLabel = item.status === "claimed" ? "Working" : STATUS_LABEL[item.status];
+  const loc = `${item.kind} · ${new URL(item.url).pathname}`;
+
+  const inlineReply = canReply && (
+    <div class="tl-reply" onClick={(e) => e.stopPropagation()}>
+      <textarea
+        ref={reply}
+        class="field"
+        rows={1}
+        placeholder={item.status === "needs_input" ? "Or type a reply…" : "Note for the agent…"}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            send();
+          }
+        }}
+      />
+    </div>
+  );
+
   return (
     <div
-      class={`card item tone-${tone(item.status)}`}
+      class={`thread-item tone-${tone(item.status)}`}
       data-item={item.id}
       onClick={() => tabId !== undefined && rpc({ t: "focusItem", tabId, id: item.id })}
     >
-      <div class="row between small">
-        <span class="status-pill">
-          <span class="dot" /> {item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status]}
-        </span>
-        <span class="muted">
-          {item.kind} · {new URL(item.url).pathname}
-        </span>
+      <div class="tl-row">
+        <div class="tl-gutter">
+          <span class="tl-avatar">Y</span>
+          {(hasThread || hasRes) && <span class="tl-stem" />}
+        </div>
+        <div class="tl-content">
+          <div class="tl-top">
+            <span class="tl-name">You</span>
+            {!hasThread && !hasRes ? (
+              <span class="status-pill">
+                <span class="dot" /> {statusLabel}
+              </span>
+            ) : (
+              <span class="tl-loc">{loc}</span>
+            )}
+          </div>
+          <div class="tl-text">{item.comment}</div>
+          {!hasThread && !hasRes && inlineReply}
+        </div>
       </div>
-      <div class="comment">{item.comment}</div>
-      {item.thread.length > 0 && (
-        <div class="thread">
-          {item.thread.map((m) => (
-            <div class={`msg ${m.author}`}>
-              <div class="small muted">{m.author === "agent" ? (m.kind === "question" ? "Agent asks" : "Agent") : "You"}</div>
-              {m.body}
-              {m.choices && item.status === "needs_input" && (
-                <div class="row">
-                  {m.choices.map((c) => (
+
+      {item.thread.map((m, idx) => {
+        const isLast = idx === item.thread.length - 1 && !hasRes;
+        const isAgent = m.author === "agent";
+        const isAsk = isAgent && m.kind === "question";
+        const recIdx = m.choices ? recommendedChoiceIndex(m.choices) : -1;
+        return (
+          <div class="tl-row">
+            <div class="tl-gutter">
+              <span class={`tl-avatar${isAsk ? " agent-needs" : ""}`}>{isAgent ? "A" : "Y"}</span>
+              {!isLast && <span class="tl-stem" />}
+            </div>
+            <div class="tl-content">
+              <div class="tl-top">
+                <span class={`tl-name${isAsk ? " needs" : ""}`}>{isAgent ? (isAsk ? "Agent asks" : "Agent") : "You"}</span>
+                {isLast && (
+                  <span class="status-pill">
+                    <span class="dot" /> {statusLabel}
+                  </span>
+                )}
+              </div>
+              <div class="tl-text">{m.body}</div>
+              {m.choices && m.choices.length > 0 && item.status === "needs_input" && (
+                <div class="tl-actions" onClick={(e) => e.stopPropagation()}>
+                  {m.choices.map((c, ci) => (
                     <button
-                      class="btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        rpc({ t: "reply", id: item.id, body: c });
-                      }}
+                      class={`btn${ci === recIdx ? " primary" : ""}`}
+                      onClick={() => rpc({ t: "reply", id: item.id, body: c })}
                     >
                       {c}
                     </button>
                   ))}
                 </div>
               )}
+              {isLast && inlineReply}
             </div>
-          ))}
-        </div>
-      )}
-      {item.resolution && <div class="resolution">{item.resolution.summary}</div>}
-      {["sent", "claimed", "needs_input", "reopened"].includes(item.status) && (
-        <div class="editor" onClick={(e) => e.stopPropagation()}>
-          <textarea
-            ref={reply}
-            class="field"
-            rows={2}
-            placeholder={item.status === "needs_input" ? "Answer the agent" : "Note for the agent"}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
-          />
-          <div class="row end">
-            <span class="small muted hint">Shift+↵ new line</span>
-            <button class="btn primary" onClick={send}>
-              Send <kbd>↵</kbd>
-            </button>
           </div>
-        </div>
-      )}
-      {item.status === "resolved" && (
-        <div class="row" onClick={(e) => e.stopPropagation()}>
-          {reopen ? (
-            <div class="editor">
-              <textarea
-                ref={note}
-                class="field"
-                rows={2}
-                placeholder="What's still wrong? (optional)"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    rpc({ t: "reopen", id: item.id, note: note.current?.value });
-                  } else if (e.key === "Escape") {
-                    e.preventDefault();
-                    setReopen(false);
-                  }
-                }}
-              />
-              <div class="row end">
-                <span class="small muted hint">Shift+↵ new line</span>
-                <button class="btn" onClick={() => setReopen(false)}>
-                  Cancel <kbd>Esc</kbd>
-                </button>
-                <button class="btn primary" onClick={() => rpc({ t: "reopen", id: item.id, note: note.current?.value })}>
-                  Reopen <kbd>↵</kbd>
-                </button>
-              </div>
+        );
+      })}
+
+      {item.resolution && (
+        <div class="tl-row">
+          <div class="tl-gutter">
+            <span class="tl-avatar agent-ok">A</span>
+          </div>
+          <div class="tl-content">
+            <div class="tl-top">
+              <span class="tl-name ok">Agent resolved</span>
+              <span class="status-pill">
+                <span class="dot" /> Resolved
+              </span>
             </div>
-          ) : (
-            <>
-              <button class="btn primary" onClick={() => rpc({ t: "accept", id: item.id })}>
-                Accept
-              </button>
-              <button class="btn" onClick={() => setReopen(true)}>
-                Reopen
-              </button>
-            </>
-          )}
+            <div class="tl-text">{item.resolution.summary}</div>
+            {item.status === "resolved" && (
+              <div class="tl-actions" onClick={(e) => e.stopPropagation()}>
+                {reopen ? (
+                  <div class="editor">
+                    <textarea
+                      ref={note}
+                      class="field"
+                      rows={2}
+                      placeholder="What's still wrong? (optional)"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          rpc({ t: "reopen", id: item.id, note: note.current?.value });
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          setReopen(false);
+                        }
+                      }}
+                    />
+                    <div class="row end">
+                      <button class="btn" onClick={() => setReopen(false)}>
+                        Cancel
+                      </button>
+                      <button class="btn primary" onClick={() => rpc({ t: "reopen", id: item.id, note: note.current?.value })}>
+                        Reopen
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <button class="btn primary" onClick={() => rpc({ t: "accept", id: item.id })}>
+                      Accept
+                    </button>
+                    <button class="btn" onClick={() => setReopen(true)}>
+                      Reopen
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

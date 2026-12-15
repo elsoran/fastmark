@@ -116,7 +116,7 @@ export const themeCSS = /* css */ `
   font: 400 13px/1.45 var(--font-sans);
 }
 
-/* Tactile architectural button */
+/* Unified architectural button system: secondary (.btn) + inverse primary (.btn.primary) */
 .btn {
   all: unset;
   box-sizing: border-box;
@@ -125,37 +125,39 @@ export const themeCSS = /* css */ `
   justify-content: center;
   gap: 6px;
   min-height: 28px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: var(--r-md);
-  background: transparent;
+  background: var(--bg-layer-2);
+  border: 0.5px solid var(--border);
   color: var(--text);
-  font: 500 12.5px/1 var(--font-sans);
+  font: 500 12px/1 var(--font-sans);
   letter-spacing: -0.005em;
   cursor: pointer;
   user-select: none;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease);
 }
-.btn:hover:not([disabled]) { background: var(--hover); }
+.btn:hover:not([disabled]) { background: var(--bg-layer-3); border-color: var(--border-strong); }
 .btn:active:not([disabled]) { background: var(--active); }
 .btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-focus); }
 
-.btn.subtle {
-  background: var(--bg-layer-2);
-  box-shadow: var(--elev-btn);
+.btn.icon {
+  background: transparent;
+  border-color: transparent;
 }
-.btn.subtle:hover:not([disabled]) { background: var(--bg-layer-3); }
+.btn.icon:hover:not([disabled]) { background: var(--hover); border-color: transparent; }
 
 .btn[aria-pressed="true"], .btn.lit {
   background: var(--accent-wash);
   color: var(--accent-ink);
-  box-shadow: inset 0 0 0 1px var(--accent-rim);
+  border-color: var(--accent-rim);
 }
 .btn.primary {
   background: var(--bg-inverse);
   color: var(--text-inverse);
+  border-color: transparent;
   box-shadow: var(--elev-btn);
 }
-.btn.primary:hover:not([disabled]) { opacity: 0.9; }
+.btn.primary:hover:not([disabled]) { background: var(--bg-inverse); border-color: transparent; opacity: 0.9; }
 .btn.primary:active:not([disabled]) { opacity: 0.82; }
 .btn.primary kbd {
   background: color-mix(in srgb, var(--text-inverse) 16%, transparent);
@@ -163,11 +165,6 @@ export const themeCSS = /* css */ `
   color: var(--text-inverse);
   opacity: 0.85;
 }
-.btn.accent {
-  background: var(--accent);
-  color: #ffffff;
-}
-.btn.accent:hover:not([disabled]) { opacity: 0.92; }
 .btn[disabled] { opacity: 0.42; cursor: default; }
 
 /* Physical monospace keycap */
