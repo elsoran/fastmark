@@ -25,14 +25,12 @@ export interface Env {
 
 let built = false;
 export function buildAll(): { bridge: string; stub: string; ext: string } {
-  const bin = path.join(os.tmpdir(), "fastmark-e2e-bin");
-  const bridge = path.join(bin, `fastmark${exe}`);
-  const stub = path.join(bin, `tunnelstub${exe}`);
+  const target = path.join(repo, "bridge", "target", "debug");
+  const bridge = path.join(target, `fastmark${exe}`);
+  const stub = path.join(target, `tunnelstub${exe}`);
   const ext = path.join(repo, "extension", "dist");
   if (!built && !process.env.E2E_SKIP_BUILD) {
-    fs.mkdirSync(bin, { recursive: true });
-    execFileSync("go", ["build", "-o", bridge, "./cmd/fastmark"], { cwd: path.join(repo, "bridge"), stdio: "inherit" });
-    execFileSync("go", ["build", "-o", stub, "./cmd/tunnelstub"], { cwd: path.join(repo, "bridge"), stdio: "inherit" });
+    execFileSync("cargo", ["build", "--bins"], { cwd: path.join(repo, "bridge"), stdio: "inherit" });
     execFileSync("npm", ["run", "build:e2e"], { cwd: path.join(repo, "extension"), stdio: "inherit", shell: process.platform === "win32" });
     built = true;
   }
@@ -93,8 +91,8 @@ function register(udd: string, bridge: string, extensionId = EXTENSION_ID): void
 
 export async function launch(opts: { extensionId?: string; settings?: Record<string, unknown>; env?: Record<string, string>; register?: boolean } = {}): Promise<Env> {
   const { bridge, stub, ext } = buildAll();
-  const udd = fs.mkdtempSync(path.join(os.tmpdir(), "gm-udd-"));
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "gm-home-"));
+  const udd = fs.mkdtempSync(path.join(os.tmpdir(), "fm-udd-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "fm-home-"));
   if (opts.register === false) unregister(udd);
   else register(udd, bridge, opts.extensionId);
   const fixtures = await serveFixtures();

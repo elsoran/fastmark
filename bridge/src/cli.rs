@@ -1,0 +1,591 @@
+//! Fastmark CLI and native messaging host entry point.
+
+use crate::host::{self, Config, Runtime, State};
+use crate::install::{self, Env};
+use crate::tunnel;
+use crate::update;
+use serde::Deserialize;
+use std::env;
+use std::fs;
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+use time::OffsetDateTime;
+use tokio::sync::watch;
+
+pub fn home_dir() -> PathBuf {
+    if let Ok(h) = env::var("FASTMARK_HOME")
+        && !h.is_empty()
+    {
+        return PathBuf::from(h);
+    }
+    if cfg!(windows) {
+        return PathBuf::from(env::var("LOCALAPPDATA").unwrap_or_default()).join("Fastmark");
+    }
+    install::user_home_dir()
+        .unwrap_or_default()
+        .join(".fastmark")
+}
+
+fn exe_suffix() -> &'static str {
+    if cfg!(windows) { ".exe" } else { "" }
+}
+
+fn self_exe() -> PathBuf {
+    let p = env::current_exe().unwrap_or_else(|_| PathBuf::from("fastmark"));
+    fs::canonicalize(&p).unwrap_or(p)
+}
+
+fn cloudflared_path() -> String {
+    if let Ok(p) = env::var("FASTMARK_CLOUDFLARED")
+        && !p.is_empty()
+    {
+        return p;
+    }
+    self_exe()
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(format!("cloudflared{}", exe_suffix()))
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn extension_ids() -> Vec<String> {
+    if let Ok(extra) = env::var("FASTMARK_EXTENSION_ID")
+        && !extra.is_empty()
+    {
+        return extra
+            .split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    vec![crate::DEFAULT_EXTENSION_ID.to_owned()]
+}
+
+pub async fn main_async(args: Vec<String>) -> i32 {
+    if let Some(first) = args.first()
+        && first.starts_with("chrome-extension://")
+    {
+        return run_host(first.clone()).await;
+    }
+    let Some(cmd) = args.first().map(String::as_str) else {
+        print_usage(&mut io::stdout());
+        return 0;
+    };
+    match cmd {
+        "status" => status().await,
+        "quit" => quit().await,
+        "doctor" => doctor().await,
+        "install" => install_cmd(&args[1..]),
+        "uninstall" => uninstall_cmd(&args[1..]).await,
+        "update" => update_cmd(&args[1..]).await,
+        "version" | "--version" | "-v" => {
+            println!("fastmark {}", crate::VERSION);
+            0
+        }
+        "help" | "--help" | "-h" => {
+            print_usage(&mut io::stdout());
+            0
+        }
+        other => {
+            eprintln!("unknown command {other:?}\n");
+            print_usage(&mut io::stderr());
+            2
+        }
+    }
+}
+
+fn print_usage(w: &mut impl Write) {
+    let _ = write!(
+        w,
+        "fastmark: the Fastmark bridge. The browser extension starts it; you rarely need to.\n\
+\n\
+  fastmark status      show the current review session\n\
+  fastmark quit        end the current review session\n\
+  fastmark doctor      check the installation\n\
+  fastmark update      install the latest release (--prerelease / --stable)\n\
+  fastmark uninstall   remove the app, its data and browser registrations\n\
+  fastmark version\n"
+    );
+}
+
+async fn run_host(origin: String) -> i32 {
+    let allowed: Vec<String> = extension_ids()
+        .into_iter()
+        .map(|id| install::origin(&id))
+        .collect();
+    let home = home_dir();
+    let mut cfg = Config {
+        home: home.clone(),
+        cloudflared: cloudflared_path(),
+        allowed_origins: allowed,
+        origin,
+        version: crate::VERSION.to_owned(),
+        ..Default::default()
+    };
+
+    let home_for_upd = home.clone();
+    cfg.check_update = Some(Arc::new(move || {
+        let home = home_for_upd.clone();
+        Box::pin(async move {
+            cleanup_old();
+            let client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .build()
+                .ok()?;
+            update::check(&client, &home, crate::VERSION, OffsetDateTime::now_utc()).await
+        })
+    }));
+
+    if env::var("FASTMARK_TUNNEL_STUB").as_deref() == Ok("1") {
+        cfg.tunnel_matcher = Some(Arc::new(tunnel::find_stub_url));
+        cfg.probe_override = Some(Arc::new(|_| Box::pin(async { Ok(()) })));
+    }
+
+    let (stop_tx, stop_rx) = watch::channel(false);
+    tokio::spawn(async move {
+        wait_signal().await;
+        let _ = stop_tx.send(true);
+    });
+
+    match host::run(cfg, io::stdin(), io::stdout(), stop_rx).await {
+        Ok(reason) => {
+            eprintln!("fastmark: session ended ({reason})");
+            0
+        }
+        Err(e) => {
+            eprintln!("fastmark: bridge stopped: {e}");
+            1
+        }
+    }
+}
+
+async fn wait_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).expect("SIGTERM");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+fn read_runtime() -> Option<Runtime> {
+    let raw = fs::read(host::runtime_path(&home_dir())).ok()?;
+    serde_json::from_slice(&raw).ok()
+}
+
+async fn control(method: reqwest::Method, path: &str) -> Result<reqwest::Response, ()> {
+    let rt = read_runtime().ok_or(())?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| ())?;
+    let url = format!("http://127.0.0.1:{}{path}", rt.control_port);
+    client
+        .request(method, url)
+        .header("Authorization", format!("Bearer {}", rt.token))
+        .send()
+        .await
+        .map_err(|_| ())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusReply {
+    state: State,
+    open_items: usize,
+    pid: u32,
+}
+
+async fn status() -> i32 {
+    let Ok(resp) = control(reqwest::Method::GET, "/status").await else {
+        println!("No review session is running. Open the Fastmark extension to start one.");
+        return 1;
+    };
+    let Ok(st) = resp.json::<StatusReply>().await else {
+        println!("No review session is running. Open the Fastmark extension to start one.");
+        return 1;
+    };
+    println!("Session running (pid {})", st.pid);
+    if !st.state.link.is_empty() {
+        println!("Link:   {}", st.state.link);
+    }
+    println!("Tunnel: {}", st.state.tunnel);
+    if !st.state.tunnel_error.is_empty() {
+        println!("        {}", st.state.tunnel_error);
+    }
+    println!(
+        "Agent:  {}",
+        if st.state.agent_connected {
+            "connected"
+        } else {
+            "not connected yet"
+        }
+    );
+    println!("Open items: {}", st.open_items);
+    0
+}
+
+async fn quit() -> i32 {
+    if control(reqwest::Method::POST, "/quit").await.is_err() {
+        println!("No review session is running.");
+        return 0;
+    }
+    println!("Session ended. The link no longer works.");
+    0
+}
+
+fn print_check(ok: bool, label: &str, detail: &str) -> bool {
+    let mark = if ok { "ok  " } else { "FAIL" };
+    if detail.is_empty() {
+        println!("[{mark}] {label}");
+    } else {
+        println!("[{mark}] {label}: {detail}");
+    }
+    ok
+}
+
+async fn doctor() -> i32 {
+    let mut good = true;
+    let bin = self_exe();
+    println!("fastmark {} at {}", crate::VERSION, bin.display());
+
+    let cf = cloudflared_path();
+    let cf_res = Command::new(&cf).arg("--version").output();
+    match cf_res {
+        Ok(out) if out.status.success() => {
+            let line = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            good &= print_check(true, "cloudflared", &line);
+        }
+        Ok(out) => {
+            good &= print_check(
+                false,
+                "cloudflared",
+                &format!("exited with {} at {cf}", out.status),
+            );
+        }
+        Err(e) => {
+            good &= print_check(false, "cloudflared", &format!("not runnable at {cf} ({e})"));
+        }
+    }
+
+    let home = home_dir();
+    let dir_err = fs::create_dir_all(&home)
+        .and_then(|()| tempfile::NamedTempFile::new_in(&home).map(|_| ()))
+        .err();
+    good &= print_check(
+        dir_err.is_none(),
+        &format!("data directory {}", home.display()),
+        &dir_err.map(|e| e.to_string()).unwrap_or_default(),
+    );
+
+    let checks = install::inspect_all(&Env::default_env(), &bin, crate::DEFAULT_EXTENSION_ID);
+    if checks.is_empty() {
+        good &= print_check(false, "browsers", "no supported browser found");
+    }
+    let mut any_ext = false;
+    for c in &checks {
+        good &= print_check(
+            c.ok,
+            &format!("{} registration", c.browser.name),
+            &c.problem,
+        );
+        if install::has_extension(&c.browser, crate::DEFAULT_EXTENSION_ID) {
+            any_ext = true;
+        }
+    }
+    print_check(
+        any_ext,
+        "extension installed in a browser profile",
+        if any_ext {
+            ""
+        } else {
+            "not found (unpacked extensions are not detected)"
+        },
+    );
+
+    if control(reqwest::Method::GET, "/status").await.is_ok() {
+        print_check(true, "session", "running (see fastmark status)");
+    } else {
+        print_check(true, "session", "none running");
+    }
+
+    if !good {
+        println!("\nSome checks failed. Reinstalling the app usually fixes registration problems.");
+        return 1;
+    }
+    0
+}
+
+fn install_cmd(args: &[String]) -> i32 {
+    let mut ext_id = crate::DEFAULT_EXTENSION_ID.to_owned();
+    let mut zip_path: Option<PathBuf> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--extension-id" | "-extension-id" if i + 1 < args.len() => {
+                ext_id = args[i + 1].clone();
+                i += 2;
+            }
+            s if s.starts_with("--extension-id=") => {
+                ext_id = s["--extension-id=".len()..].to_owned();
+                i += 1;
+            }
+            "--extension-zip" | "-extension-zip" if i + 1 < args.len() => {
+                zip_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            s if s.starts_with("--extension-zip=") => {
+                zip_path = Some(PathBuf::from(&s["--extension-zip=".len()..]));
+                i += 1;
+            }
+            other => {
+                eprintln!("unknown install option {other:?}");
+                return 2;
+            }
+        }
+    }
+
+    if let Some(zp) = zip_path {
+        let dir = install::extension_dir(&home_dir());
+        if let Err(e) = install::unpack_extension(&zp, &dir) {
+            eprintln!("unpacking the extension: {e}");
+            return 1;
+        }
+        println!("Extension unpacked to {}", dir.display());
+    }
+
+    let results = match install::install_all(&Env::default_env(), &self_exe(), &ext_id) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    if results.is_empty() {
+        println!("No supported browser found (Chrome, Edge, Brave, Chromium, Vivaldi, Arc).");
+        return 3;
+    }
+    let mut failed = false;
+    let mut found = false;
+    for r in results {
+        if let Some(err) = r.err {
+            failed = true;
+            println!("{}: could not register ({err})", r.browser.name);
+        } else {
+            println!("{}: registered", r.browser.name);
+            found |= r.has_extension;
+        }
+    }
+    if failed {
+        return 1;
+    }
+    if !found {
+        // Exit code 4 tells the install script to open the store page.
+        return 4;
+    }
+    0
+}
+
+async fn uninstall_cmd(args: &[String]) -> i32 {
+    let yes = args.first().is_some_and(|a| a == "--yes" || a == "-y");
+    let home = home_dir();
+    if !yes {
+        print!(
+            "This removes the Fastmark app, its browser registrations and all saved items in {}.\nContinue? [y/N] ",
+            home.display()
+        );
+        let _ = io::stdout().flush();
+        let mut line = String::new();
+        let _ = io::stdin().lock().read_line(&mut line);
+        let a = line.trim().to_ascii_lowercase();
+        if a != "y" && a != "yes" {
+            println!("Cancelled.");
+            return 1;
+        }
+    }
+    if control(reqwest::Method::POST, "/quit").await.is_ok() {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let bin = self_exe();
+    let bin_dir = bin.parent().unwrap_or_else(|| Path::new("."));
+    for err in install::uninstall_all(&Env::default_env(), bin_dir) {
+        eprintln!("warning: {err}");
+    }
+    if let Err(e) = remove_all(&home, &bin) {
+        eprintln!("warning: {e}");
+    }
+    println!(
+        "Fastmark app removed. Remove the browser extension from the browser's extensions page."
+    );
+    0
+}
+
+async fn update_cmd(args: &[String]) -> i32 {
+    let mut pre = false;
+    let mut stable = false;
+    for a in args {
+        match a.as_str() {
+            "--prerelease" | "-prerelease" => pre = true,
+            "--stable" | "-stable" => stable = true,
+            other => {
+                eprintln!("unknown update option {other:?}");
+                return 2;
+            }
+        }
+    }
+    let home = home_dir();
+    if (pre || stable)
+        && let Err(e) = update::set_prerelease(&home, pre && !stable)
+    {
+        eprintln!("{e}");
+        return 1;
+    }
+
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(120))
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Couldn't initialize HTTP client: {e}");
+            return 1;
+        }
+    };
+    cleanup_old();
+
+    let rel = match update::latest(&client, update::prerelease(&home, crate::VERSION)).await {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Couldn't check for updates: {e}");
+            return 1;
+        }
+    };
+    if !update::newer(crate::VERSION, &rel.version) {
+        println!("Fastmark {} is up to date.", crate::VERSION);
+        return 0;
+    }
+    println!("Updating Fastmark {} to {}...", crate::VERSION, rel.version);
+    let tmp = match tempfile::Builder::new()
+        .prefix("fastmark-update-")
+        .tempdir()
+    {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    let base = update::download_base(&rel.version);
+    let bin = self_exe();
+    let allowed = bin
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(update::ALLOWED_SIGNERS);
+    let script = match update::prepare(&client, &base, &allowed, tmp.path()).await {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("Update stopped: {e}");
+            return 1;
+        }
+    };
+    if control(reqwest::Method::POST, "/quit").await.is_ok() {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let moved = move_aside_self(&bin);
+    let status = update::install_command(&script, &base).status();
+    match status {
+        Ok(st) if st.success() => {}
+        other => {
+            if moved && !bin.exists() {
+                let _ = fs::rename(old_path(&bin), &bin);
+            }
+            eprintln!("The install script failed: {other:?}");
+            return 1;
+        }
+    }
+    println!("Updated to {}.", rel.version);
+    let ext_dir = install::extension_dir(&home);
+    if ext_dir.join("manifest.json").is_file() {
+        println!(
+            "If you loaded the extension unpacked from {}, click Reload on Fastmark in your browser's extensions page.",
+            ext_dir.display()
+        );
+    }
+    0
+}
+
+fn old_path(bin: &Path) -> PathBuf {
+    let mut os = bin.as_os_str().to_os_string();
+    os.push(".old");
+    PathBuf::from(os)
+}
+
+fn move_aside_self(bin: &Path) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let old = old_path(bin);
+    let _ = fs::remove_file(&old);
+    fs::rename(bin, &old).is_ok()
+}
+
+fn cleanup_old() {
+    if cfg!(windows) {
+        let _ = fs::remove_file(old_path(&self_exe()));
+    }
+}
+
+#[cfg(windows)]
+fn remove_all(home: &Path, bin: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    match fs::remove_dir_all(home) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let b = bin.to_string_lossy().to_ascii_lowercase();
+            let h = home.to_string_lossy().to_ascii_lowercase();
+            if b.starts_with(&h) {
+                const DETACHED_PROCESS: u32 = 0x0000_0008;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                Command::new("cmd")
+                    .args([
+                        "/C",
+                        &format!(
+                            "ping -n 3 127.0.0.1 >NUL & rmdir /S /Q \"{}\"",
+                            home.display()
+                        ),
+                    ])
+                    .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+                    .spawn()?;
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn remove_all(home: &Path, _bin: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(home) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
