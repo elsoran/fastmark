@@ -1,32 +1,25 @@
 # Changelog
 
+## 1.0.0-rc.1
+
+- **Pure-Rust native bridge:** rewrote the bridge in Rust with zero C dependencies and no SQLite database — an in-memory `BTreeMap` backed by atomic `items/<id>.json` files and `blobs/<name>.png`. Release binary is ~2.7 MB with instant startup, native `rustls` DNS-safe tunnel probing, and a lean stateless Streamable HTTP MCP handler.
+- **Anomaly-inspired visual redesign:** retired the legacy Glass/Aero style, `backdrop-filter` blur, glossy bead icons, and runtime DOM contrast sampling. Replaced with crisp opaque neutral dark/light architectural surfaces, `0.5px` hairlines, sculpted multi-stop shadows, WCAG/CVD-tested three-material status roles, calm steel-blue accent, geometric Fastmark icons and SVG wordmark, and GPU-composited pin positioning (`translate3d`).
+- **Chrome Web Store v1 kit:** added `npm run build:cws` (omits `key` for store uploads), `store/` (`listing.md`, `privacy-policy.md`, `permissions.json`), and automated Chrome Web Store API v2 submission (`.github/release/publish-cws.sh`) on stable release tags.
+- **Release-candidate CI & local DX:** CI now runs on `v*-rc.*` tags and manual dispatch; added `npm run preview:ui` live HMR sandbox, `npm run dev` extension watcher, and one-command `scripts/dev.ps1` / `scripts/dev.sh` Chrome dev launchers.
+
 ## 0.1.2
 
-- Renamed from Glassmark to **Fastmark**: new app and CLI name, data folder, native host and repository. Existing installs need a fresh install of the app and extension.
-- Viewport sizes have a toolbar at the top (`W` or the toolbar button): Mobile, Tablet and Desktop presets, width × height, Device mode, Rotate and Reset. Size changes keep working after the browser pauses the extension in the background, and failures say why.
+- Renamed from Glassmark to **Fastmark**: new app and CLI name, data folder, native host and repository.
+- Viewport sizes have a toolbar at the top (`W` or the toolbar button): Mobile, Tablet and Desktop presets, width × height, Device mode, Rotate and Reset.
 - One editor box for every tool, notes and Reopen: same heading, field and Cancel / Save buttons.
 - Panel window: drag it anywhere, resize it, pin it so it opens by itself on that site, or dock it back on the right.
-- Panel: ✕ sits on the window bar, Batch/Live in the header, and a connected session shrinks to a status dot (hover for the prompt and End session). ☰ opens menu pages (This site, Shortcuts, Settings, Turn off) with a back arrow; Esc goes back.
-- Text mode works like Pick: hover any text (headings, labels, links, buttons), click it, and type; the page updates as you type.
-- Drawings stay on the element under them when the page moves or resizes, and disappear once their item is resolved.
-- A comment on empty space in a page-wide container goes to the nearest element, and its screenshot rings the click point.
-- The type chips (bug, copy, layout, style, question) are gone from the comment box; agents infer the type from the comment.
-- Blur boxes and the "Also hide in screenshots" setting are gone. Password fields are still hidden in screenshots.
-- Agents: resolved and accepted items stay readable; `wait` returns a cursor (`since=`) to catch up on missed updates, and each answer names its question; unknown query parameters get a clear error; the index lists status names and `?detail=full`.
-- Comments and picks skip empty full-screen overlay layers (modal masks) and use what is under them.
-- The toolbar and panel no longer blink when a mark is saved.
-- Tunnel restarts back off further (up to 5 minutes) and stop after 8 failed tries, to go easy on Cloudflare's free service.
-- `fastmark update --prerelease` follows prereleases. The installer unpacks the extension into a fixed folder, so after an update you only click Reload.
+- Text mode works like Pick: hover any text, click it, and type live.
+- Drawings stay anchored to the element under them and hide once resolved.
+- Agents: resolved and accepted items stay readable; `wait` returns a cursor (`since=`) and pairs replies with their question.
 
 ## 0.1.1
 
-- Update notice: while a session runs, the app checks GitHub once a day and the side panel says when a newer release is out. `fastmark update` installs it after checking its signature. Rerun the installer once to get this command.
-- Toolbar: modes are icon toggles; with none on, the page works as normal. The Mouse button, Send button and viewport size readout are gone (Send is in the panel and on `S`).
-- Shorter text in the panel, toasts and popovers.
-- Item details always show the full target selector, and selectors on deeply nested pages are much shorter.
-- Every item needs a comment, and item details label it `Comment:`.
-- Blur boxes no longer show their dashed outline in screenshots.
-- Shortcuts no longer fire while typing in Fastmark's own fields, the panel button opens the side panel, and viewport sizes render inside the tab instead of resizing the window.
+- Daily release check and `fastmark update`, shorter copy, icon mode toggles, required comments, shorter selectors.
 
 ## 0.1.0
 

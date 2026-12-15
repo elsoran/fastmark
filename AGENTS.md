@@ -1,95 +1,74 @@
 # AGENTS.md
 
-Onboarding for coding agents (and humans) working on this repository. Read this
-first, then the docs it points to for the part you are changing.
+Onboarding for coding agents and contributors working on Fastmark. Read this
+first, then `ARCHITECTURE.md` for the subsystem you are changing.
 
 ## What Fastmark is
 
 A Chrome MV3 extension for marking up live websites (comments, picks, drawings,
-text edits, viewport sizes, screenshots, browser errors), plus a small Go
-**bridge** that the extension starts through native messaging. The bridge stores
-the review items and publishes them to coding agents over plain HTTP and MCP,
-through a Cloudflare quick tunnel or a local-only link. Each review session gets
-a new secret and tunnel; both end with the session.
+text edits, viewport sizes, screenshots, browser errors), paired with a ~2.7 MB
+static pure-Rust native messaging **bridge** (`fastmark`). The bridge stores
+items as atomic JSON files + PNG blobs and publishes them to coding agents over
+plain HTTP and Streamable HTTP MCP through a Cloudflare quick tunnel or a
+local-only link.
 
-## Where things are
+## Repository layout
 
 | Path | What it holds |
 | --- | --- |
-| `ARCHITECTURE.md` | How Fastmark works and why. Behaviour must match it. |
-| `bridge/` | Go module `github.com/elsoran/fastmark/bridge` (Go 1.27). |
-| `bridge/cmd/fastmark` | The `fastmark` CLI and native messaging host. |
-| `bridge/cmd/tunnelstub` | Local stand-in for cloudflared, used by e2e tests. |
-| `bridge/internal/nm` | Native messaging framing (1 MB outgoing limit). |
-| `bridge/internal/host` | Host runtime; `contract_test.go` checks `protocol/` fixtures. |
-| `bridge/internal/session`, `tunnel` | Session lifecycle, idle timer, cloudflared and readiness probe. |
-| `bridge/internal/agentapi` | Agent HTTP API, Markdown views and the MCP endpoint. |
-| `bridge/internal/item`, `store` | Item model and SQLite store. |
-| `bridge/internal/install`, `cli` | Browser registration, install and uninstall. |
-| `extension/src/background` | Service worker: native port, capture, viewport control. |
-| `extension/src/content` | Overlay UI (Preact, closed shadow root), modes, evidence. |
-| `extension/src/main-world` | Error collector injected into the page. |
+| `ARCHITECTURE.md` | Specification and design rationale. Behaviour must match it. |
+| `bridge/` | Rust crate `fastmark` (binaries: `fastmark` and `tunnelstub`). |
+| `bridge/src/nm.rs` | Native messaging framing (1 MiB outgoing cap). |
+| `bridge/src/item.rs`, `store.rs` | Item model and pure-Rust atomic JSON + PNG blob store. |
+| `bridge/src/session.rs` | Session lifecycle, idle timer, wait cursor feed. |
+| `bridge/src/agentapi.rs`, `markdown.rs`, `mcp.rs` | Agent HTTP API, Markdown views, stateless Streamable HTTP MCP. |
+| `bridge/src/tunnel.rs` | `cloudflared` supervisor and `1.1.1.1` DNS-safe readiness probe. |
+| `bridge/src/host.rs` | Native host runtime, loopback control API, protocol fixture contract tests. |
+| `bridge/src/install.rs`, `update.rs`, `cli.rs` | Browser registration, extension zip unpacking, signed updates, CLI. |
+| `extension/src/ui` | Anomaly-inspired design tokens (`theme.css.ts`, `page.css.ts`) and install block. |
+| `extension/src/content` | Overlay UI (Preact, closed shadow root), modes, evidence, framed panel. |
+| `extension/src/background` | Service worker: native port, screenshots, viewport emulation. |
 | `extension/src/sidepanel`, `welcome`, `permit`, `offscreen` | Extension pages. |
-| `extension/src/shared` | Types and messages shared across the extension. |
+| `extension/preview` | Live Vite HMR UI sandbox (`npm run preview:ui`). |
 | `protocol/fixtures` | One JSON file per extension ⇄ bridge message. |
-| `e2e/` | Playwright end-to-end tests with a real Chrome and the real bridge. |
-| `install/` | `install.sh`, `install.ps1` and the pinned cloudflared version. |
+| `e2e/` | Playwright end-to-end tests with Chrome for Testing and the Rust bridge. |
+| `install/` | `install.sh`, `install.ps1`, pinned `cloudflared` version. |
+| `store/` | Chrome Web Store listing, privacy policy, and permission justifications. |
+| `scripts/` | `dev.ps1` and `dev.sh` one-command local dev launchers. |
 
-## Checks (the same ones CI runs)
+## Local checks
 
 ```sh
-# Bridge
+# Rust bridge
 cd bridge
-test -z "$(gofmt -l .)"
-go vet ./...
-go test -race -count=1 ./...
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
+cargo build --release --bin fastmark
 
 # Extension
 cd extension
 npm ci
-npm run lint && npm run typecheck && npm test && npm run build
+npm run lint && npm run typecheck && npm test && npm run build && npm run build:cws
 
 # End to end (needs Chrome for Testing; set CHROME to its binary)
 cd e2e
 npm ci
-npx playwright test            # on headless Linux: xvfb-run -a npx playwright test
+npx playwright test
 ```
 
-The e2e suite builds the bridge and an e2e build of the extension, registers the
-bridge with a temporary browser profile, and uses `tunnelstub` instead of
-Cloudflare. Set `E2E_SKIP_BUILD=1` to reuse an existing build and `HEADED=1` to
-watch. Tests that need the public internet skip themselves when offline.
+## Fast local iteration
 
-Actions minutes are limited, so run these checks locally before pushing. CI runs
-on pull requests to main that change code, on Linux only; the macOS and Windows
-runs are started by hand before a release (`gh workflow run ci --ref main`).
-Pushes to main and docs-only changes don't run CI.
+- `cd extension && npm run preview:ui` — live HMR sandbox of overlay, pins, editor, viewport bar, and panel in dark/light mode.
+- `./scripts/dev.sh` or `.\scripts\dev.ps1` — builds Rust bridge + `tunnelstub`, watches `extension/src`, registers native messaging in a temp Chrome profile with `FASTMARK_TUNNEL_STUB=1`, and opens Chrome on the test fixture page.
 
 ## Rules
 
-- **Architecture first.** If a change alters behaviour, update
-  `ARCHITECTURE.md` in the same change; when the reason isn't obvious, say why.
-- **Protocol changes:** edit the fixture in `protocol/fixtures` first, then make
-  both the Go and the TypeScript contract tests pass.
-- **Security-sensitive code:** the session secret, the `Origin` check, the
-  wrong-secret rate limit, `<page>` fencing of page-derived text, and pixelated
-  password fields in screenshots all protect reviewers. Don't weaken them, and add a test when you touch them.
-- **Cross-platform:** code must work on macOS, Linux and Windows. Line endings
-  are LF (CRLF only for `*.ps1`), enforced by `.gitattributes`.
-- **Dependencies:** keep them few. The bridge is a single static Go binary with
-  no runtime; don't add Node or other runtimes to it.
-- **No personal data:** no personal or company names, email addresses, local
-  paths, tokens or session links in code, docs, tests, fixtures or commit
-  messages. Use example values such as `example.com`.
-- **Commits:** small, one change each, imperative subject ("Add …", "Fix …").
-  Don't add co-author or tool trailers.
-- **Releases** are made by the maintainer by pushing a `v*` tag; don't edit
-  `.github/workflows/release.yml` or the signing steps without being asked.
-- **License:** MIT. Only add code and assets that are compatible with it.
-
-## Testing the product by hand
-
-`cd extension && npm run build:dev` builds an unpacked extension with an open
-shadow root for inspection. `go build ./cmd/fastmark` in `bridge/` builds the
-app; `fastmark install` (what the install scripts run) registers it with your browsers. See the README for
-sessions, keys and handing off to an agent.
+- **Direct to `main`, CI on release candidates.** Verify all checks locally before pushing to `main`. CI triggers automatically on `v*-rc.*` tags and manual dispatch; `v*` tags publish releases.
+- **Architecture first.** If a change alters behaviour, update `ARCHITECTURE.md` in the same commit.
+- **Protocol changes:** update `protocol/fixtures` first, then keep both Rust (`bridge/src/host.rs`) and TypeScript (`extension/test/contract.test.ts`) contract tests green.
+- **Security-sensitive code:** constant-time session secret and origin checks, wrong-secret rate limit, `Origin` header rejection, `<page>` fencing, and pixelated password fields must never be weakened.
+- **Dependencies:** keep the bridge 100% pure Rust with zero C dependencies and no database or external runtime.
+- **No personal data or attribution trailers:** no personal/company names, emails, local paths, tokens, or co-author/tool trailers in commits, code, docs, or fixtures.
+- **Cross-platform:** LF line endings (`*.ps1` CRLF via `.gitattributes`), works on macOS, Linux, and Windows.
+- **License:** MIT.
