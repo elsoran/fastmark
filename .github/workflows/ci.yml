@@ -1,22 +1,11 @@
 name: ci
 
-# Actions minutes are limited, so CI runs only when it is needed:
-# - pull requests to main that change code (not docs), on Linux only;
-# - by hand on all three OSes, before a release:
-#     gh workflow run ci -R elsoran/fastmark --ref main
-# Pushes to main don't run it again (the pull request already did), draft pull
-# requests are skipped, and a new push cancels the run it replaces.
+# CI runs only on release-candidate tags (v*-rc.*) or manual dispatch.
+# Normal work lands straight on main and is verified locally first.
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "bridge/**"
-      - "extension/**"
-      - "e2e/**"
-      - "protocol/**"
-      - "install/**"
-      - ".github/workflows/ci.yml"
+  push:
+    tags:
+      - "v*-rc.*"
   workflow_dispatch:
     inputs:
       all-os:
@@ -28,17 +17,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   bridge:
-    if: ${{ !github.event.pull_request.draft }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.all-os && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || inputs.all-os) && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -46,25 +34,26 @@ jobs:
         working-directory: bridge
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version-file: bridge/go.mod
-          cache-dependency-path: bridge/go.sum
-      - name: gofmt
-        run: test -z "$(gofmt -l . | tee /dev/stderr)"
-      - name: vet
-        run: go vet ./...
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+      - name: fmt
+        run: cargo fmt --check
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
       - name: test
-        run: go test -race -count=1 ./...
+        run: cargo test --all-targets
       - name: build
-        run: go build -o "$RUNNER_TEMP/fastmark$([ "$RUNNER_OS" = Windows ] && echo .exe || true)" ./cmd/fastmark
+        run: cargo build --release --bin fastmark
       - name: install script
         if: runner.os != 'Windows'
         working-directory: .
-        run: install/test-install.sh "$RUNNER_TEMP/fastmark"
+        run: install/test-install.sh "bridge/target/release/fastmark"
 
   extension:
-    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 10
     runs-on: ubuntu-latest
     defaults:
@@ -82,24 +71,25 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run build:cws
 
   e2e:
     needs: [bridge, extension]
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.all-os && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || inputs.all-os) && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
-          go-version-file: bridge/go.mod
-          cache-dependency-path: bridge/go.sum
+          workspaces: bridge
       - uses: actions/setup-node@v7
         with:
           node-version: "26"

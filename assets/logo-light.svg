@@ -1,0 +1,8 @@
+<svg width="268" height="44" viewBox="0 0 268 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="1" y="5" width="34" height="34" rx="7" fill="#161616" stroke="#000000" stroke-opacity="0.14" stroke-width="1"/>
+  <path d="M10.5 13h15v3.8h-10v3.3h7.2v3.6h-7.2V31h-5V13z" fill="#fafafa"/>
+  <rect x="21.2" y="26.5" width="4.5" height="4.5" rx="0.9" fill="#366dbe"/>
+  <text x="48" y="31" font-family="Inter, ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="28" font-weight="600" letter-spacing="-0.04em">
+    <tspan fill="#6e6e6e">fast</tspan><tspan fill="#161616">mark</tspan>
+  </text>
+</svg>

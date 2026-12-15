@@ -83,7 +83,7 @@ else
 fi
 
 # The extension, for loading unpacked: the app unpacks it into a fixed folder.
-extzip="$(awk '{ n = $2; sub(/^\*/, "", n) } n ~ /^fastmark-extension-.*\.zip$/ { print n; exit }' "$tmp/SHA256SUMS")"
+extzip="$(awk '{ n = $2; sub(/^\*/, "", n) } n ~ /^fastmark-extension-[0-9].*\.zip$/ { print n; exit }' "$tmp/SHA256SUMS")"
 extarg=""
 if [ -n "$extzip" ]; then
   fetch "$BASE/$extzip" "$tmp/extension.zip"

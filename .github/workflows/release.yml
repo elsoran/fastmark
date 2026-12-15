@@ -1,8 +1,10 @@
 name: release
 
-# Push a tag like v0.1.0 to publish a release: bridge binaries for macOS,
-# Linux and Windows, the extension zip, the install scripts, the pinned
-# cloudflared version, and SHA256SUMS signed with the release SSH key.
+# Push a tag like v1.0.0 or v1.0.0-rc.1 to publish a release:
+# - Static Rust bridge binaries for macOS, Linux, and Windows (amd64 & arm64)
+# - Unpacked extension zip (with pinned key) + Chrome Web Store zip (without key)
+# - Signed SHA256SUMS + install scripts + pinned cloudflared version
+# - Automated Chrome Web Store API v2 upload on stable releases (when CWS_* vars/secrets exist)
 
 on:
   push:
@@ -12,43 +14,91 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  meta:
     runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - id: v
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$' || {
+            echo "tag must look like v1.0.0 or v1.0.0-rc.1"
+            exit 1
+          }
+          pre="false"
+          case "$v" in *-*) pre="true" ;; esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+
+  build-bridge:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: fastmark_linux_amd64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset: fastmark_linux_arm64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: fastmark_darwin_arm64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            asset: fastmark_darwin_amd64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: fastmark_windows_amd64.exe
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            asset: fastmark_windows_arm64.exe
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version-file: bridge/go.mod
-      - uses: actions/setup-node@v7
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
         with:
-          node-version: 26
-
-      - name: Version
-        env:
-          RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
-        run: |
-          # The key may have been set from PowerShell: drop CRs and any comment after the key.
-          pub="$(printf '%s' "$RELEASE_SIGNING_PUBKEY" | tr -d '\r' | awk '{print $1, $2}')"
-          echo "PUBKEY=$pub" >> "$GITHUB_ENV"
-          v="${GITHUB_REF_NAME#v}"
-          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$' || { echo "tag must look like v1.2.3 or v1.2.3-rc.1"; exit 1; }
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-          mkdir -p dist
-
-      - name: Bridge binaries
+          workspaces: bridge
+          key: ${{ matrix.target }}
+      - name: Build ${{ matrix.asset }}
+        shell: bash
         working-directory: bridge
         env:
-          CGO_ENABLED: "0"
+          FASTMARK_VERSION: ${{ needs.meta.outputs.version }}
         run: |
-          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
-            os="${target%/*}"; arch="${target#*/}"; ext=""
-            [ "$os" = windows ] && ext=".exe"
-            GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X github.com/elsoran/fastmark/bridge/internal/cli.Version=$VERSION" \
-              -o "../dist/fastmark_${os}_${arch}${ext}" ./cmd/fastmark
-          done
+          cargo build --release --bin fastmark --target ${{ matrix.target }}
+          mkdir -p ../dist
+          ext=""
+          [[ "${{ matrix.target }}" == *windows* ]] && ext=".exe"
+          cp "target/${{ matrix.target }}/release/fastmark${ext}" "../dist/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bridge-${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+
+  publish:
+    needs: [meta, build-bridge]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: bridge-*
+          path: dist
+          merge-multiple: true
+      - run: chmod +x dist/fastmark_linux_* dist/fastmark_darwin_*
 
       - name: Pinned cloudflared
         run: |
@@ -60,20 +110,29 @@ jobs:
             curl -fsSL --retry 3 -o "cf/$a" "$base/$a"
           done
 
-      - name: Extension zip
+      - name: Extension zips (unpacked + Chrome Web Store)
         working-directory: extension
         env:
           FASTMARK_VERSION: ${{ env.VERSION }}
         run: |
           npm ci
           npm run build
+          npm run build:cws
           (cd dist && zip -qr "../../dist/fastmark-extension-$VERSION.zip" .)
+          (cd dist-cws && zip -qr "../../dist/fastmark-extension-cws-$VERSION.zip" .)
 
       - name: Install scripts
+        env:
+          RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
         run: |
-          echo "$PUBKEY" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/=]+$' || { echo "Set the RELEASE_SIGNING_PUBKEY repository variable to the ssh-ed25519 public key (see README, Releases)"; exit 1; }
+          pub="$(printf '%s' "$RELEASE_SIGNING_PUBKEY" | tr -d '\r' | awk '{print $1, $2}')"
+          echo "PUBKEY=$pub" >> "$GITHUB_ENV"
+          echo "$pub" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/=]+$' || {
+            echo "Set the RELEASE_SIGNING_PUBKEY repository variable to the ssh-ed25519 public key"
+            exit 1
+          }
           for f in install.sh install.ps1; do
-            sed -e "s|__RELEASE_PUBKEY__|$PUBKEY|" -e "s|__RELEASE_TAG__|$GITHUB_REF_NAME|" "install/$f" > "dist/$f"
+            sed -e "s|__RELEASE_PUBKEY__|$pub|" -e "s|__RELEASE_TAG__|$GITHUB_REF_NAME|" "install/$f" > "dist/$f"
           done
           ! grep -q -e __RELEASE_PUBKEY__ -e __RELEASE_TAG__ dist/install.sh dist/install.ps1
 
@@ -81,8 +140,8 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
-          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "Set the RELEASE_SIGNING_KEY secret (see README, Releases)"; exit 1; }
-          (cd dist && sha256sum fastmark_* "fastmark-extension-$VERSION.zip" install.sh install.ps1) > SHA256SUMS
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "Set the RELEASE_SIGNING_KEY secret"; exit 1; }
+          (cd dist && sha256sum fastmark_* "fastmark-extension-$VERSION.zip" "fastmark-extension-cws-$VERSION.zip" install.sh install.ps1) > SHA256SUMS
           (cd cf && sha256sum cloudflared-*) >> SHA256SUMS
           mv SHA256SUMS dist/SHA256SUMS
           umask 077
@@ -93,10 +152,8 @@ jobs:
           ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I fastmark-release -n file -s dist/SHA256SUMS.sig < dist/SHA256SUMS
           cat dist/SHA256SUMS
 
-      - name: Check the installer against this release
+      - name: Verify installer against this release
         run: |
-          # Serve the release and the cloudflared assets locally and run the real installer.
-          # A browser profile directory so the installer registers the host (it exits 4: extension not found).
           mkdir -p "$RUNNER_TEMP/home/.config/google-chrome"
           FASTMARK_RELEASE_BASE="file://$PWD/dist" FASTMARK_CLOUDFLARED_BASE="file://$PWD/cf" \
           FASTMARK_HOME="$RUNNER_TEMP/home" FASTMARK_NO_OPEN=1 HOME="$RUNNER_TEMP/home" \
@@ -104,15 +161,26 @@ jobs:
           "$RUNNER_TEMP/home/bin/fastmark" version | grep -q "$VERSION"
           test -f "$RUNNER_TEMP/home/.config/google-chrome/NativeMessagingHosts/dev.fastmark.bridge.json"
 
-      - name: Publish
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           files="dist/fastmark_* dist/fastmark-extension-*.zip dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version"
-          # The release may already exist if it was created on GitHub (which also creates the tag).
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber $files
           else
-            pre=""; case "$VERSION" in *-*) pre="--prerelease" ;; esac
+            pre=""
+            [ "$PRERELEASE" = "true" ] && pre="--prerelease"
             gh release create "$GITHUB_REF_NAME" --title "Fastmark $VERSION" --generate-notes $pre $files
           fi
+
+      - name: Publish Chrome Web Store (stable releases)
+        if: needs.meta.outputs.prerelease == 'false'
+        env:
+          FASTMARK_VERSION: ${{ env.VERSION }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: bash .github/release/publish-cws.sh "dist/fastmark-extension-cws-$VERSION.zip"

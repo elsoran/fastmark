@@ -1,0 +1,19 @@
+{
+  "single_purpose": "Annotate live web pages and deliver structured visual feedback to the user's coding agent via the local Fastmark bridge.",
+  "remote_code": false,
+  "permissions": {
+    "activeTab": "Inject the overlay and capture a cropped screenshot only when the user arms the tab.",
+    "scripting": "Inject the isolated-world overlay UI and MAIN-world error collector on armed or opted-in tabs.",
+    "storage": "Store local user settings, keybindings, viewport presets, and per-site panel placement.",
+    "nativeMessaging": "Talk to the local dev.fastmark.bridge binary that stores items and serves the ephemeral session API.",
+    "notifications": "Notify the reviewer when an agent asks a clarifying question on an item.",
+    "offscreen": "Write the agent prompt to the clipboard when a page blocks clipboard access inside the framed panel.",
+    "clipboardWrite": "Copy the agent prompt and install command when requested by the user."
+  },
+  "optional_permissions": {
+    "debugger": "Emulate narrow viewports (< 500 px) and mobile devices via Emulation.setDeviceMetricsOverride and Page.captureScreenshot."
+  },
+  "optional_host_permissions": {
+    "<all_urls>": "Requested only when the user opts a site into Always on so overlay and screenshots persist across navigation."
+  }
+}

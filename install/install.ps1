@@ -71,7 +71,7 @@ try {
   Verify $cfasset "$tmp\cloudflared.exe"
 
   # The extension, for loading unpacked: the app unpacks it into a fixed folder.
-  $extZip = $sums.Keys | Where-Object { $_ -match '^fastmark-extension-.*\.zip$' } | Select-Object -First 1
+  $extZip = $sums.Keys | Where-Object { $_ -match '^fastmark-extension-[0-9].*\.zip$' } | Select-Object -First 1
   $extArgs = @()
   if ($extZip) {
     Fetch "$Base/$extZip" "$tmp\extension.zip"

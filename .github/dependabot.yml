@@ -8,7 +8,7 @@ updates:
     groups:
       all:
         patterns: ["*"]
-  - package-ecosystem: gomod
+  - package-ecosystem: cargo
     directory: /bridge
     schedule:
       interval: monthly
