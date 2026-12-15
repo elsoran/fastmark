@@ -640,8 +640,8 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
           </div>
           <div class="small muted">
             {se.localOnly
-              ? "Local only: scoped to this site on your machine."
-              : "Unique link for this site on a shared persistent tunnel. Only sees this site's marks."}
+              ? "Local only (127.0.0.1) — private, never leaves your machine."
+              : "Scoped to this site on a shared persistent tunnel. Traffic transits your tunnel provider."}
           </div>
         </>
       )}
@@ -909,17 +909,39 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
       {label}
     </label>
   );
-  const selectTunnel = (mode: TunnelMode) => {
-    void set({ tunnelMode: mode });
-    if (live && !settings.localOnly && mode !== "custom") {
-      void rpc({ t: "switchTunnel", mode });
+  const connMode: "local" | "remote" | "custom" = settings.localOnly
+    ? "local"
+    : settings.tunnelMode === "custom"
+      ? "custom"
+      : "remote";
+  const remoteProvider: "cloudflare" | "ssh" = settings.tunnelMode === "ssh" ? "ssh" : "cloudflare";
+
+  const selectConn = (mode: "local" | "remote" | "custom") => {
+    if (mode === "local") {
+      void set({ localOnly: true });
+      if (live) void rpc({ t: "useLocalLink" });
+      return;
     }
+    if (mode === "remote") {
+      const next: TunnelMode = remoteProvider;
+      void set({ localOnly: false, tunnelMode: next });
+      if (live) void rpc({ t: "switchTunnel", mode: next });
+      return;
+    }
+    void set({ localOnly: false, tunnelMode: "custom" });
+    if (live && cmd.trim()) {
+      void rpc({ t: "switchTunnel", mode: "custom", command: cmd.trim(), url: pubUrl.trim() });
+    }
+  };
+  const selectRemote = (provider: "cloudflare" | "ssh") => {
+    void set({ localOnly: false, tunnelMode: provider });
+    if (live) void rpc({ t: "switchTunnel", mode: provider });
   };
   const applyCustom = () => {
     const command = cmd.trim();
     const url = pubUrl.trim();
-    void set({ tunnelMode: "custom", tunnelCommand: command, tunnelUrl: url });
-    if (live && !settings.localOnly && command) {
+    void set({ localOnly: false, tunnelMode: "custom", tunnelCommand: command, tunnelUrl: url });
+    if (live && command) {
       void rpc({ t: "switchTunnel", mode: "custom", command, url });
     }
   };
@@ -929,65 +951,71 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
       {check("notifyQuestions", "Desktop notification for questions")}
       {check("copyPromptOnStart", "Copy agent prompt on session start")}
       {check("screenshots", "Screenshots")}
-      <label class="opt check">
-        <input
-          type="checkbox"
-          checked={!!settings.localOnly}
-          onChange={(e) => {
-            const on = (e.target as HTMLInputElement).checked;
-            void set({ localOnly: on });
-            if (live) {
-              if (on) void rpc({ t: "useLocalLink" });
-              else void rpc({ t: "switchTunnel", mode: settings.tunnelMode, command: settings.tunnelCommand, url: settings.tunnelUrl });
-            }
-          }}
-        />
-        Local only (127.0.0.1, no tunnel)
-      </label>
-      {!settings.localOnly && (
+      <div class="opt">
+        <span>Connection</span>
+        <div class="seg" role="radiogroup" aria-label="Connection mode">
+          {([
+            ["local", "Local"],
+            ["remote", "Remote"],
+            ["custom", "Custom"],
+          ] as const).map(([m, label]) => (
+            <button class="btn" aria-pressed={connMode === m} onClick={() => selectConn(m)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {connMode === "local" && (
+        <div class="small muted">127.0.0.1 only — private and instant, for agents on this computer.</div>
+      )}
+      {connMode === "remote" && (
         <>
           <div class="opt">
             <span>Tunnel</span>
-            <div class="seg" role="radiogroup" aria-label="Tunnel provider">
+            <div class="seg" role="radiogroup" aria-label="Remote tunnel provider">
               {([
                 ["cloudflare", "Cloudflare"],
                 ["ssh", "SSH"],
-                ["custom", "Custom"],
               ] as const).map(([m, label]) => (
-                <button class="btn" aria-pressed={settings.tunnelMode === m} onClick={() => selectTunnel(m)}>
+                <button class="btn" aria-pressed={remoteProvider === m} onClick={() => selectRemote(m)}>
                   {label}
                 </button>
               ))}
             </div>
           </div>
-          {settings.tunnelMode === "ssh" && (
-            <div class="small muted">Uses built-in SSH via localhost.run — zero account, avoids Cloudflare 429 limits.</div>
-          )}
-          {settings.tunnelMode === "custom" && (
-            <div class="editor" style={{ gap: "6px" }}>
-              <input
-                class="field"
-                type="text"
-                placeholder="Command, e.g. cloudflared tunnel run --token … or ssh -R 80:127.0.0.1:{port} …"
-                value={cmd}
-                onInput={(e) => setCmd((e.target as HTMLInputElement).value)}
-              />
-              <input
-                class="field"
-                type="text"
-                placeholder="Public URL (optional, e.g. https://fm.example.com for named tunnels)"
-                value={pubUrl}
-                onInput={(e) => setPubUrl((e.target as HTMLInputElement).value)}
-              />
-              <div class="row between">
-                <span class="small muted">Placeholders: <code>{"{port}"}</code>, <code>{"{target}"}</code></span>
-                <button class="btn primary" disabled={!cmd.trim()} onClick={applyCustom}>
-                  Apply
-                </button>
-              </div>
-            </div>
-          )}
+          <div class="small muted">
+            {remoteProvider === "ssh"
+              ? "Zero-friction SSH tunnel via localhost.run. Traffic transits the tunnel provider."
+              : "Zero-friction Cloudflare quick tunnel. Traffic transits Cloudflare; switch to SSH if rate-limited."}
+          </div>
         </>
+      )}
+      {connMode === "custom" && (
+        <div class="editor" style={{ gap: "6px" }}>
+          <div class="small muted">Bring your own tunnel or private network (Tailscale, Cloudflare Named Tunnel, SSH).</div>
+          <input
+            class="field"
+            type="text"
+            placeholder="Command, e.g. tailscale funnel {port} or cloudflared tunnel run --token …"
+            value={cmd}
+            onInput={(e) => setCmd((e.target as HTMLInputElement).value)}
+          />
+          <input
+            class="field"
+            type="text"
+            placeholder="Public URL (optional, e.g. https://my-pc.tailnet.ts.net)"
+            value={pubUrl}
+            onInput={(e) => setPubUrl((e.target as HTMLInputElement).value)}
+          />
+          <div class="row between">
+            <span class="small muted">
+              Placeholders: <code>{"{port}"}</code>, <code>{"{target}"}</code>
+            </span>
+            <button class="btn primary" disabled={!cmd.trim()} onClick={applyCustom}>
+              Apply
+            </button>
+          </div>
+        </div>
       )}
       <label class="opt">
         <span>Session idle timeout</span>
