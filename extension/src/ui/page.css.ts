@@ -269,7 +269,7 @@ code {
   background: var(--bg-layer-1);
   box-shadow: var(--elev-overlay);
 }
-.session-ind:hover .session-pop, .session-ind[data-open] .session-pop { display: block; }
+.session-ind[data-open] .session-pop { display: block; }
 
 .menu-btn { min-width: 28px; padding: 0 6px; color: var(--muted); background: transparent; border-color: transparent; }
 .menu-btn:hover { color: var(--text); background: var(--hover); border-color: transparent; }

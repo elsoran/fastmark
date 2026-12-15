@@ -284,14 +284,35 @@ function isConnected(snap: Snapshot): boolean {
   return !!se && !se.ended && !!se.link && se.tunnel !== "down" && se.tunnel !== "starting";
 }
 
-/** Labeled session status pill; clicking (or hovering) shows the session & agent prompt card. */
+/** Labeled session status pill; click to open or close the session & agent prompt card. */
 function SessionIndicator({ snap }: { snap: Snapshot }) {
   const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
   const se = snap.session!;
   const label = se.agentConnected ? "Agent connected" : "Waiting for agent";
   const text = se.agentConnected ? "Connected" : "Copy link";
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    addEventListener("pointerdown", onDown, true);
+    addEventListener("keydown", onKey, true);
+    return () => {
+      removeEventListener("pointerdown", onDown, true);
+      removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
   return (
-    <span class="session-ind" data-open={open ? "" : undefined} onMouseLeave={() => setOpen(false)}>
+    <span ref={wrap} class="session-ind" data-open={open ? "" : undefined}>
       <button
         class={`btn session-pill${se.agentConnected ? " on" : ""}`}
         data-testid="session-indicator"

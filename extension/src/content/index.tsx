@@ -138,11 +138,42 @@ class Overlay {
   }
 
   private lastHidden = false;
+  private lastDock: "left" | "right" | null = null;
+  private savedHtmlStyle: { padL: string; padR: string; box: string } | null = null;
+
+  private applyPagePush(dock: "left" | "right" | null): void {
+    if (dock === this.lastDock) return;
+    const el = document.documentElement;
+    if (!this.savedHtmlStyle) {
+      this.savedHtmlStyle = {
+        padL: el.style.paddingLeft,
+        padR: el.style.paddingRight,
+        box: el.style.boxSizing,
+      };
+    }
+    this.lastDock = dock;
+    if (dock === "right") {
+      el.style.boxSizing = "border-box";
+      el.style.paddingLeft = this.savedHtmlStyle.padL;
+      el.style.paddingRight = "396px";
+    } else if (dock === "left") {
+      el.style.boxSizing = "border-box";
+      el.style.paddingRight = this.savedHtmlStyle.padR;
+      el.style.paddingLeft = "396px";
+    } else {
+      el.style.paddingLeft = this.savedHtmlStyle.padL;
+      el.style.paddingRight = this.savedHtmlStyle.padR;
+      el.style.boxSizing = this.savedHtmlStyle.box;
+    }
+  }
+
   private sync(): void {
-    // Centred UI shifts clear of whichever side the panel is docked on.
+    // Centred UI shifts clear of whichever side the panel is docked on, and
+    // docked panels push page content over so nothing renders behind them.
     const dock = this.store.state.panel && !this.store.state.panelWin.box ? this.store.state.panelWin.side : null;
     if (dock) this.stage.setAttribute("data-panel", dock);
     else this.stage.removeAttribute("data-panel");
+    this.applyPagePush(dock);
     const h = this.store.state.hidden;
     if (h !== this.lastHidden) {
       this.lastHidden = h;
@@ -287,6 +318,7 @@ class Overlay {
   }
 
   destroy(): void {
+    this.applyPagePush(null);
     for (const c of this.cleanups) c();
     render(null, this.stage);
     this.host.remove();
