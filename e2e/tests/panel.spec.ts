@@ -34,7 +34,7 @@ test("streamlined menu navigates cleanly and Close Fastmark disarms the tab", as
   await panel.getByRole("button", { name: "Menu" }).click();
   await expect(panel.getByTestId("panel-menu")).toBeVisible();
   await panel.getByRole("button", { name: /^Settings/ }).click();
-  await expect(panel.getByText(/Local only/)).toBeVisible();
+  await expect(panel.getByRole("radiogroup", { name: "Connection mode" })).toBeVisible();
   await panel.keyboard.press("Escape");
   await panel.getByRole("button", { name: /^Shortcuts/ }).click();
   await expect(panel.getByText(/Open or close Fastmark/)).toBeVisible();

@@ -2,7 +2,7 @@
 //! Mirrors the agent HTTP API as MCP tools (ARCHITECTURE.md: Agent interface).
 
 use crate::agentapi::{MAX_WAIT, Server, op_error};
-use crate::markdown::{images, instructions, page};
+use crate::markdown::{images_for, instructions, page};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
@@ -170,7 +170,7 @@ pub async fn handle(
                         "type": "object",
                         "properties": {
                             "id": { "type": "string", "description": "item id" },
-                            "full": { "type": "boolean", "description": "include computed styles, outerHTML and ancestors" }
+                            "full": { "type": "boolean", "description": "include rect, doc/scroll size, computed styles, outerHTML, ancestors, and full viewport image" }
                         },
                         "required": ["id"]
                     }
@@ -245,7 +245,7 @@ async fn call_tool(
             match srv.item_text_for(site, id, full) {
                 Ok((it, t)) => {
                     let mut content = vec![json!({ "type": "text", "text": t })];
-                    for sc in images(&it) {
+                    for sc in images_for(&it, full) {
                         if let Ok(p) = srv.image_path(&it, &sc.role)
                             && let Ok(data) = fs::read(p)
                         {

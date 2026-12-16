@@ -3,7 +3,7 @@ import type { CapturedError, Item, Rect, Viewport } from "../shared/item";
 import { rpc } from "./rpc";
 
 export interface Shot {
-  role: "crop" | "before" | "after";
+  role: "crop" | "before" | "after" | "viewport";
   dataUrl: string;
   width: number;
   height: number;
@@ -61,6 +61,7 @@ export function setZoom(z: number): void {
 }
 
 export function currentViewport(emulated = false, mobile = false): Viewport {
+  const de = document.documentElement;
   return {
     width: innerWidth,
     height: innerHeight,
@@ -69,6 +70,10 @@ export function currentViewport(emulated = false, mobile = false): Viewport {
     emulated,
     mobile,
     colorScheme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+    scrollX: Math.round(scrollX),
+    scrollY: Math.round(scrollY),
+    scrollWidth: Math.round(de?.scrollWidth || innerWidth),
+    scrollHeight: Math.round(de?.scrollHeight || innerHeight),
   };
 }
 
@@ -144,10 +149,15 @@ function unhide(els: (HTMLElement | SVGElement)[]): void {
  * except an element passed in `keep` (draw strokes being captured). With the
  * overlay's `root`, only the parts that overlap the crop are hidden.
  */
-export async function screenshot(host: HTMLElement, rect: Rect, opts: { keep?: HTMLElement | null; mark?: { x: number; y: number }; root?: ShadowRoot | null } = {}): Promise<Omit<Shot, "role"> | null> {
+export async function screenshot(
+  host: HTMLElement,
+  rect: Rect,
+  opts: { keep?: HTMLElement | null; mark?: { x: number; y: number }; root?: ShadowRoot | null; includeViewport?: boolean } = {},
+): Promise<(Omit<Shot, "role"> & { viewport?: Omit<Shot, "role"> }) | null> {
   // Captures can overlap (a before-shot still running when another starts):
   // hide once, restore when the last one finishes.
-  const parts = opts.root ? hideIn(opts.root, rect, opts.keep) : null;
+  const hideRect = opts.includeViewport ? { x: 0, y: 0, width: innerWidth, height: innerHeight } : rect;
+  const parts = opts.root ? hideIn(opts.root, hideRect, opts.keep) : null;
   if (!parts) {
     if (hiding++ === 0) shownVisibility = host.style.visibility;
     host.style.visibility = "hidden";
@@ -157,15 +167,27 @@ export async function screenshot(host: HTMLElement, rect: Rect, opts: { keep?: H
   try {
     await frame();
     await frame();
-    const r = await rpc<{ dataUrl?: string; width?: number; height?: number; error?: string }>({
+    const r = await rpc<{
+      dataUrl?: string;
+      width?: number;
+      height?: number;
+      viewport?: Omit<Shot, "role">;
+      error?: string;
+    }>({
       t: "capture",
-      req: { rect, viewportWidth: innerWidth, redact: redactions(), ...(opts.mark ? { mark: opts.mark } : {}) },
+      req: {
+        rect,
+        viewportWidth: innerWidth,
+        redact: redactions(),
+        ...(opts.mark ? { mark: opts.mark } : {}),
+        ...(opts.includeViewport ? { includeViewport: true } : {}),
+      },
     });
     if (!r?.dataUrl) {
       if (__DEV__) console.warn("fastmark: screenshot skipped:", r?.error);
       return null;
     }
-    return { dataUrl: r.dataUrl, width: r.width!, height: r.height! };
+    return { dataUrl: r.dataUrl, width: r.width!, height: r.height!, ...(r.viewport ? { viewport: r.viewport } : {}) };
   } finally {
     if (opts.keep) opts.keep.style.visibility = prevKeep ?? "";
     if (parts) unhide(parts);
@@ -192,7 +214,10 @@ export async function collectEvidence(item: Item, o: EvidenceOptions): Promise<E
   const box = o.rect ?? (item.kind === "comment" ? null : o.target?.getBoundingClientRect() ?? null);
   // A comment's crop is centred on the click; ring that point so the agent sees exactly where it was.
   const mark = item.kind === "comment" && !o.rect && o.point ? o.point : undefined;
-  const shot = await screenshot(o.host, cropRect(box, o.point), { keep: o.keep, mark, root: o.root });
-  if (shot) out.screenshots.push({ role: "crop", ...shot });
+  const shot = await screenshot(o.host, cropRect(box, o.point), { keep: o.keep, mark, root: o.root, includeViewport: true });
+  if (shot) {
+    out.screenshots.push({ role: "crop", dataUrl: shot.dataUrl, width: shot.width, height: shot.height });
+    if (shot.viewport) out.screenshots.push({ role: "viewport", ...shot.viewport });
+  }
   return out;
 }
