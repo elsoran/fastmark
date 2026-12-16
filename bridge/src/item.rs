@@ -72,6 +72,10 @@ pub struct Point {
     pub y: f64,
 }
 
+fn is_zero_f64(v: &f64) -> bool {
+    *v == 0.0
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Viewport {
@@ -82,6 +86,14 @@ pub struct Viewport {
     pub emulated: bool,
     pub mobile: bool,
     pub color_scheme: String,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub scroll_x: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub scroll_y: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub scroll_width: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub scroll_height: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -279,7 +291,7 @@ fn is_valid_kind(s: &str) -> bool {
 }
 
 fn is_valid_role(s: &str) -> bool {
-    matches!(s, "crop" | "before" | "after")
+    matches!(s, "crop" | "before" | "after" | "viewport")
 }
 
 fn is_valid_tool(s: &str) -> bool {
@@ -343,7 +355,7 @@ pub fn valid_id(id: &str) -> bool {
 /// Accepts blob names made by the extension: `<ulid>-<role>.png`.
 pub fn valid_blob(name: &str) -> bool {
     let b = name.as_bytes();
-    if b.len() < 32 || b.len() > 40 || b[26] != b'-' || !name.ends_with(".png") {
+    if b.len() < 32 || b.len() > 44 || b[26] != b'-' || !name.ends_with(".png") {
         return false;
     }
     valid_id(&name[..26]) && is_valid_role(&name[27..name.len() - 4])
@@ -370,6 +382,7 @@ mod tests {
         assert!(!valid_id("short"));
         assert!(!valid_id("01JF8Q7Z3K4M5N6P7Q8R9S0T1I"));
         assert!(valid_blob(&format!("{id}-crop.png")));
+        assert!(valid_blob(&format!("{id}-viewport.png")));
         assert!(valid_blob(&format!("{id}-before.png")));
         assert!(valid_blob(&format!("{id}-after.png")));
         assert!(!valid_blob(&format!("{id}-other.png")));

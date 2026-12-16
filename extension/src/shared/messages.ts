@@ -18,7 +18,7 @@ export type Request =
   | { t: "snapshot" }
   | { t: "connect" }
   | { t: "items"; site?: string }
-  | { t: "save"; item: Item; screenshots?: { role: "crop" | "before" | "after"; dataUrl: string; width: number; height: number }[] }
+  | { t: "save"; item: Item; screenshots?: { role: "crop" | "before" | "after" | "viewport"; dataUrl: string; width: number; height: number }[] }
   | { t: "send"; site?: string }
   | { t: "reply"; id: string; body: string }
   | { t: "accept"; id: string }
@@ -33,7 +33,7 @@ export type Request =
   | { t: "armTab"; tabId: number }
   | { t: "disarmTab"; tabId: number }
   | { t: "disarmSelf" }
-  | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[]; mark?: Point } }
+  | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[]; mark?: Point; includeViewport?: boolean } }
   | { t: "zoom" }
   | { t: "viewport"; tabId?: number; op: ViewportOp }
   | { t: "viewportState"; tabId?: number }

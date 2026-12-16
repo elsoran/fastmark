@@ -28,6 +28,10 @@ export interface Viewport {
   emulated: boolean;
   mobile: boolean;
   colorScheme: "light" | "dark";
+  scrollX?: number;
+  scrollY?: number;
+  scrollWidth?: number;
+  scrollHeight?: number;
 }
 
 export interface Anchor {
@@ -44,7 +48,7 @@ export interface Stroke {
 }
 
 export interface Screenshot {
-  role: "crop" | "before" | "after";
+  role: "crop" | "before" | "after" | "viewport";
   blob: string;
   width: number;
   height: number;
