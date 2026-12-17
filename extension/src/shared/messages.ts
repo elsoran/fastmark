@@ -28,6 +28,7 @@ export type Request =
   | { t: "endSession" }
   | { t: "useLocalLink" }
   | { t: "switchTunnel"; mode: "cloudflare" | "ssh" | "custom"; command?: string; url?: string }
+  | { t: "updateApp" }
   | { t: "setSettings"; patch: Partial<Settings> }
   | { t: "alwaysOn"; origin: string; on: boolean }
   | { t: "armTab"; tabId: number }

@@ -32,6 +32,7 @@ pub const END_GRACE: Duration = Duration::from_millis(750);
 
 pub type UpdateCheckFn =
     Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<Release>> + Send>> + Send + Sync>;
+pub type TriggerUpdateFn = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 
 pub struct Config {
     pub home: PathBuf,
@@ -43,6 +44,7 @@ pub struct Config {
     pub probe_override: Option<ProbeFn>,
     pub idle_tick: Duration,
     pub check_update: Option<UpdateCheckFn>,
+    pub trigger_update: Option<TriggerUpdateFn>,
     pub end_grace: Duration,
 }
 
@@ -58,6 +60,7 @@ impl Default for Config {
             probe_override: None,
             idle_tick: Duration::from_secs(15),
             check_update: None,
+            trigger_update: None,
             end_grace: END_GRACE,
         }
     }
@@ -219,6 +222,7 @@ struct SharedHost<W: Write + Send + 'static> {
     state: Mutex<State>,
     tunnel_base: Mutex<String>,
     update: Mutex<Option<Release>>,
+    trigger_update: Option<TriggerUpdateFn>,
     store: Arc<Store>,
     end_tx: mpsc::UnboundedSender<String>,
 }
@@ -335,6 +339,7 @@ where
         state: Mutex::new(State::default()),
         tunnel_base: Mutex::new(String::new()),
         update: Mutex::new(None),
+        trigger_update: cfg.trigger_update,
         store: store.clone(),
         end_tx: end_tx.clone(),
     });
@@ -656,6 +661,17 @@ fn handle_message<W: Write + Send + 'static>(
 ) {
     let raw = env.payload.as_deref().map(|r| r.get()).unwrap_or("{}");
     match env.msg_type.as_str() {
+        "app.update" => {
+            sess.activity();
+            let Some(f) = &sh.trigger_update else {
+                sh.reply_err(env, "updates are not supported in this build");
+                return;
+            };
+            match f() {
+                Ok(()) => sh.reply_ok(env, &serde_json::json!({ "ok": true })),
+                Err(e) => sh.reply_err(env, &e),
+            }
+        }
         "session.local" => {
             sess.activity();
             let _ = tunnel_tx.send(TunnelAction::SwitchLocal);

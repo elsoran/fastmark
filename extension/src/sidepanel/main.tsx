@@ -558,6 +558,8 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
   const prompt = site ? (siteSe?.prompt ?? "") : (se?.prompt ?? "");
   const connected = site ? !!siteSe?.agentConnected : !!se?.agentConnected;
   const [copied, setCopied] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updateErr, setUpdateErr] = useState("");
   const live = se && !se.ended;
   const host = site ? (() => { try { return new URL(site).host; } catch { return site; } })() : "";
   return (
@@ -647,10 +649,31 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
       )}
       {se?.update && (
         <div class="notice" data-testid="update-notice">
-          Fastmark {se.update.version} is available: run <code>fastmark update</code>.{" "}
-          <a href={se.update.url} target="_blank" rel="noreferrer">
-            What's new
-          </a>
+          <div class="row between" style={{ gap: "8px" }}>
+            <span>
+              Fastmark {se.update.version} is available.{" "}
+              <a href={se.update.url} target="_blank" rel="noreferrer">
+                What's new
+              </a>
+            </span>
+            <button
+              class="btn primary"
+              disabled={updating}
+              title="Runs fastmark update in the background"
+              onClick={async () => {
+                setUpdating(true);
+                setUpdateErr("");
+                const r = await rpc<{ ok?: boolean; error?: string }>({ t: "updateApp" });
+                if (r?.error) {
+                  setUpdating(false);
+                  setUpdateErr(r.error);
+                }
+              }}
+            >
+              {updating ? "Updating…" : "Update now"}
+            </button>
+          </div>
+          {updateErr && <div class="small muted">{updateErr}</div>}
         </div>
       )}
     </div>
