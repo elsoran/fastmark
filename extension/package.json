@@ -1,6 +1,6 @@
 {
   "name": "fastmark-extension",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Fastmark browser extension: mark up live websites and hand the feedback to coding agents.",
   "license": "MIT",
