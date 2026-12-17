@@ -15,6 +15,7 @@ export type MessageType =
   | "session.state"
   | "session.local"
   | "session.tunnel"
+  | "app.update"
   | "settings.sync"
   | "site.link"
   | "site.rotate"
@@ -71,6 +72,7 @@ export interface Requests {
   "settings.sync": BridgeSettings;
   "session.local": Record<string, never>;
   "session.tunnel": { mode?: string; command?: string; url?: string };
+  "app.update": Record<string, never>;
   "site.link": { site: string };
   "site.rotate": { site: string };
   keepalive: { active: boolean };

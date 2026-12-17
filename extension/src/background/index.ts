@@ -491,6 +491,10 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
         ...(msg.command ? { command: msg.command } : {}),
         ...(msg.url ? { url: msg.url } : {}),
       });
+    case "updateApp":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("app.update", {});
     case "setSettings":
       await saveSettings(msg.patch);
       return snapshot();
