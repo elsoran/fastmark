@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-rc.1
+## 1.0.0
 
 - **Pure-Rust native bridge:** rewrote the bridge in Rust (~2.7 MB static binary, zero C deps, no SQLite) backed by atomic `items/<id>.json` files and `blobs/<name>.png`. Includes Windows Job Object child cleanup (`KILL_ON_JOB_CLOSE`) and authoritative-NS DNS probing to avoid `1.1.1.1` negative-cache poisoning.
 - **Native Side Panel & Anomaly-inspired UI:** migrated the review window and compact 1-row viewport bar into Chrome/Edge's native `chrome.sidePanel` (immune to narrow mobile viewport emulation), with connected timeline threads, primary-highlighted recommended choices, numbered click-to-focus marks, delete support on unresolved marks, icon-only drawing toolbar, and full-window first-install onboarding. Single global toggle shortcut `Alt+Shift+M`.
