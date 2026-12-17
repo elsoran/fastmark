@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- **One-click `Update now` button:** Side Panel update banner now triggers `fastmark update` in the background via native messaging (`app.update`).
+- **Clean Windows self-deleting uninstall:** fixed `fastmark uninstall` on Windows so both `fastmark.exe` and the entire `%LOCALAPPDATA%\Fastmark` directory are completely removed with zero leftovers, backed by a cross-platform integration test (`bridge/tests/uninstall.rs`).
+
 ## 1.0.0
 
 - **Pure-Rust native bridge:** rewrote the bridge in Rust (~2.7 MB static binary, zero C deps, no SQLite) backed by atomic `items/<id>.json` files and `blobs/<name>.png`. Includes Windows Job Object child cleanup (`KILL_ON_JOB_CLOSE`) and authoritative-NS DNS probing to avoid `1.1.1.1` negative-cache poisoning.
