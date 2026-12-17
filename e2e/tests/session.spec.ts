@@ -79,15 +79,19 @@ test("welcome page finds the app without a reload once it's installed", async ()
   expect(fs.existsSync(path.join(env.home, "run", "session.json"))).toBe(false);
 });
 
-test("session start copies the agent prompt", async () => {
+test("session start copies the site-scoped agent prompt", async () => {
   env = await launch();
   await env.ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
   const page = await openSite(env);
   await arm(env, page);
-  const link = await waitForLink(env);
+  await waitForLink(env);
   await expect(overlay(page).getByText("Agent prompt copied")).toBeVisible();
+  const origin = new URL(page.url()).origin;
+  const s = (await session(env)) as unknown as { sites?: Record<string, { link: string; prompt: string }> };
+  const siteLink = s?.sites?.[origin]?.link;
+  expect(siteLink).toBeTruthy();
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
-  expect(prompt).toBe(`Connect to my Fastmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
+  expect(prompt).toBe(`Connect to my Fastmark review session: ${siteLink} Read it with curl, follow the instructions there, and wait for my feedback.`);
 });
 
 test("End session in the panel, then a fresh session with the open item", async () => {
