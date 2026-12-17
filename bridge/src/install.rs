@@ -176,13 +176,34 @@ pub fn valid_extension_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
 }
 
-pub fn new_manifest(binary: &Path, extension_id: &str) -> Manifest {
+/// Splits a comma-separated list of Chrome extension IDs, validating each one.
+pub fn parse_extension_ids(raw: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for part in raw.split(',') {
+        let id = part.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if !valid_extension_id(id) {
+            return Err(format!("invalid extension id {id:?}"));
+        }
+        if !out.iter().any(|x| x == id) {
+            out.push(id.to_owned());
+        }
+    }
+    if out.is_empty() {
+        return Err(format!("invalid extension id {raw:?}"));
+    }
+    Ok(out)
+}
+
+pub fn new_manifest(binary: &Path, extension_ids: &[String]) -> Manifest {
     Manifest {
         name: HOST_NAME.to_owned(),
         description: "Fastmark bridge".to_owned(),
         path: binary.to_string_lossy().into_owned(),
         kind: "stdio".to_owned(),
-        allowed_origins: vec![origin(extension_id)],
+        allowed_origins: extension_ids.iter().map(|id| origin(id)).collect(),
     }
 }
 
@@ -198,11 +219,9 @@ pub fn install_all(
     binary: &Path,
     extension_id: &str,
 ) -> Result<Vec<InstallResult>, String> {
-    if !valid_extension_id(extension_id) {
-        return Err(format!("invalid extension id {extension_id:?}"));
-    }
-    let mut data = serde_json::to_vec_pretty(&new_manifest(binary, extension_id))
-        .map_err(|err| err.to_string())?;
+    let ids = parse_extension_ids(extension_id)?;
+    let mut data =
+        serde_json::to_vec_pretty(&new_manifest(binary, &ids)).map_err(|err| err.to_string())?;
     data.push(b'\n');
 
     let bin_dir = binary.parent().unwrap_or_else(|| Path::new("."));
@@ -253,7 +272,10 @@ pub fn uninstall_all(e: &Env, bin_dir: &Path) -> Vec<String> {
     errs
 }
 
-pub fn has_extension(b: &Browser, id: &str) -> bool {
+pub fn has_extension(b: &Browser, raw_ids: &str) -> bool {
+    let Ok(ids) = parse_extension_ids(raw_ids) else {
+        return false;
+    };
     let Ok(entries) = fs::read_dir(&b.user_data) else {
         return false;
     };
@@ -263,12 +285,8 @@ pub fn has_extension(b: &Browser, id: &str) -> bool {
         if !en.path().is_dir() || !(name == "Default" || name.starts_with("Profile ")) {
             continue;
         }
-        if b.user_data
-            .join(&*name)
-            .join("Extensions")
-            .join(id)
-            .is_dir()
-        {
+        let ext_dir = b.user_data.join(&*name).join("Extensions");
+        if ids.iter().any(|id| ext_dir.join(id).is_dir()) {
             return true;
         }
     }
@@ -283,6 +301,11 @@ pub struct Check {
 }
 
 pub fn inspect_all(e: &Env, binary: &Path, extension_id: &str) -> Vec<Check> {
+    let want_origins: Vec<String> = parse_extension_ids(extension_id)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|id| origin(&id))
+        .collect();
     let bin_dir = binary.parent().unwrap_or_else(|| Path::new("."));
     let mut out = Vec::new();
     for b in browsers(e) {
@@ -314,7 +337,7 @@ pub fn inspect_all(e: &Env, binary: &Path, extension_id: &str) -> Vec<Check> {
                 Ok(m) if !same_path(Path::new(&m.path), binary) => {
                     (false, format!("manifest points to {}", m.path))
                 }
-                Ok(m) if m.allowed_origins != [origin(extension_id)] => {
+                Ok(m) if !want_origins.iter().all(|o| m.allowed_origins.contains(o)) => {
                     (false, "manifest allows the wrong extension".to_owned())
                 }
                 Ok(_) => (true, String::new()),

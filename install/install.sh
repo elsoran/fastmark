@@ -9,8 +9,9 @@ set -eu
 REPO="${FASTMARK_REPO:-elsoran/fastmark}"
 # The release this script came from (the release workflow fills in the tag).
 BASE="${FASTMARK_RELEASE_BASE:-https://github.com/$REPO/releases/download/__RELEASE_TAG__}"
-EXTENSION_ID="${FASTMARK_EXTENSION_ID:-aflgfjllgfpgcapimgbblemfebaifbfj}"
-STORE_URL="https://chromewebstore.google.com/detail/$EXTENSION_ID"
+STORE_ID="jdpnnhjkimhlapdjoeddhbfkjefcdnog"
+EXTENSION_ID="${FASTMARK_EXTENSION_ID:-aflgfjllgfpgcapimgbblemfebaifbfj,$STORE_ID}"
+STORE_URL="https://chromewebstore.google.com/detail/$STORE_ID"
 DEST="${FASTMARK_HOME:-$HOME/.fastmark}/bin"
 # Release signing key (ssh-keygen -Y sign, namespace "file").
 SIGNER="fastmark-release"
