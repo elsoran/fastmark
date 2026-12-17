@@ -62,16 +62,14 @@ fn cloudflared_path() -> String {
 }
 
 fn extension_ids() -> Vec<String> {
-    if let Ok(extra) = env::var("FASTMARK_EXTENSION_ID")
-        && !extra.is_empty()
-    {
-        return extra
-            .split(',')
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .collect();
-    }
-    vec![crate::DEFAULT_EXTENSION_ID.to_owned()]
+    let raw = env::var("FASTMARK_EXTENSION_ID")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| crate::DEFAULT_EXTENSION_ID.to_owned());
+    raw.split(',')
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 pub async fn main_async(args: Vec<String>) -> i32 {
