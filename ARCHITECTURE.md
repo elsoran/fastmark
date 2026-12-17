@@ -13,18 +13,18 @@ each item's thread and resolve items with a summary that shows on the page.
 
 - **Extension** (Chrome MV3; also Edge, Brave and other Chromium browsers):
   modes, overlay UI (Preact, closed shadow root), screenshots, viewport sizes,
-  error capture, and the framed panel.
+  error capture, and the native Side Panel (threads, session, viewport bar).
 - **Bridge** (`fastmark`, one static pure-Rust binary ~2.7 MB, zero C deps, no
   runtime, no database): the native messaging host the extension starts. It
   persists items as atomic JSON files with an in-memory `BTreeMap` index, serves
-  the agent API (plain HTTP and MCP) on `127.0.0.1`, and runs the Cloudflare
-  quick tunnel that publishes it.
+  the agent API (plain HTTP and MCP) on `127.0.0.1`, and publishes it through
+  the chosen connection mode (below).
 
 Work happens in **review sessions**. Opening the extension starts one: the
-bridge gets a new secret and tunnel and the reviewer gets one **handoff link**
-to give to any agent (same computer, over SSH, or in a cloud sandbox). When the
-session ends, the link, the tunnel and the bridge all stop. Nothing runs between
-sessions.
+bridge opens a tunnel (unless Local) and gives each site its own **handoff
+link**, to give to any agent (same computer, over SSH, or in a cloud sandbox).
+When the session ends, the links, the tunnel and the bridge all stop. Nothing
+runs between sessions.
 
 Non-goals for now: Firefox and Safari, an always-on server, agent-driven page
 actions, issue-tracker export, a shared team server, or a standalone website.
@@ -69,29 +69,46 @@ actions, issue-tracker export, a shared team server, or a standalone website.
 
 ## Session lifecycle
 
-1. The toolbar button or `Alt+Shift+M` opens or closes Fastmark on the tab (showing the top viewport bar, bottom tool bar, and panel together). The extension connects to
-   the bridge; the open native messaging port keeps the service worker alive.
-2. The bridge listens on a random loopback port and opens a quick tunnel. The
-   link is shown only after a readiness probe succeeds. The probe queries
-   `1.1.1.1:53` directly over UDP (bypassing the OS DNS cache so macOS doesn't
-   cache a negative lookup) and connects to that IP over `rustls` with SNI set
-   to the tunnel hostname and a per-session `X-Fastmark-Probe` header so it
-   doesn't count as "Agent connected".
-3. On start the extension copies the **agent prompt**:
+1. The toolbar button or `Alt+Shift+M` opens or closes Fastmark on the tab (the
+   native Side Panel and the bottom tool pill together). The extension connects
+   to the bridge; the open native messaging port keeps the service worker alive.
+2. The bridge listens on a random loopback port and opens the tunnel for the
+   selected connection mode (see **Connection modes**). The link is shown only
+   after a readiness probe succeeds. For Cloudflare quick tunnels the probe
+   waits for the edge registration, then asks the zone's authoritative
+   nameserver over UDP (never a recursive resolver, so a negative answer can't
+   be cached; DoH only when UDP/53 is blocked) and connects to that IP over
+   `rustls` with SNI set to the tunnel hostname and a per-session
+   `X-Fastmark-Probe` header so it doesn't count as "Agent connected".
+3. **One tunnel, one secret per site.** The tunnel is shared by every site in
+   the session. Each site origin gets its own 32-byte secret (`site.link`), so
+   the link for one site only exposes that site's items, screenshots, errors,
+   `wait` events and MCP calls; **New link** (`site.rotate`) revokes just that
+   site's secret. The extension copies the **agent prompt** for the active site:
    `Connect to my Fastmark review session: https://<random>.trycloudflare.com/s/<secret>/ Read it with curl, follow the instructions there, and wait for my feedback.`
-4. The session ends, and the link stops working, when the browser quits or the
+4. The session ends, and the links stop working, when the browser quits or the
    extension is disabled (stdin EOF), after the idle timeout with no reviewer
-   activity (default 10 min, 2–120; agent polling doesn't count), or on End
-   session / `fastmark quit`. While any item is claimed or needs
-   input the idle limit is extended by 2 hours from the last reviewer activity.
-   Unresolved items carry over to the next session.
+   activity (default 60 min, 2–480; agent polling doesn't count), or on End
+   session / `fastmark quit`. While any item is claimed or needs input the idle
+   limit is extended by 2 hours from the last reviewer activity. Unresolved
+   items carry over to the next session.
 5. **Tunnel use.** Quick tunnels are Cloudflare's free testing service: no
-   uptime guarantee, 200 requests in flight, no SSE. Fastmark keeps one tunnel
-   per session and none between sessions. If it drops, restarts back off from
-   5 s to 5 min and stop after 8 failures in a row. `cloudflared` gets
-   `PR_SET_PDEATHSIG` on Linux and `kill_on_drop` everywhere.
-6. **Local only** (advanced setting) skips the tunnel and gives a
-   `http://127.0.0.1:<port>/s/<secret>/` link for agents on the same computer.
+   uptime guarantee, 200 requests in flight, no SSE, and anonymous
+   provisioning is rate limited (`429`, backed off 60 s+). Fastmark keeps one
+   tunnel per session and none between sessions. If it drops, restarts back off
+   from 2 s to 2 min and stop after 8 failures in a row. `cloudflared` is bound
+   to the bridge's lifetime (`PR_SET_PDEATHSIG` on Linux, a kill-on-close Job
+   Object on Windows, `kill_on_drop` everywhere).
+6. **Connection modes** (Settings, switchable live):
+   - **Local:** no tunnel; `http://127.0.0.1:<port>/s/<secret>/` for agents on
+     the same computer. Private and instant.
+   - **Remote:** zero-friction temporary HTTPS link: Cloudflare quick tunnel, or
+     SSH via `localhost.run` (built-in `ssh`, no account). Traffic transits the
+     provider. When a tunnel is starting or down, the session card offers
+     **Use local link** and **Try SSH tunnel**.
+   - **Custom:** a user-supplied command (`{port}`, `{target}` placeholders) and
+     optional fixed public URL, for Tailscale, a Cloudflare Named Tunnel, ngrok,
+     or any private network.
 
 ## Agent interface
 
@@ -99,18 +116,21 @@ The link is the only way in: most agents load MCP servers only at startup, so
 a per-session address would mean editing config every time. Any agent with
 `curl` or a fetch tool can use it; MCP is offered on the same base URL.
 
-- `<secret>` is 32 random bytes (base64url), new each session. Every route sits
-  under `/s/<secret>/`. Replies are `application/json` or `text/markdown`
-  (never SSE), and long-polls stay under 50 s.
+- `<secret>` is 32 random bytes (base64url), one per site per session. Every
+  route sits under `/s/<secret>/`. Replies are `application/json` or
+  `text/markdown` (never SSE), and long-polls stay under 50 s.
 - After the session ends, requests get `410 {"error": ...}`.
 - Unknown query parameters get a 400 naming the accepted ones; unknown paths a
   JSON 404 pointing at the index.
 
-**Item details** (`GET items/<id>`) are lean by default; `?detail=full` adds
-computed styles, trimmed outerHTML and all six ancestors (lean shows two). At
-most 2 PNG images per item (long edge ≤ 1600 px) as plain URLs, errors
-deduplicated and capped at 5. Every item except drafts stays readable, resolved
-and accepted included.
+**Open items** (`GET items`) returns the same JSON item shape as `wait`.
+**Item details** (`GET items/<id>`) are lean by default; `?detail=full` adds the
+target's rect, document and scroll size, computed styles, trimmed outerHTML and
+all six ancestors (lean shows two). `crop.png` is the default image (before and
+after for text edits); `viewport.png`, a password-redacted full-viewport shot,
+is also linked and is attached to MCP `get_feedback` only with `full`. Long
+edge ≤ 1600 px, errors deduplicated and capped at 5. Every item except drafts
+stays readable, resolved and accepted included.
 
 **Operations.** `claim` → `claimed` ("Agent working" on the page). `ask` →
 `needs_input`, `?` on the pin, a badge and a desktop notification; omitted from
@@ -132,12 +152,12 @@ request.
 ## Extension
 
 ### Arming and permissions
-Arming uses `activeTab`; disarmed tabs get nothing injected. On an armed tab
-the toolbar button opens the panel. "Always on for this site" asks for
-`<all_urls>`, because `captureVisibleTab` needs `activeTab` or `<all_urls>` and
-a host permission for the origin isn't enough once the page navigates. Turning
-off the last Always-on site gives the permission back. E2E builds use
-`<all_urls>` in place of the toolbar click.
+Arming uses `activeTab`; disarmed tabs get nothing injected. The toolbar button
+and `Alt+Shift+M` toggle Fastmark and the Side Panel together. "Always on for
+this site" asks for `<all_urls>`, because `captureVisibleTab` needs `activeTab`
+or `<all_urls>` and a host permission for the origin isn't enough once the page
+navigates. Turning off the last Always-on site gives the permission back. E2E
+builds use `<all_urls>` in place of the toolbar click.
 
 ### Modes
 | Key | Mode | Behaviour |
@@ -149,16 +169,19 @@ off the last Always-on site gives the permission back. E2E builds use
 | `T` | Text | Hover any visible text node, click to edit live in the editor; `\` toggles original/edited text. Re-applied across re-renders until accepted. |
 
 ### Viewport
-A toolbar at the top of the page (`W`) offers Mobile (375×667), Tablet
-(768×1024), and Desktop (1280×800) presets, width × height inputs, Device mode,
-Rotate and Reset, backed by `Emulation.setDeviceMetricsOverride` and
-`Page.captureScreenshot` via the `debugger` permission.
+A compact bar at the top of the Side Panel (so page emulation never shrinks
+it) offers Mobile (375), Tablet (768) and Desktop (1280) presets, a custom width
+field and Reset (`W` focuses the field; `1`–`6` and `[ ] { }` step widths),
+backed by `Emulation.setDeviceMetricsOverride` and `Page.captureScreenshot` via
+the `debugger` permission.
 
-### Panel and threads
-The panel (`L`) is framed inside the overlay's closed shadow root using a
-per-tab token so pages cannot read, style, or frame it. It docks on the right,
-drags to float, resizes from the bottom-right corner, and pins open per site
-(`fm.panelWin:<origin>`).
+### Side Panel and threads
+The review UI is the browser's native Side Panel (`chrome.sidePanel`; width is
+the user's to drag). It shows the session pill (Opening, Copy link, Connected),
+numbered threads that focus their mark on click, the agent's questions with
+the recommended choice highlighted, Accept / Reopen, delete for unresolved
+marks, and the Menu (This site, Shortcuts, Settings). First install or a
+missing bridge shows a full-panel setup screen.
 
 ### Visual style
 Modeled after Anomaly Co's architectural design language (`extension/src/ui/theme.css.ts`):
@@ -187,8 +210,8 @@ These protect reviewers; don't weaken them, and add a test when touching them.
 - The bridge binds `127.0.0.1` on a random port. Every route needs the secret
   (constant-time compare); anything else is 404. Wrong secrets share a token
   bucket (burst 20, one per 3 s), then 429; right secrets are never limited.
-- A new secret and tunnel every session; old links fail even if a later tunnel
-  reuses the hostname.
+- A new tunnel every session; each site has its own secret, revocable with
+  **New link**; old links fail even if a later tunnel reuses the hostname.
 - Any request with an `Origin` header is rejected (403, checked after the secret).
 - Page-derived text in item details is fenced in `<page>…</page>` and cannot
   close the fence.

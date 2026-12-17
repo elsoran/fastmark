@@ -9,8 +9,8 @@ A Chrome MV3 extension for marking up live websites (comments, picks, drawings,
 text edits, viewport sizes, screenshots, browser errors), paired with a ~2.7 MB
 static pure-Rust native messaging **bridge** (`fastmark`). The bridge stores
 items as atomic JSON files + PNG blobs and publishes them to coding agents over
-plain HTTP and Streamable HTTP MCP through a Cloudflare quick tunnel or a
-local-only link.
+plain HTTP and Streamable HTTP MCP through a Cloudflare quick tunnel, SSH or
+custom tunnel, or a local-only link.
 
 ## Repository layout
 
@@ -22,18 +22,17 @@ local-only link.
 | `bridge/src/item.rs`, `store.rs` | Item model and pure-Rust atomic JSON + PNG blob store. |
 | `bridge/src/session.rs` | Session lifecycle, idle timer, wait cursor feed. |
 | `bridge/src/agentapi.rs`, `markdown.rs`, `mcp.rs` | Agent HTTP API, Markdown views, stateless Streamable HTTP MCP. |
-| `bridge/src/tunnel.rs` | `cloudflared` supervisor and `1.1.1.1` DNS-safe readiness probe. |
+| `bridge/src/tunnel.rs` | Tunnel supervisor (Cloudflare, SSH, custom) and DNS-safe readiness probe. |
 | `bridge/src/host.rs` | Native host runtime, loopback control API, protocol fixture contract tests. |
 | `bridge/src/install.rs`, `update.rs`, `cli.rs` | Browser registration, extension zip unpacking, signed updates, CLI. |
 | `extension/src/ui` | Anomaly-inspired design tokens (`theme.css.ts`, `page.css.ts`) and install block. |
-| `extension/src/content` | Overlay UI (Preact, closed shadow root), modes, evidence, framed panel. |
+| `extension/src/content` | Overlay UI (Preact, closed shadow root), modes, evidence. |
 | `extension/src/background` | Service worker: native port, screenshots, viewport emulation. |
-| `extension/src/sidepanel`, `welcome`, `offscreen` | Extension pages. |
+| `extension/src/sidepanel`, `welcome`, `offscreen` | Native Side Panel and extension pages. |
 | `extension/preview` | Live Vite HMR UI sandbox (`npm run preview:ui`). |
 | `protocol/fixtures` | One JSON file per extension ⇄ bridge message. |
 | `e2e/` | Playwright end-to-end tests with Chrome for Testing and the Rust bridge. |
 | `install/` | `install.sh`, `install.ps1`, pinned `cloudflared` version. |
-| `store/` | Chrome Web Store listing, privacy policy, and permission justifications. |
 | `scripts/` | `dev.ps1` and `dev.sh` one-command local dev launchers. |
 
 ## Local checks

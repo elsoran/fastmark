@@ -1,4 +1,4 @@
-// Item model (ARCHITECTURE.md: Captured data). Mirrors bridge/internal/item.
+// Item model (ARCHITECTURE.md: Captured data). Mirrors bridge/src/item.rs.
 export type ItemStatus = "draft" | "sent" | "claimed" | "needs_input" | "resolved" | "accepted" | "reopened";
 export type ItemKind = "comment" | "pick" | "draw" | "text";
 
