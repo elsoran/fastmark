@@ -37,7 +37,6 @@ export const DEFAULT_KEYS: Record<string, string> = {
   draw: "d",
   text: "t",
   send: "s",
-  panel: "l",
   hide: "h",
   help: "?",
   passthrough: "`",

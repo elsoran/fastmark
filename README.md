@@ -53,7 +53,7 @@ The installer verifies the Ed25519 release signature and SHA-256 checksums, inst
 
 ### 2. Install the browser extension
 
-- **Chrome Web Store:** install directly from the listing once published (see [store/listing.md](store/listing.md)).
+- **Chrome Web Store:** install directly from the listing.
 - **Unpacked / prereleases:** open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select `~/.fastmark/extension` (Windows: `%LOCALAPPDATA%\Fastmark\extension`).
 
 The Welcome page switches to **Ready** automatically once the bridge answers.
@@ -117,7 +117,7 @@ The session link serves a concise, tool-agnostic Markdown index listing open ite
 - **Per-site isolated secrets:** every site origin gets a unique 32-byte base64url secret on the active session — an agent given one site's link can only access that site's marks, screenshots, and events. Wrong secrets are rate-limited (`429`), ended sessions return `410`, and any request with a browser `Origin` header is rejected (`403`).
 - **Prompt-injection fencing:** all page-derived text (selectors, element text, errors, HTML) is wrapped in `<page>…</page>` tags that cannot be closed from inside.
 - **Screenshot redaction:** `input[type="password"]` fields are automatically pixelated before cropped or full-viewport screenshots are saved.
-- **Local storage, zero telemetry:** items and PNG blobs live in `~/.fastmark` (Windows: `%LOCALAPPDATA%\Fastmark`) as plain atomic files (`items/<id>.json`, `blobs/<name>.png`) and resolved items purge after 30 days. No Fastmark servers, accounts, or analytics. Disable daily GitHub release checks with `FASTMARK_NO_UPDATE_CHECK=1`. See [store/privacy-policy.md](store/privacy-policy.md).
+- **Local storage, zero telemetry:** items and PNG blobs live in `~/.fastmark` (Windows: `%LOCALAPPDATA%\Fastmark`) as plain atomic files (`items/<id>.json`, `blobs/<name>.png`) and resolved items purge after 30 days. No Fastmark servers, accounts, or analytics. Disable daily GitHub release checks with `FASTMARK_NO_UPDATE_CHECK=1`. See [PRIVACY.md](PRIVACY.md).
 
 ## CLI commands
 

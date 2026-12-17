@@ -7,7 +7,6 @@ export type Action =
   | "draw"
   | "text"
   | "send"
-  | "panel"
   | "hide"
   | "help"
   | "passthrough"

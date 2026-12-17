@@ -6,7 +6,7 @@
 - **Native Side Panel & Anomaly-inspired UI:** migrated the review window and compact 1-row viewport bar into Chrome/Edge's native `chrome.sidePanel` (immune to narrow mobile viewport emulation), with connected timeline threads, primary-highlighted recommended choices, numbered click-to-focus marks, delete support on unresolved marks, icon-only drawing toolbar, and full-window first-install onboarding. Single global toggle shortcut `Alt+Shift+M`.
 - **Persistent sessions, per-site secrets, and 3 connection modes:** share one long-lived tunnel across sites (60-minute default idle, configurable 2–480 min) with unique, revocable 32-byte secrets per origin. Choose **Local** (`127.0.0.1`), **Remote** (Cloudflare quick tunnel or built-in `localhost.run` SSH fallback), or **Custom** (Tailscale, Cloudflare Named Tunnel, SSH, etc.) with live switching.
 - **Agent-friendly HTTP + optional MCP API:** added `GET items` JSON list, element `rect` and page `doc`/`scroll` overflow metrics in `?detail=full`, password-redacted `viewport.png` alongside `crop.png`, and a concise one-screen Markdown index.
-- **Chrome Web Store v1 kit:** `npm run build:cws` (omits `key` for store upload), `store/` (`listing.md`, `privacy-policy.md`, `permissions.json`), multi-ID native messaging registration, and automated Chrome Web Store API v2 submission (`.github/release/publish-cws.sh`).
+- **Chrome Web Store v1 kit:** `npm run build:cws` (omits `key` for store upload), `PRIVACY.md`, multi-ID native messaging registration, and automated Chrome Web Store API v2 submission (`.github/release/publish-cws.sh`).
 
 ## 0.1.2
 

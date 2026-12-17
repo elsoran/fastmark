@@ -31,4 +31,4 @@ When you arm a tab and create a mark, Fastmark captures only the data needed for
 
 ## Contact
 
-Questions or security reports: open an issue at https://github.com/elsoran/fastmark or see [SECURITY.md](../SECURITY.md).
+Questions or security reports: open an issue at https://github.com/elsoran/fastmark or see [SECURITY.md](SECURITY.md).

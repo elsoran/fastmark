@@ -1,13 +1,6 @@
 node_modules/
 dist/
 dist-cws/
-.output/
-.wxt/
-*.test
-/bridge/fastmark
-/bridge/fastmark.exe
 /bridge/target/
 test-results/
 playwright-report/
-e2e/test-results/
-e2e/playwright-report/
