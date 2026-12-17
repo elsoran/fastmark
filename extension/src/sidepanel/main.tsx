@@ -806,7 +806,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
             <div class="tl-top">
               <span class="tl-name ok">Agent resolved</span>
               <span class="status-pill">
-                <span class="dot" /> Resolved
+                <span class="dot" /> {statusLabel}
               </span>
             </div>
             <div class="tl-text">{item.resolution.summary}</div>
