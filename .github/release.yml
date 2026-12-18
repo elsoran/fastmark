@@ -1,0 +1,11 @@
+# Exclude automation accounts from automatically generated release notes
+# (both "What's Changed" and "New Contributors").
+changelog:
+  exclude:
+    authors:
+      - "dependabot[bot]"
+      - dependabot
+  categories:
+    - title: What's Changed
+      labels:
+        - "*"
