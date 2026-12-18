@@ -1,9 +1,15 @@
-# Exclude dependency automation PRs from the generated "What's Changed" list.
+# Exclude bot/agent accounts from the generated "What's Changed" list.
 changelog:
   exclude:
     authors:
       - "dependabot[bot]"
       - dependabot
+      - "github-actions[bot]"
+      - "renovate[bot]"
+      - "copilot[bot]"
+      - "copilot-swe-agent[bot]"
+      - "claude[bot]"
+      - "codex[bot]"
   categories:
     - title: What's Changed
       labels:

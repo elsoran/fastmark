@@ -1,0 +1,25 @@
+#!/bin/sh
+# Reject commits authored or committed by bots/agents, and attribution trailers
+# that would credit bots or agents as contributors.
+set -eu
+
+msg_file="$1"
+
+author="$(git var GIT_AUTHOR_IDENT)"
+committer="$(git var GIT_COMMITTER_IDENT)"
+forbidden_ident='(\[bot\]|dependabot|renovate|github-actions|copilot|claude|codex|openai|anthropic|gemini|antigravity|cursor|aider|devin|swe-agent|agent)'
+
+if printf '%s\n%s\n' "$author" "$committer" | grep -Eiq "$forbidden_ident"; then
+  echo "commit-msg: commits must be authored and committed by a human identity." >&2
+  echo "  author:    $author" >&2
+  echo "  committer: $committer" >&2
+  exit 1
+fi
+
+forbidden_trailer='^[[:space:]]*(co-authored-by|signed-off-by|generated-by|assisted-by|made-with|authored-by|committed-by)[[:space:]]*:'
+forbidden_footer='generated with (claude|codex|copilot|opencode|gemini|chatgpt|ai)'
+
+if grep -Eiq "$forbidden_trailer|$forbidden_footer" "$msg_file"; then
+  echo "commit-msg: remove bot/agent attribution trailers (Co-authored-by, Signed-off-by, Generated-by, etc.)." >&2
+  exit 1
+fi

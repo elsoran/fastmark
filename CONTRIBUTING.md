@@ -22,6 +22,10 @@ opening a pull request.
 
 - Keep each pull request to one change, with tests where they make sense.
 - Write commit messages in the imperative ("Add …", "Fix …").
+- Commits must be authored by a human, with no bot/agent attribution trailers.
+  Apply dependency updates as human commits rather than merging bot PRs.
+  Run `git config core.hooksPath .githooks` once after cloning to enable the
+  local commit check.
 - By contributing, you agree that your contribution is licensed under the
   [MIT License](LICENSE).
 

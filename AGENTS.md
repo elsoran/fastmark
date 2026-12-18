@@ -74,5 +74,6 @@ npx playwright test
 - **Security-sensitive code:** constant-time session secret and origin checks, wrong-secret rate limit, `Origin` header rejection, `<page>` fencing, and pixelated password fields must never be weakened.
 - **Dependencies:** keep the bridge 100% pure Rust with zero C dependencies and no database or external runtime.
 - **No personal data or attribution trailers:** no personal/company names, emails, local paths, tokens, or co-author/tool trailers in commits, code, docs, or fixtures.
+- **Human-attributed commits only:** never commit as a bot/agent identity or merge bot-authored PRs directly. Run `git config core.hooksPath .githooks` once per clone to enable the local `commit-msg` guard; the `commit-policy` workflow checks pushes and PRs too.
 - **Cross-platform:** LF line endings (`*.ps1` CRLF via `.gitattributes`), works on macOS, Linux, and Windows.
 - **License:** MIT.

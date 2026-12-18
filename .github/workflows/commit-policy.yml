@@ -1,0 +1,49 @@
+name: commit-policy
+
+# Fail when a pull request or push to main introduces commits attributed to bots
+# or agents, or carrying attribution trailers that credit them as contributors.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  commit-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Reject bot/agent commits and attribution trailers
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          forbidden_ident='(\[bot\]|dependabot|renovate|github-actions|copilot|claude|codex|openai|anthropic|gemini|antigravity|cursor|aider|devin|swe-agent|agent)'
+          forbidden_trailer='^[[:space:]]*(co-authored-by|signed-off-by|generated-by|assisted-by|made-with|authored-by|committed-by)[[:space:]]*:'
+          forbidden_footer='generated with (claude|codex|copilot|opencode|gemini|chatgpt|ai)'
+
+          if [ -n "${BASE_SHA:-}" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            commits=$(git rev-list "$BASE_SHA..$HEAD_SHA")
+          else
+            commits=$(git rev-list "$HEAD_SHA^1..$HEAD_SHA" 2>/dev/null || git rev-list --max-count=1 "$HEAD_SHA")
+          fi
+
+          bad=0
+          for c in $commits; do
+            ident=$(git log -1 --format='%an <%ae>%n%cn <%ce>' "$c")
+            if printf '%s\n' "$ident" | grep -Eiq "$forbidden_ident"; then
+              echo "::error::commit $c has a forbidden bot/agent author or committer"
+              bad=1
+            fi
+            body=$(git log -1 --format='%B' "$c")
+            if printf '%s\n' "$body" | grep -Eiq "$forbidden_trailer|$forbidden_footer"; then
+              echo "::error::commit $c has a forbidden bot/agent attribution trailer"
+              bad=1
+            fi
+          done
+          exit "$bad"
