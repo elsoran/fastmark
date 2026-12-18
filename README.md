@@ -143,7 +143,7 @@ cd extension && npm ci && npm run preview:ui
 
 # 3. Full local verification
 cd bridge && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --all-targets
-cd extension && npm run lint && npm run typecheck && npm test && npm run build && npm run build:cws
+cd extension && npm run typecheck && npm test && npm run build && npm run build:cws
 cd e2e && npm ci && npx playwright test    # set CHROME to Chrome for Testing
 ```
 
