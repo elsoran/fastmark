@@ -387,17 +387,18 @@ pub fn unpack_extension(zip_path: &Path, dir: &Path) -> Result<(), String> {
 
     for i in 0..archive.len() {
         let f = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = clean_zip_name(f.name())?;
+        let raw = f.name().map_err(|e| e.to_string())?.into_owned();
+        let name = clean_zip_name(&raw)?;
         if f.is_dir() {
             continue;
         }
         if f.is_symlink() {
-            return Err(format!("unexpected entry {:?}", f.name()));
+            return Err(format!("unexpected entry {:?}", raw));
         }
         let sz = f.size();
         total = total.saturating_add(sz);
         if sz > MAX_FILE_BYTES || total > MAX_ZIP_BYTES {
-            return Err(format!("{:?} is too large", f.name()));
+            return Err(format!("{:?} is too large", raw));
         }
         if name == "manifest.json" {
             has_manifest = true;
@@ -415,7 +416,8 @@ pub fn unpack_extension(zip_path: &Path, dir: &Path) -> Result<(), String> {
         if f.is_dir() {
             continue;
         }
-        let name = clean_zip_name(f.name())?;
+        let raw = f.name().map_err(|e| e.to_string())?.into_owned();
+        let name = clean_zip_name(&raw)?;
         let dst = dir.join(&name);
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -430,7 +432,7 @@ pub fn unpack_extension(zip_path: &Path, dir: &Path) -> Result<(), String> {
             .read_to_end(&mut buf)
             .map_err(|e| e.to_string())?;
         if buf.len() as u64 > MAX_FILE_BYTES {
-            return Err(format!("{:?} is too large", f.name()));
+            return Err(format!("{:?} is too large", raw));
         }
         fs::write(&tmp, &buf).map_err(|e| e.to_string())?;
         fs::rename(&tmp, &dst).map_err(|e| {
