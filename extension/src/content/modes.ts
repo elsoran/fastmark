@@ -172,6 +172,7 @@ function strokeEl(s: Stroke, i: number): JSX.Element | null {
       return h("g", { key: i, class: "ink" }, h("line", { x1, y1, x2, y2 }), h("polyline", { points: `${head(0.45)} ${x2},${y2} ${head(-0.45)}` }));
     }
   }
+  return null;
 }
 
 /** Strokes in document coordinates, drawn in a fixed SVG shifted by the scroll offset. */
@@ -215,26 +216,29 @@ export function SavedDrawings({ items }: { items: Item[] }) {
   );
 }
 
+function drawPoint(e: PointerEvent): [number, number] {
+  return [Math.round(e.clientX + scrollX), Math.round(e.clientY + scrollY)];
+}
+
 export function DrawLayer({ store }: { store: Store }) {
   const s = useStore(store);
   const { strokes, current } = s.draw;
   const drafting = s.draft?.kind === "draw";
   const all = current ? [...strokes, current] : strokes;
-  const doc = (e: PointerEvent): [number, number] => [Math.round(e.clientX + scrollX), Math.round(e.clientY + scrollY)];
   const handlers = drafting
     ? undefined
     : {
         onPointerDown: (e: PointerEvent) => {
           if (e.button !== 0) return;
           e.preventDefault();
-          (e.currentTarget as Element).setPointerCapture(e.pointerId);
-          const p = doc(e);
+          if (e.currentTarget instanceof Element) e.currentTarget.setPointerCapture(e.pointerId);
+          const p = drawPoint(e);
           store.set((st) => ({ draw: { ...st.draw, current: { tool: st.draw.tool, points: [p, p] } } }));
         },
         onPointerMove: (e: PointerEvent) => {
           const c = store.state.draw.current;
           if (!c) return;
-          const p = doc(e);
+          const p = drawPoint(e);
           let points: [number, number][];
           if (c.tool === "pen") {
             const last = c.points[c.points.length - 1];
@@ -302,6 +306,10 @@ interface Applied {
 
 const QUOTE = 32;
 
+function isText(node: Node): node is Text {
+  return node.nodeType === Node.TEXT_NODE;
+}
+
 /** Find the text node an edit belongs to, in its original or edited form. */
 function locate(item: Item): { node: Text; start: number; edited: boolean } | null {
   const q = item.anchor.textQuote;
@@ -319,7 +327,8 @@ function locate(item: Item): { node: Text; start: number; edited: boolean } | nu
         return NodeFilter.FILTER_ACCEPT;
       },
     });
-    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!isText(n)) continue;
       for (const f of forms) {
         const i = n.data.indexOf(f.text);
         if (i >= 0) return { node: n, start: i + q.prefix.length, edited: f.edited };
@@ -439,7 +448,7 @@ const NO_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE", 
 
 /** A page text node with visible, non-blank text, outside Fastmark and form fields. */
 function editableText(n: Node, host: Element): n is Text {
-  if (n.nodeType !== Node.TEXT_NODE || !(n as Text).data.trim()) return false;
+  if (!isText(n) || !n.data.trim()) return false;
   const el = n.parentElement;
   if (!el || host.contains(el) || NO_TEXT.has(el.tagName) || isEditableTarget([el])) return false;
   const r = document.createRange();
@@ -456,10 +465,10 @@ export function textAt(x: number, y: number, host: Element): Text | null {
   const found: Text[] = [];
   for (let n = walker.nextNode(); n && found.length < 400; n = walker.nextNode()) {
     if (!editableText(n, host)) continue;
-    found.push(n as Text);
+    found.push(n);
     const r = document.createRange();
     r.selectNodeContents(n);
-    for (const b of r.getClientRects()) if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return n as Text;
+    for (const b of r.getClientRects()) if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return n;
   }
   // Padding around a label or button: its text, when it has just one piece.
   return found.length === 1 ? found[0] : null;
@@ -590,7 +599,10 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
   };
   const save = async (replacement: string, typed: string) => {
     if (busy) return;
-    if (replacement === session.original) return revert();
+    if (replacement === session.original) {
+      revert();
+      return;
+    }
     setBusy(true);
     live(replacement);
     const el = session.node.parentElement ?? document.body;

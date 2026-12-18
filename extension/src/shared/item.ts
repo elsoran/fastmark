@@ -152,14 +152,14 @@ export function pinNumbers(items: Item[], href: string): Map<string, number> {
   const map = new Map<string, number>();
   const onPage = items
     .filter((i) => i.status !== "accepted" && samePage(i.url, href))
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+    .toSorted((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   onPage.forEach((it, idx) => map.set(it.id, idx + 1));
   return map;
 }
 
 // Panel ordering: questions first, then newest.
 export function sortForList(items: Item[]): Item[] {
-  return [...items].sort((a, b) => {
+  return items.toSorted((a, b) => {
     const qa = a.status === "needs_input" ? 0 : 1;
     const qb = b.status === "needs_input" ? 0 : 1;
     if (qa !== qb) return qa - qb;

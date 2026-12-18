@@ -51,7 +51,7 @@ function rootOf(el: Element): ParentNode {
 function nthPath(el: Element, root: ParentNode): string {
   const parts: string[] = [];
   let cur: Element | null = el;
-  while (cur && cur.parentElement && (cur as unknown) !== root) {
+  while (cur && cur.parentElement && cur !== root) {
     const tag = cur.tagName.toLowerCase();
     const sibs = Array.from(cur.parentElement.children).filter((c) => c.tagName === cur!.tagName);
     parts.unshift(sibs.length > 1 ? `${tag}:nth-of-type(${sibs.indexOf(cur) + 1})` : tag);
@@ -118,8 +118,7 @@ export function shortLabel(el: Element): string {
 }
 
 function visibleText(el: Element): string {
-  const he = el as HTMLElement;
-  const t = typeof he.innerText === "string" && he.innerText ? he.innerText : el.textContent ?? "";
+  const t = el instanceof HTMLElement && el.innerText ? el.innerText : el.textContent ?? "";
   return t.replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
@@ -163,7 +162,8 @@ export function roleOf(el: Element): string {
 }
 
 function trimmedOuterHTML(el: Element): string {
-  const clone = el.cloneNode(true) as Element;
+  const clone = el.cloneNode(true);
+  if (!(clone instanceof Element)) return "";
   clone.querySelectorAll("script, style, noscript, template, [hidden], [aria-hidden=true]").forEach((n) => n.remove());
   clone.querySelectorAll("input[type=password]").forEach((n) => n.setAttribute("value", ""));
   let html = clone.outerHTML.replace(/\s+/g, " ");

@@ -36,7 +36,8 @@ function autoSize(el: HTMLTextAreaElement | null): void {
   el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
 }
 
-const rpc = <T,>(r: Request) => chrome.runtime.sendMessage(r) as Promise<T>;
+const rpc = <T,>(r: Request): Promise<T> => chrome.runtime.sendMessage<Request, T>(r);
+const updateSettings = (patch: Partial<Settings>) => rpc<unknown>({ t: "setSettings", patch });
 
 const query = new URLSearchParams(location.search);
 const pinnedTabId = (() => {
@@ -129,7 +130,7 @@ function Panel() {
   const back = () => setViews((vs) => vs.slice(0, -1));
 
   useEffect(() => {
-    if (!view) return;
+    if (!view) return undefined;
     escapeHandler = () => (back(), true);
     return () => {
       escapeHandler = null;
@@ -178,7 +179,6 @@ function Panel() {
   const dark = s.appearance === "dark" || (s.appearance === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   const siteItems = site ? items.filter((i) => i.site === site) : [];
   const shown = filterItems(siteItems, filter);
-  const setSettings = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
 
   // When the local bridge is not installed yet, show a clear full-window onboarding & setup screen.
   if (snap.app === "missing") {
@@ -217,10 +217,10 @@ function Panel() {
             <span class="row">
               <SessionStatusPill snap={snap} site={site} />
               <div class="seg" role="radiogroup" aria-label="Send mode">
-                <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => setSettings({ sendMode: "batch" })}>
+                <button class="btn" aria-pressed={s.sendMode === "batch"} onClick={() => updateSettings({ sendMode: "batch" })}>
                   Batch
                 </button>
-                <button class="btn" aria-pressed={s.sendMode === "live"} onClick={() => setSettings({ sendMode: "live" })}>
+                <button class="btn" aria-pressed={s.sendMode === "live"} onClick={() => updateSettings({ sendMode: "live" })}>
                   Live
                 </button>
               </div>
@@ -439,10 +439,10 @@ function ViewportBar({ tab, tabId, vp, setVp }: { tab: chrome.tabs.Tab | null; t
               if (e.key === "Enter") {
                 e.preventDefault();
                 apply();
-                (e.currentTarget as HTMLInputElement).blur();
+                e.currentTarget.blur();
               } else if (e.key === "Escape") {
                 e.preventDefault();
-                (e.currentTarget as HTMLInputElement).blur();
+                e.currentTarget.blur();
               }
             }}
           />
@@ -479,9 +479,9 @@ function SessionStatusPill({ snap, site }: { snap: Snapshot; site: string | null
   const connected = site ? !!siteSe?.agentConnected : !!se?.agentConnected;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     const onDown = (e: PointerEvent) => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+      if (wrap.current && !(e.target instanceof Node && wrap.current.contains(e.target))) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -627,7 +627,7 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
               onClick={async () => {
                 const ok = await navigator.clipboard.writeText(prompt).then(
                   () => true,
-                  () => rpc<{ ok: boolean }>({ t: "copyPrompt", site: site ?? undefined }).then((r) => !!r?.ok),
+                  () => rpc<{ ok: boolean }>({ t: "copyPrompt", site: site ?? undefined }).then((r) => r?.ok ?? false),
                 );
                 if (!ok) return;
                 setCopied(true);
@@ -707,7 +707,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
         class="field"
         rows={1}
         placeholder={item.status === "needs_input" ? "Or type a reply…" : "Note for the agent…"}
-        onInput={(e) => autoSize(e.target as HTMLTextAreaElement)}
+        onInput={(e) => autoSize(e.currentTarget)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
@@ -819,7 +819,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
                       class="field"
                       rows={1}
                       placeholder="What's still wrong? (optional)"
-                      onInput={(e) => autoSize(e.target as HTMLTextAreaElement)}
+                      onInput={(e) => autoSize(e.currentTarget)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
@@ -869,11 +869,12 @@ function SiteSettings({ site, settings, tabId }: { site: string; settings: Setti
           type="checkbox"
           checked={!!cur.alwaysOn}
           onChange={async (e) => {
-            const on = (e.target as HTMLInputElement).checked;
+            const input = e.currentTarget;
+            const on = input.checked;
             if (on) {
               const ok = await chrome.permissions.request({ origins: ["<all_urls>"] }).catch(() => null);
               if (ok === null) {
-                (e.target as HTMLInputElement).checked = false;
+                input.checked = false;
                 void chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${tabId ?? ""}&menu=site`) });
                 return;
               }
@@ -885,15 +886,15 @@ function SiteSettings({ site, settings, tabId }: { site: string; settings: Setti
         Always on for this site
       </label>
       <label class="opt check">
-        <input type="checkbox" checked={screenshotsOn(settings, site)} onChange={(e) => patch({ screenshots: (e.target as HTMLInputElement).checked })} />
+        <input type="checkbox" checked={screenshotsOn(settings, site)} onChange={(e) => patch({ screenshots: e.currentTarget.checked })} />
         Screenshots
       </label>
       <label class="opt check">
-        <input type="checkbox" checked={errorCaptureOn(settings, site)} onChange={(e) => patch({ errorCapture: (e.target as HTMLInputElement).checked })} />
+        <input type="checkbox" checked={errorCaptureOn(settings, site)} onChange={(e) => patch({ errorCapture: e.currentTarget.checked })} />
         Capture browser errors
       </label>
       <label class="opt check">
-        <input type="checkbox" checked={!!cur.passKeysInMouse} onChange={(e) => patch({ passKeysInMouse: (e.target as HTMLInputElement).checked })} />
+        <input type="checkbox" checked={!!cur.passKeysInMouse} onChange={(e) => patch({ passKeysInMouse: e.currentTarget.checked })} />
         Pass single keys to the page in Mouse mode
       </label>
     </section>
@@ -918,7 +919,6 @@ function Shortcuts() {
 }
 
 function GeneralSettings({ settings, live }: { settings: Settings; live: boolean }) {
-  const set = (patch: Partial<Settings>) => rpc({ t: "setSettings", patch });
   const [cmd, setCmd] = useState(settings.tunnelCommand);
   const [pubUrl, setPubUrl] = useState(settings.tunnelUrl);
   useEffect(() => {
@@ -926,9 +926,17 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
     setPubUrl(settings.tunnelUrl);
   }, [settings.tunnelCommand, settings.tunnelUrl]);
 
-  const check = (key: keyof Settings, label: string) => (
+  const check = (key: "allowQuestions" | "notifyQuestions" | "copyPromptOnStart" | "screenshots", label: string) => (
     <label class="opt check">
-      <input type="checkbox" checked={!!settings[key]} onChange={(e) => set({ [key]: (e.target as HTMLInputElement).checked } as Partial<Settings>)} />
+      <input
+        type="checkbox"
+        checked={settings[key]}
+        onChange={(e) => {
+          const patch: Partial<Settings> = {};
+          patch[key] = e.currentTarget.checked;
+          void updateSettings(patch);
+        }}
+      />
       {label}
     </label>
   );
@@ -941,29 +949,29 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
 
   const selectConn = (mode: "local" | "remote" | "custom") => {
     if (mode === "local") {
-      void set({ localOnly: true });
+      void updateSettings({ localOnly: true });
       if (live) void rpc({ t: "useLocalLink" });
       return;
     }
     if (mode === "remote") {
       const next: TunnelMode = remoteProvider;
-      void set({ localOnly: false, tunnelMode: next });
+      void updateSettings({ localOnly: false, tunnelMode: next });
       if (live) void rpc({ t: "switchTunnel", mode: next });
       return;
     }
-    void set({ localOnly: false, tunnelMode: "custom" });
+    void updateSettings({ localOnly: false, tunnelMode: "custom" });
     if (live && cmd.trim()) {
       void rpc({ t: "switchTunnel", mode: "custom", command: cmd.trim(), url: pubUrl.trim() });
     }
   };
   const selectRemote = (provider: "cloudflare" | "ssh") => {
-    void set({ localOnly: false, tunnelMode: provider });
+    void updateSettings({ localOnly: false, tunnelMode: provider });
     if (live) void rpc({ t: "switchTunnel", mode: provider });
   };
   const applyCustom = () => {
     const command = cmd.trim();
     const url = pubUrl.trim();
-    void set({ localOnly: false, tunnelMode: "custom", tunnelCommand: command, tunnelUrl: url });
+    void updateSettings({ localOnly: false, tunnelMode: "custom", tunnelCommand: command, tunnelUrl: url });
     if (live && command) {
       void rpc({ t: "switchTunnel", mode: "custom", command, url });
     }
@@ -1021,14 +1029,14 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
             type="text"
             placeholder="Command, e.g. tailscale funnel {port} or cloudflared tunnel run --token …"
             value={cmd}
-            onInput={(e) => setCmd((e.target as HTMLInputElement).value)}
+            onInput={(e) => setCmd(e.currentTarget.value)}
           />
           <input
             class="field"
             type="text"
             placeholder="Public URL (optional, e.g. https://my-pc.tailnet.ts.net)"
             value={pubUrl}
-            onInput={(e) => setPubUrl((e.target as HTMLInputElement).value)}
+            onInput={(e) => setPubUrl(e.currentTarget.value)}
           />
           <div class="row between">
             <span class="small muted">
@@ -1050,7 +1058,7 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
             min={2}
             max={480}
             value={settings.idleMinutes}
-            onChange={(e) => set({ idleMinutes: Math.max(2, Math.min(480, Number((e.target as HTMLInputElement).value) || 60)) })}
+            onChange={(e) => void updateSettings({ idleMinutes: Math.max(2, Math.min(480, Number(e.currentTarget.value) || 60)) })}
           />
           <span class="muted small">min</span>
         </span>
@@ -1059,7 +1067,7 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
         <span>Appearance</span>
         <div class="seg" role="radiogroup" aria-label="Appearance">
           {(["auto", "light", "dark"] as const).map((a) => (
-            <button class="btn" aria-pressed={settings.appearance === a} onClick={() => set({ appearance: a })}>
+            <button class="btn" aria-pressed={settings.appearance === a} onClick={() => void updateSettings({ appearance: a })}>
               {a[0].toUpperCase() + a.slice(1)}
             </button>
           ))}

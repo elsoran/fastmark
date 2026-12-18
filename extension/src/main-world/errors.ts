@@ -3,38 +3,45 @@
 // rejections, and records failed fetch/XHR requests (method, URL without
 // query, status). No bodies, headers or cookies. Keeps the last 50 and hands
 // them to the Fastmark content script on request.
+import { isRecord } from "../shared/guards";
+
 type Entry = { type: "console" | "exception" | "rejection" | "request"; message: string; source?: string; status?: number; at: string };
 
-const KEY = "__fastmarkErrors";
-const w = window as unknown as Record<string, unknown>;
+declare global {
+  interface Window {
+    __fastmarkErrors?: boolean;
+  }
+}
 
-if (!w[KEY]) {
+const KEY = "__fastmarkErrors";
+const now = () => new Date().toISOString();
+const text = (a: unknown): string => {
+  if (a instanceof Error) return `${a.name}: ${a.message}`;
+  if (typeof a === "string") return a;
+  try {
+    return JSON.stringify(a);
+  } catch {
+    return String(a);
+  }
+};
+const stripQuery = (u: string): string => {
+  try {
+    const x = new URL(u, location.href);
+    return x.origin === location.origin ? x.pathname : `${x.origin}${x.pathname}`;
+  } catch {
+    return u.split(/[?#]/)[0];
+  }
+};
+
+if (!window.__fastmarkErrors) {
   const buf: Entry[] = [];
-  w[KEY] = true;
+  window.__fastmarkErrors = true;
   const push = (e: Entry) => {
-    e.message = String(e.message).slice(0, 500);
-    if (e.source) e.source = String(e.source).slice(0, 200);
+    e.message = e.message.slice(0, 500);
+    if (e.source) e.source = e.source.slice(0, 200);
     buf.push(e);
     if (buf.length > 50) buf.shift();
     window.postMessage({ __fastmark: "error", entry: e }, "*");
-  };
-  const now = () => new Date().toISOString();
-  const text = (a: unknown): string => {
-    if (a instanceof Error) return `${a.name}: ${a.message}`;
-    if (typeof a === "string") return a;
-    try {
-      return JSON.stringify(a);
-    } catch {
-      return String(a);
-    }
-  };
-  const stripQuery = (u: string): string => {
-    try {
-      const x = new URL(u, location.href);
-      return x.origin === location.origin ? x.pathname : `${x.origin}${x.pathname}`;
-    } catch {
-      return String(u).split(/[?#]/)[0];
-    }
   };
   const frameOf = (err: unknown): string | undefined => {
     const stack = err instanceof Error ? err.stack : undefined;
@@ -82,10 +89,17 @@ if (!w[KEY]) {
   // oxlint-disable-next-line typescript/unbound-method
   const send = XMLHttpRequest.prototype.send;
   const meta = new WeakMap<XMLHttpRequest, { method: string; url: string }>();
-  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
-    meta.set(this, { method: String(method).toUpperCase(), url: stripQuery(String(url)) });
-    return (open as (...a: unknown[]) => void).call(this, method, url, ...rest);
-  } as typeof XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (
+    this: XMLHttpRequest,
+    method: string,
+    url: string | URL,
+    isAsync: boolean = true,
+    user: string | null = null,
+    password: string | null = null,
+  ) {
+    meta.set(this, { method: method.toUpperCase(), url: stripQuery(String(url)) });
+    return open.call(this, method, url, isAsync, user, password);
+  };
   XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
     const m = meta.get(this);
     if (m) {
@@ -98,7 +112,7 @@ if (!w[KEY]) {
 
   // The content script asks for the buffer when it starts.
   addEventListener("message", (e) => {
-    if (e.source === window && (e.data as { __fastmark?: string })?.__fastmark === "errors?") {
+    if (e.source === window && isRecord(e.data) && e.data.__fastmark === "errors?") {
       window.postMessage({ __fastmark: "errors", entries: buf }, "*");
     }
   });

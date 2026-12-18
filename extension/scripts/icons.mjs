@@ -27,6 +27,19 @@ function roundedRectSDF(x, y, cx, cy, hx, hy, r) {
   return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r;
 }
 
+// Bold architectural geometric 'F' + bottom-right accent beacon square.
+function inGlyph(u, v) {
+  const leftBar = u >= 0.26 && u <= 0.41 && v >= 0.24 && v <= 0.76;
+  const topBar = u >= 0.26 && u <= 0.74 && v >= 0.24 && v <= 0.37;
+  const midBar = u >= 0.26 && u <= 0.62 && v >= 0.45 && v <= 0.57;
+  return leftBar || topBar || midBar;
+}
+
+function inBeacon(u, v) {
+  return u >= 0.59 && u <= 0.74 && v >= 0.61 && v <= 0.76;
+}
+
+// Glyph geometry normalized inside [0, 1] tile coords.
 export function iconPNG(size) {
   const px = Buffer.alloc(size * (size * 4 + 1));
   const c = (size - 1) / 2;
@@ -38,16 +51,6 @@ export function iconPNG(size) {
   const rim = [0x38, 0x38, 0x38];
   const fg = [0xf5, 0xf5, 0xf5];
   const accent = [0x51, 0x81, 0xc7];
-
-  // Normalized glyph geometry inside [0, 1] tile coords:
-  // Bold architectural geometric 'F' + bottom-right accent beacon square.
-  const inGlyph = (u, v) => {
-    const leftBar = u >= 0.26 && u <= 0.41 && v >= 0.24 && v <= 0.76;
-    const topBar = u >= 0.26 && u <= 0.74 && v >= 0.24 && v <= 0.37;
-    const midBar = u >= 0.26 && u <= 0.62 && v >= 0.45 && v <= 0.57;
-    return leftBar || topBar || midBar;
-  };
-  const inBeacon = (u, v) => u >= 0.59 && u <= 0.74 && v >= 0.61 && v <= 0.76;
 
   // 4x4 supersampling for razor-sharp edges at every icon size (16..128).
   const ss = 4;

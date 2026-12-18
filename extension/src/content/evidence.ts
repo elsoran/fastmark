@@ -1,4 +1,5 @@
 // Screenshots and errors attached to new items (ARCHITECTURE.md: Captured data).
+import { isCapturedError, isRecord } from "../shared/guards";
 import type { CapturedError, Item, Rect, Viewport } from "../shared/item";
 import { rpc } from "./rpc";
 
@@ -24,20 +25,17 @@ export function listenForErrors(): void {
   listening = true;
   addEventListener("message", (e) => {
     if (e.source !== window) return;
-    const d = e.data as { __fastmark?: string; entry?: CapturedError; entries?: CapturedError[] };
-    if (d?.__fastmark === "error" && d.entry) add([d.entry]);
-    if (d?.__fastmark === "errors" && d.entries) add(d.entries);
+    const d: unknown = e.data;
+    if (!isRecord(d)) return;
+    if (d.__fastmark === "error" && isCapturedError(d.entry)) add([d.entry]);
+    if (d.__fastmark === "errors" && Array.isArray(d.entries)) add(d.entries);
   });
   window.postMessage({ __fastmark: "errors?" }, "*");
 }
 
-function valid(e: CapturedError): boolean {
-  return !!e && ["console", "exception", "rejection", "request"].includes(e.type) && typeof e.message === "string" && typeof e.at === "string";
-}
-
-function add(list: CapturedError[]): void {
+function add(list: unknown[]): void {
   for (const e of list) {
-    if (!valid(e)) continue;
+    if (!isCapturedError(e)) continue;
     if (errors.some((x) => x.at === e.at && x.message === e.message)) continue;
     errors.push({ type: e.type, message: e.message.slice(0, 500), source: e.source?.slice(0, 200), status: typeof e.status === "number" ? e.status : undefined, at: e.at });
   }
