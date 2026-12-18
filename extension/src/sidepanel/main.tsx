@@ -92,10 +92,10 @@ function useActiveTab(): chrome.tabs.Tab | null {
       pinnedTabId
         ? chrome.tabs.get(pinnedTabId).then(setTab, () => setTab(null))
         : chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => setTab(t ?? null));
-    refresh();
+    void refresh();
     chrome.tabs.onActivated.addListener(refresh);
     const onUpd = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
-      if ((pinnedTabId === null || id === pinnedTabId) && (info.url || info.status === "complete")) refresh();
+      if ((pinnedTabId === null || id === pinnedTabId) && (info.url || info.status === "complete")) void refresh();
     };
     chrome.tabs.onUpdated.addListener(onUpd);
     return () => {
@@ -159,7 +159,7 @@ function Panel() {
   }, [tabId]);
 
   useEffect(() => {
-    rpc<Item[]>({ t: "items" }).then((xs) => setItems(xs ?? []));
+    void rpc<Item[]>({ t: "items" }).then((xs) => setItems(xs ?? []));
   }, [snap.session?.sessionId]);
 
   useEffect(() => {
@@ -170,7 +170,7 @@ function Panel() {
 
   useEffect(() => {
     if (tabId !== null) {
-      rpc<ViewportState>({ t: "viewportState", tabId }).then((v) => v && setVp(v));
+      void rpc<ViewportState>({ t: "viewportState", tabId }).then((v) => v && setVp(v));
     }
   }, [tabId]);
 
@@ -241,7 +241,7 @@ function Panel() {
               <button
                 class="nav-row"
                 onClick={() => {
-                  rpc({ t: "endSession" });
+                  void rpc({ t: "endSession" });
                   setViews([]);
                 }}
               >
@@ -711,7 +711,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            send();
+            void send();
           }
         }}
       />
@@ -746,7 +746,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
                   title="Delete mark"
                   onClick={(e) => {
                     e.stopPropagation();
-                    rpc({ t: "discard", id: item.id });
+                    void rpc({ t: "discard", id: item.id });
                   }}
                 >
                   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -823,7 +823,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
-                          rpc({ t: "reopen", id: item.id, note: note.current?.value });
+                          void rpc({ t: "reopen", id: item.id, note: note.current?.value });
                         } else if (e.key === "Escape") {
                           e.preventDefault();
                           setReopen(false);
@@ -874,7 +874,7 @@ function SiteSettings({ site, settings, tabId }: { site: string; settings: Setti
               const ok = await chrome.permissions.request({ origins: ["<all_urls>"] }).catch(() => null);
               if (ok === null) {
                 (e.target as HTMLInputElement).checked = false;
-                chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${tabId ?? ""}&menu=site`) });
+                void chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${tabId ?? ""}&menu=site`) });
                 return;
               }
               if (!ok) return;

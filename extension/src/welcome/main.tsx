@@ -87,7 +87,7 @@ function Welcome() {
       setS(r);
       if (r.status !== "ready") timer = setTimeout(run, RETRY_MS);
     };
-    run();
+    void run();
     return () => {
       stop = true;
       clearTimeout(timer);

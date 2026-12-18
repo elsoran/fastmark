@@ -71,8 +71,8 @@ export function withDefaults(s: Partial<Settings> | undefined): Settings {
   return {
     ...DEFAULT_SETTINGS,
     ...s,
-    keys: { ...DEFAULT_KEYS, ...(s?.keys ?? {}) },
-    sites: { ...(s?.sites ?? {}) },
+    keys: { ...DEFAULT_KEYS, ...s?.keys },
+    sites: { ...s?.sites },
     presets: s?.presets?.length === 6 ? s.presets : DEFAULT_SETTINGS.presets,
   };
 }
