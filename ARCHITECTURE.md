@@ -149,6 +149,13 @@ JSON responses (no SSE). Tools mirror the operations plus `list_feedback` and
 match the index's two instruction lines, and `ask` follows the live setting per
 request.
 
+**Local discovery (`fastmark status --json`).** The loopback control endpoint
+(`GET /status`, authenticated via the per-session bearer token in `run/runtime.json`)
+exposes `active`, `localBaseUrl`, `localLink`, `allowQuestions`, and a `sites`
+list (`origin`, `localLink`, `link`, `openItems`, `agentConnected`). Local agent
+plugins (such as `plugins/opencode/`) call `fastmark status --json` to attach to
+a running local session over `127.0.0.1` without pasting a tunnel URL.
+
 ## Extension
 
 ### Arming and permissions

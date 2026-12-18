@@ -83,7 +83,7 @@ pub async fn main_async(args: Vec<String>) -> i32 {
         return 0;
     };
     match cmd {
-        "status" => status().await,
+        "status" => status(&args[1..]).await,
         "quit" => quit().await,
         "doctor" => doctor().await,
         "install" => install_cmd(&args[1..]),
@@ -110,7 +110,7 @@ fn print_usage(w: &mut impl Write) {
         w,
         "fastmark: the Fastmark bridge. The browser extension starts it; you rarely need to.\n\
 \n\
-  fastmark status      show the current review session\n\
+  fastmark status [--json]  show the current review session\n\
   fastmark quit        end the current review session\n\
   fastmark doctor      check the installation\n\
   fastmark update      install the latest release (--prerelease / --stable)\n\
@@ -216,11 +216,41 @@ struct StatusReply {
     pid: u32,
 }
 
-async fn status() -> i32 {
+async fn status(args: &[String]) -> i32 {
+    let mut json_mode = false;
+    for a in args {
+        match a.as_str() {
+            "--json" => json_mode = true,
+            other => {
+                eprintln!("unknown status flag {other:?}");
+                return 2;
+            }
+        }
+    }
     let Ok(resp) = control(reqwest::Method::GET, "/status").await else {
-        println!("No review session is running. Open the Fastmark extension to start one.");
+        if json_mode {
+            println!("{{\"active\":false}}");
+        } else {
+            println!("No review session is running. Open the Fastmark extension to start one.");
+        }
         return 1;
     };
+    if !resp.status().is_success() {
+        if json_mode {
+            println!("{{\"active\":false}}");
+        } else {
+            println!("No review session is running. Open the Fastmark extension to start one.");
+        }
+        return 1;
+    }
+    if json_mode {
+        let Ok(raw) = resp.text().await else {
+            println!("{{\"active\":false}}");
+            return 1;
+        };
+        println!("{raw}");
+        return 0;
+    }
     let Ok(st) = resp.json::<StatusReply>().await else {
         println!("No review session is running. Open the Fastmark extension to start one.");
         return 1;

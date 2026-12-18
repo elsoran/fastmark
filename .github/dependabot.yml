@@ -22,5 +22,6 @@ updates:
     directories:
       - /extension
       - /e2e
+      - /plugins/opencode
     multi-ecosystem-group: weekly-deps
     patterns: ["*"]

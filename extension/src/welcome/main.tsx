@@ -4,7 +4,7 @@ import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
-import { InstallApp } from "../ui/install";
+import { InstallApp, detectOS } from "../ui/install";
 import { HOST_NAME } from "../shared/protocol";
 
 const style = document.createElement("style");
@@ -12,23 +12,118 @@ style.textContent =
   themeCSS +
   pageCSS +
   `
-  .welcome { max-width: 640px; margin: 48px auto; padding: 0 24px 64px; display: flex; flex-direction: column; gap: 16px; }
-  .welcome-head { display: flex; align-items: center; gap: 10px; }
-  .welcome-title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.025em; }
-  .welcome-sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
-  .steps { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
-  .step { display: flex; gap: 12px; align-items: flex-start; }
-  .step-num {
-    flex: none; width: 20px; height: 20px; border-radius: 50%;
-    display: grid; place-items: center;
-    background: var(--bg-layer-2); box-shadow: var(--elev-btn);
-    color: var(--muted); font: 500 11px/1 var(--font-mono);
+  .welcome {
+    max-width: 580px;
+    width: 100%;
+    margin: 56px auto;
+    padding: 0 24px 64px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
   }
-  .step-body { font-size: 13px; color: var(--text); line-height: 1.5; }
-  .ready-head { display: flex; align-items: center; gap: 8px; }
-  .ready-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-resolved-sig); box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-resolved-sig) 20%, transparent); }
+  .welcome-hero { display: flex; flex-direction: column; gap: 6px; }
+  .welcome-head { display: flex; align-items: center; gap: 10px; }
+  .welcome-title { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -0.025em; }
+  .welcome-sub { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .welcome-card { padding: 18px; gap: 16px; }
+  .ready-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ready-title { display: flex; align-items: center; gap: 9px; }
+  .ready-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--st-resolved-sig);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-resolved-sig) 20%, transparent);
+  }
+  .ver-pill {
+    font: 500 11px/1 var(--font-mono);
+    color: var(--muted);
+    background: var(--bg-deep);
+    border: 0.5px solid var(--border);
+    padding: 4px 7px;
+    border-radius: 999px;
+  }
+  .shortcut-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 13px;
+    border-radius: var(--r-md);
+    background: var(--bg-deep);
+    border: 0.5px solid var(--border);
+  }
+  .shortcut-banner-label {
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .shortcut-banner-label strong {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    color: var(--faint);
+    font-size: 11px;
+  }
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    padding-top: 2px;
+  }
+  .step { display: flex; gap: 11px; align-items: flex-start; }
+  .step-num {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--bg-layer-2);
+    border: 0.5px solid var(--border);
+    color: var(--muted);
+    font: 600 10.5px/1 var(--font-mono);
+    margin-top: 1px;
+  }
+  .step-body { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .step-body strong { color: var(--text); font-weight: 500; }
+  .quick-keys {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+    padding-top: 14px;
+    border-top: 0.5px solid var(--border-muted);
+  }
+  .qk {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .qk kbd { min-width: 20px; text-align: center; }
+  @media (max-width: 480px) {
+    .shortcut-banner { flex-direction: column; align-items: flex-start; }
+    .quick-keys { grid-template-columns: 1fr; }
+  }
 `;
 document.head.append(style);
+
+const QUICK_KEYS: [string, string][] = [
+  ["C", "Pin a comment"],
+  ["P", "Pick DOM element"],
+  ["D", "Draw on the page"],
+  ["T", "Edit text inline"],
+  ["W", "Viewport width"],
+  ["S", "Send drafts"],
+  ["M", "Back to Mouse mode"],
+  ["?", "All shortcuts"],
+];
 
 type Status = "checking" | "missing" | "ready" | "error";
 const RETRY_MS = 2000;
@@ -70,6 +165,8 @@ export function checkApp(): Promise<{ status: Status; version?: string; error?: 
 function Welcome() {
   const [s, setS] = useState<{ status: Status; version?: string; error?: string }>({ status: "checking" });
   const [dark, setDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  const isMac = detectOS() === "mac";
+  const modKey = isMac ? "Option" : "Alt";
 
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
@@ -97,7 +194,7 @@ function Welcome() {
   return (
     <div class="fm-page" data-appearance={dark ? "dark" : "light"}>
       <main class="welcome">
-        <div>
+        <div class="welcome-hero">
           <div class="welcome-head">
             <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
               <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="5" fill="#161616" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.2" />
@@ -109,19 +206,25 @@ function Welcome() {
           <div class="welcome-sub">Mark up any live website and hand the feedback to your coding agent with one link.</div>
         </div>
 
-        {s.status === "checking" && <div class="card muted">Checking for the Fastmark bridge…</div>}
+        {s.status === "checking" && (
+          <div class="card welcome-card">
+            <span class="onboard-wait">
+              <span class="dot" /> Checking for the Fastmark bridge…
+            </span>
+          </div>
+        )}
 
         {s.status === "missing" && (
           <>
             <InstallApp />
-            <div class="small muted" role="status">
-              Waiting for the bridge. This page switches to Ready automatically once installed.
+            <div class="onboard-wait" role="status">
+              <span class="dot" /> Waiting for the bridge — this page switches to Ready automatically once installed.
             </div>
           </>
         )}
 
         {s.status === "error" && (
-          <div class="card" role="status">
+          <div class="card welcome-card" role="status">
             <h2>The Fastmark bridge didn't start</h2>
             <div class="small muted">{s.error}</div>
             <div class="small muted">
@@ -131,29 +234,53 @@ function Welcome() {
         )}
 
         {s.status === "ready" && (
-          <div class="card" data-testid="ready">
+          <div class="card welcome-card" data-testid="ready">
             <div class="ready-head">
-              <span class="ready-dot" />
-              <h2>Ready</h2>
-              <span class="small faint">v{s.version}</span>
+              <div class="ready-title">
+                <span class="ready-dot" />
+                <h2>Ready</h2>
+              </div>
+              {s.version && <span class="ver-pill">v{s.version}</span>}
             </div>
+
+            <div class="shortcut-banner">
+              <span class="shortcut-banner-label">
+                <strong>Toggle Fastmark</strong> on any tab
+              </span>
+              <span class="shortcut-keys">
+                <kbd>{modKey}</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>
+              </span>
+            </div>
+
             <div class="steps">
               <div class="step">
                 <span class="step-num">1</span>
                 <div class="step-body">
-                  Open any page and click the Fastmark icon, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>.
+                  <strong>Open Fastmark</strong> on any webpage by clicking the toolbar icon or pressing{" "}
+                  <kbd>{modKey}</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>.
                 </div>
               </div>
               <div class="step">
                 <span class="step-num">2</span>
-                <div class="step-body">The ephemeral agent prompt is copied automatically — paste it to any coding agent.</div>
+                <div class="step-body">
+                  <strong>Connect your agent</strong> — paste the copied prompt into any coding agent, or attach locally with <code>opencode-fastmark</code>.
+                </div>
               </div>
               <div class="step">
                 <span class="step-num">3</span>
                 <div class="step-body">
-                  Press <kbd>C</kbd> to comment, <kbd>P</kbd> to pick, <kbd>D</kbd> to draw, or <kbd>T</kbd> to edit text, then <kbd>S</kbd> to send. Press <kbd>?</kbd> for all keys.
+                  <strong>Mark up and send</strong> — annotate elements, text, or drawings at any viewport width, then press <kbd>S</kbd> to send (or switch to <strong>Live</strong>).
                 </div>
               </div>
+            </div>
+
+            <div class="quick-keys" aria-label="Quick keyboard shortcuts">
+              {QUICK_KEYS.map(([key, label]) => (
+                <div class="qk" key={key}>
+                  <kbd>{key}</kbd>
+                  <span>{label}</span>
+                </div>
+              ))}
             </div>
           </div>
         )}

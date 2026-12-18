@@ -389,6 +389,9 @@ where
             .await;
     });
 
+    let local_base = format!("http://127.0.0.1:{api_port}");
+    let local_link = format!("{local_base}/s/{}/", sess.secret);
+
     // Control endpoint for CLI (`fastmark status`, `fastmark quit`).
     let ctl_token = rand_hex(32);
     let ctl_ln = TcpListener::bind("127.0.0.1:0")
@@ -396,7 +399,12 @@ where
         .map_err(|e| e.to_string())?;
     let ctl_port = ctl_ln.local_addr().map_err(|e| e.to_string())?.port();
     let (ctl_stop_tx, mut ctl_stop_rx) = watch::channel(false);
-    let ctl_router = control_router(shared.clone(), ctl_token.clone());
+    let ctl_router = control_router(
+        shared.clone(),
+        sess.clone(),
+        local_base.clone(),
+        ctl_token.clone(),
+    );
     let ctl_handle = tokio::spawn(async move {
         let _ = axum::serve(ctl_ln, ctl_router)
             .with_graceful_shutdown(async move {
@@ -419,8 +427,6 @@ where
         &first.id,
         &serde_json::json!({ "ok": true, "version": cfg.version, "sessionId": session_id }),
     );
-    let local_base = format!("http://127.0.0.1:{api_port}");
-    let local_link = format!("{local_base}/s/{}/", sess.secret);
 
     let (tunnel_act_tx, mut tunnel_act_rx) = mpsc::unbounded_channel::<TunnelAction>();
     let mut tunnel_stop: Option<watch::Sender<bool>> = None;
@@ -827,11 +833,23 @@ fn handle_message<W: Write + Send + 'static>(
 
 struct ControlState<W: Write + Send + 'static> {
     shared: Arc<SharedHost<W>>,
+    sess: Arc<Session>,
+    local_base: String,
     token: String,
 }
 
-fn control_router<W: Write + Send + 'static>(shared: Arc<SharedHost<W>>, token: String) -> Router {
-    let st = Arc::new(ControlState { shared, token });
+fn control_router<W: Write + Send + 'static>(
+    shared: Arc<SharedHost<W>>,
+    sess: Arc<Session>,
+    local_base: String,
+    token: String,
+) -> Router {
+    let st = Arc::new(ControlState {
+        shared,
+        sess,
+        local_base,
+        token,
+    });
     Router::new()
         .route("/status", get(ctl_status::<W>))
         .route("/quit", post(ctl_quit::<W>))
@@ -861,19 +879,47 @@ async fn ctl_status<W: Write + Send + 'static>(
         return StatusCode::NOT_FOUND.into_response();
     }
     let state = ctl.shared.state.lock().unwrap().clone();
-    let open = ctl
+    let open_list = ctl
         .shared
         .store
         .list(&Filter {
             site: None,
             statuses: OPEN_STATUSES.to_vec(),
         })
-        .map(|v| v.len())
-        .unwrap_or(0);
+        .unwrap_or_default();
+    let mut open_by_site: BTreeMap<String, usize> = BTreeMap::new();
+    for it in &open_list {
+        *open_by_site.entry(it.site.clone()).or_insert(0) += 1;
+    }
+    let sites: Vec<serde_json::Value> = ctl
+        .sess
+        .site_entries()
+        .into_iter()
+        .map(|(origin, secret, agent_connected)| {
+            let link = state
+                .sites
+                .get(&origin)
+                .map(|s| s.link.clone())
+                .unwrap_or_default();
+            let open_items = open_by_site.get(&origin).copied().unwrap_or(0);
+            serde_json::json!({
+                "origin": origin,
+                "localLink": format!("{}/s/{secret}/", ctl.local_base),
+                "link": link,
+                "openItems": open_items,
+                "agentConnected": agent_connected,
+            })
+        })
+        .collect();
     let body = serde_json::json!({
+        "active": true,
         "state": state,
-        "openItems": open,
+        "openItems": open_list.len(),
         "pid": std::process::id(),
+        "localBaseUrl": ctl.local_base,
+        "localLink": format!("{}/s/{}/", ctl.local_base, ctl.sess.secret),
+        "allowQuestions": ctl.sess.settings().allow_questions,
+        "sites": sites,
     });
     (
         StatusCode::OK,
@@ -1032,5 +1078,83 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn control_status_returns_local_discovery_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(dir.path()).unwrap());
+        let sess = Arc::new(Session::new(store.clone(), "root-secret".to_owned()));
+        let site = "http://localhost:3000";
+        let site_secret = sess.secret_for_site(site);
+
+        let it = Item {
+            id: "01ARZ3NDEKTSV4RRFFQ69G5FAV".to_owned(),
+            site: site.to_owned(),
+            url: format!("{site}/"),
+            kind: "comment".to_owned(),
+            status: Status::Sent,
+            comment: "Fix spacing".to_owned(),
+            created_at: item::now_utc(),
+            updated_at: item::now_utc(),
+            ..Default::default()
+        };
+        it.validate().unwrap();
+        store.upsert(it).unwrap();
+
+        let (end_tx, _end_rx) = mpsc::unbounded_channel();
+        let shared = Arc::new(SharedHost {
+            writer: Writer::new(Vec::<u8>::new()),
+            state: Mutex::new(State::default()),
+            tunnel_base: Mutex::new("https://example.trycloudflare.com".to_owned()),
+            update: Mutex::new(None),
+            trigger_update: None,
+            store: store.clone(),
+            end_tx,
+        });
+        shared.sync_sites(&sess);
+
+        let router = control_router(
+            shared,
+            sess,
+            "http://127.0.0.1:45678".to_owned(),
+            "ctl-tok".to_owned(),
+        );
+        let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = ln.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(ln, router).await;
+        });
+
+        let client = reqwest::Client::new();
+        let resp = client
+            .get(format!("http://{addr}/status"))
+            .header(header::AUTHORIZATION, "Bearer ctl-tok")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let v: serde_json::Value = resp.json().await.unwrap();
+        srv.abort();
+
+        assert_eq!(v["active"], true);
+        assert_eq!(v["openItems"], 1);
+        assert_eq!(v["localBaseUrl"], "http://127.0.0.1:45678");
+        assert_eq!(v["localLink"], "http://127.0.0.1:45678/s/root-secret/");
+        assert_eq!(v["allowQuestions"], true);
+        let sites = v["sites"].as_array().unwrap();
+        assert_eq!(sites.len(), 1);
+        assert_eq!(sites[0]["origin"], site);
+        assert_eq!(
+            sites[0]["localLink"],
+            format!("http://127.0.0.1:45678/s/{site_secret}/")
+        );
+        assert_eq!(
+            sites[0]["link"],
+            format!("https://example.trycloudflare.com/s/{site_secret}/")
+        );
+        assert_eq!(sites[0]["openItems"], 1);
+        assert_eq!(sites[0]["agentConnected"], false);
     }
 }

@@ -20,6 +20,8 @@ export interface Env {
   site: string;
   home: string;
   udd: string;
+  /** Native-host registry value before this env touched it (Windows). */
+  previousHost: string | null;
   close(): Promise<void>;
 }
 
@@ -28,7 +30,7 @@ export function buildAll(): { bridge: string; stub: string; ext: string } {
   const target = path.join(repo, "bridge", "target", "debug");
   const bridge = path.join(target, `fastmark${exe}`);
   const stub = path.join(target, `tunnelstub${exe}`);
-  const ext = path.join(repo, "extension", "dist");
+  const ext = path.join(repo, "extension", "dist-e2e");
   if (!built && !process.env.E2E_SKIP_BUILD) {
     execFileSync("cargo", ["build", "--bins"], { cwd: path.join(repo, "bridge"), stdio: "inherit" });
     execFileSync("npm", ["run", "build:e2e"], { cwd: path.join(repo, "extension"), stdio: "inherit", shell: process.platform === "win32" });
@@ -61,31 +63,60 @@ export function serveFixtures(): Promise<{ url: string; close: () => void }> {
   }));
 }
 
-/** Remove the native host registration (Windows keeps it in the registry, shared between runs). */
-export function unregister(udd: string): void {
-  fs.rmSync(path.join(udd, "NativeMessagingHosts"), { recursive: true, force: true });
-  if (process.platform === "win32") {
-    try {
-      execFileSync("reg", ["delete", `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST}`, "/f"], { stdio: "ignore" });
-    } catch {
-      /* not there */
-    }
+// On Windows, Chrome for Testing reads the native-host registration from the
+// shared HKCU key. Tests must snapshot it before overwriting and restore it on
+// close so they never clobber a real Fastmark install.
+const REG_KEY = `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST}`;
+
+function readRegisteredHost(): string | null {
+  if (process.platform !== "win32") return null;
+  try {
+    const out = execFileSync("reg", ["query", REG_KEY, "/ve"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const line = out.split(/\r?\n/).find((l) => l.includes("REG_SZ"));
+    if (!line) return null;
+    const value = line.slice(line.indexOf("REG_SZ") + "REG_SZ".length).trim();
+    return value && fs.existsSync(value) ? value : null;
+  } catch {
+    return null;
   }
 }
 
-export function registerHost(env: Env): void {
-  register(env.udd, buildAll().bridge);
+function writeRegisteredHost(manifest: string | null): void {
+  if (process.platform !== "win32") return;
+  if (manifest === null) {
+    try {
+      execFileSync("reg", ["delete", REG_KEY, "/f"], { stdio: "ignore" });
+    } catch {
+      /* not registered */
+    }
+    return;
+  }
+  execFileSync("reg", ["add", REG_KEY, "/ve", "/t", "REG_SZ", "/d", manifest, "/f"], { stdio: "ignore" });
 }
 
-function register(udd: string, bridge: string, extensionId = EXTENSION_ID): void {
+function writeManifest(udd: string, bridge: string, extensionId = EXTENSION_ID): string {
   const manifest = JSON.stringify({ name: HOST, description: "Fastmark bridge (test)", path: bridge, type: "stdio", allowed_origins: [`chrome-extension://${extensionId}/`] });
   const dir = path.join(udd, "NativeMessagingHosts");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${HOST}.json`);
   fs.writeFileSync(file, manifest);
-  if (process.platform === "win32") {
-    // Spike 1: Chrome for Testing reads the Google\Chrome key on Windows.
-    execFileSync("reg", ["add", `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${HOST}`, "/ve", "/t", "REG_SZ", "/d", file, "/f"]);
+  return file;
+}
+
+/** Register the native host for an env launched with `register: false`. */
+export function registerHost(env: Env): void {
+  writeRegisteredHost(writeManifest(env.udd, buildAll().bridge));
+}
+
+function removeDir(dir: string): void {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+  } catch {
+    // Chromium can hold a handle briefly on exit; leaving an empty temp dir is
+    // better than failing a test.
   }
 }
 
@@ -93,40 +124,59 @@ export async function launch(opts: { extensionId?: string; settings?: Record<str
   const { bridge, stub, ext } = buildAll();
   const udd = fs.mkdtempSync(path.join(os.tmpdir(), "fm-udd-"));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "fm-home-"));
-  if (opts.register === false) unregister(udd);
-  else register(udd, bridge, opts.extensionId);
+  const previousHost = readRegisteredHost();
+  if (opts.register === false) writeRegisteredHost(null);
+  else writeRegisteredHost(writeManifest(udd, bridge, opts.extensionId));
   const fixtures = await serveFixtures();
-  const ctx = await chromium.launchPersistentContext(udd, {
-    executablePath: process.env.CHROME || undefined,
-    headless: process.env.HEADED ? false : true,
-    viewport: null,
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-size=1280,900", "--host-resolver-rules=MAP *.test 127.0.0.1"],
-    env: {
-      ...process.env,
-      FASTMARK_HOME: home,
-      FASTMARK_CLOUDFLARED: stub,
-      FASTMARK_TUNNEL_STUB: "1",
-      TUNNELSTUB_PIDFILE: path.join(home, "stub.pid"),
-      ...opts.env,
-    } as Record<string, string>,
-  });
-  let [sw] = ctx.serviceWorkers();
-  sw ??= await ctx.waitForEvent("serviceworker");
-  if (opts.settings) {
-    // Through the service worker, so its in-memory settings change too.
-    await sw.evaluate((s) => (self as unknown as { fastmarkTest: { settings(p: object): Promise<void> } }).fastmarkTest.settings(s), opts.settings);
+  let ctx: BrowserContext | null = null;
+  try {
+    ctx = await chromium.launchPersistentContext(udd, {
+      executablePath: process.env.CHROME || undefined,
+      headless: process.env.HEADED ? false : true,
+      viewport: null,
+      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-size=1280,900", "--host-resolver-rules=MAP *.test 127.0.0.1"],
+      env: {
+        ...process.env,
+        FASTMARK_HOME: home,
+        FASTMARK_CLOUDFLARED: stub,
+        FASTMARK_TUNNEL_STUB: "1",
+        TUNNELSTUB_PIDFILE: path.join(home, "stub.pid"),
+        ...opts.env,
+      } as Record<string, string>,
+    });
+    let [sw] = ctx.serviceWorkers();
+    sw ??= await ctx.waitForEvent("serviceworker");
+    if (opts.settings) {
+      // Through the service worker, so its in-memory settings change too.
+      await sw.evaluate((s) => (self as unknown as { fastmarkTest: { settings(p: object): Promise<void> } }).fastmarkTest.settings(s), opts.settings);
+    }
+    const context = ctx;
+    let closed = false;
+    return {
+      ctx: context,
+      sw,
+      site: fixtures.url,
+      home,
+      udd,
+      previousHost,
+      async close() {
+        if (closed) return;
+        closed = true;
+        await context.close().catch(() => {});
+        fixtures.close();
+        writeRegisteredHost(previousHost);
+        removeDir(udd);
+        removeDir(home);
+      },
+    };
+  } catch (err) {
+    await ctx?.close().catch(() => {});
+    fixtures.close();
+    writeRegisteredHost(previousHost);
+    removeDir(udd);
+    removeDir(home);
+    throw err;
   }
-  return {
-    ctx,
-    sw,
-    site: fixtures.url,
-    home,
-    udd,
-    async close() {
-      await ctx.close().catch(() => {});
-      fixtures.close();
-    },
-  };
 }
 
 export async function openSite(env: Env, pathname = "/"): Promise<Page> {
@@ -149,7 +199,7 @@ export async function arm(env: Env, page: Page): Promise<void> {
   await page.locator("fastmark-root").waitFor({ state: "attached" });
 }
 
-export async function session(env: Env): Promise<{ link: string; prompt: string; tunnel: string; agentConnected: boolean; ended: boolean; reason?: string } | null> {
+export async function session(env: Env): Promise<{ link: string; prompt: string; tunnel: string; agentConnected: boolean; localOnly?: boolean; ended: boolean; reason?: string } | null> {
   return env.sw.evaluate(() => (self as unknown as { fastmarkTest: { session(): unknown } }).fastmarkTest.session() as never);
 }
 

@@ -1,7 +1,10 @@
-// Builds the extension into dist/ (or dist-cws/ with --cws): pages + service
-// worker (ES modules), content script and MAIN-world error collector (IIFEs),
-// manifest and icons. Supports --dev, --e2e, --cws (omits manifest key for
-// Chrome Web Store), and --watch for rapid local iteration.
+// Builds the extension: pages + service worker (ES modules), content script
+// and MAIN-world error collector (IIFEs), manifest and icons. Outputs are kept
+// separate so dev/e2e builds never overwrite a release build:
+//   dist/       release unpacked build (pinned manifest key)
+//   dist-cws/   release Chrome Web Store build (--cws, omits manifest key)
+//   dist-dev/   development/watch build (--dev, --watch; open shadow root)
+//   dist-e2e/   Playwright build (--e2e; open shadow root, all-urls permission)
 import { build } from "vite";
 import fs from "node:fs";
 import path from "node:path";
@@ -14,7 +17,7 @@ const e2e = process.argv.includes("--e2e");
 const cws = process.argv.includes("--cws");
 const watch = process.argv.includes("--watch");
 const dev = process.argv.includes("--dev") || e2e || watch;
-const out = path.join(root, cws ? "dist-cws" : "dist");
+const out = path.join(root, cws ? "dist-cws" : e2e ? "dist-e2e" : dev ? "dist-dev" : "dist");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 // Vite transforms the JSX with Oxc; no Babel or framework plugin needed.
 const oxc = { jsx: { runtime: "automatic", importSource: "preact" } };

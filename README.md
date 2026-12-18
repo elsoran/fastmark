@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<p align="center">Mark up any live website and hand the feedback to your coding agent with one temporary link.</p>
+<p align="center">Mark up any live website and hand structured feedback to your coding agent with one link.</p>
 
 <p align="center">
   <a href="https://github.com/elsoran/fastmark/releases"><img alt="Release" src="https://img.shields.io/github/v/release/elsoran/fastmark?include_prereleases&style=flat-square&color=5181c7" /></a>
@@ -19,17 +19,17 @@
   <picture>
     <source srcset="assets/flow-dark.svg" media="(prefers-color-scheme: dark)">
     <source srcset="assets/flow-light.svg" media="(prefers-color-scheme: light)">
-    <img src="assets/flow-light.svg" alt="Fastmark flow: Chrome MV3 extension sends annotations over native messaging to a ~2.7 MB Rust bridge, which serves an ephemeral HTTP/MCP link for any coding agent">
+    <img src="assets/flow-light.svg" alt="Fastmark flow: Chrome MV3 extension and Side Panel communicate over stdio with a ~2.7 MB Rust bridge, serving per-site HTTP/MCP sessions to any coding agent or opencode-fastmark">
   </picture>
 </p>
 
 ---
 
-Fastmark pairs a Chrome MV3 extension with a tiny static Rust bridge (~2.7 MB, zero runtime, zero database). Comment on, pick, draw on, or edit the text of any live page — localhost, staging, or production — at any viewport width. Each mark automatically bundles a cropped screenshot (passwords redacted), exact DOM selector and context, and recent browser errors.
+Fastmark pairs a Chrome MV3 extension (native Side Panel + in-page overlay) with a tiny static Rust bridge (~2.7 MB, zero runtime, zero database). Comment on, pick elements from, draw on, or edit the text of any live page — localhost, staging, or production — at any viewport width. Each mark automatically bundles a cropped screenshot (passwords redacted), exact DOM selector and context, and recent browser errors.
 
-Starting a review copies one **agent prompt** with an ephemeral session link. Paste it into OpenCode, Claude Code, Codex, Cursor, or any coding agent (local, over SSH, or in a cloud sandbox): it claims items, asks clarifying questions inline on the page when unsure, makes the fix, and resolves with a summary.
+Starting a review copies a site-scoped **agent prompt** you can paste into Claude Code, Codex, Cursor, OpenCode, or any agent (local, over SSH, or in a cloud sandbox) — or connect automatically with zero copy-paste using the [`opencode-fastmark`](plugins/opencode/README.md) plugin. Your agent claims items, asks clarifying questions inline on the page when unsure, makes the fix, and resolves with a summary.
 
-- **Zero agent config.** Plain HTTP + Markdown works with any agent that has `curl` or fetch; Streamable HTTP MCP lives at the same URL.
+- **Zero agent config.** Plain HTTP + Markdown works with any agent that has `curl` or fetch; Streamable HTTP MCP lives at the same URL, and local plugins auto-discover via `fastmark status --json`.
 - **Nothing runs between reviews.** The link, tunnel, and bridge stop when the session ends. Nothing is written to your repository.
 - **Works across Chromium browsers:** Chrome, Edge, Brave, Chromium, Vivaldi, and Arc.
 
@@ -49,7 +49,7 @@ curl -fsSL https://github.com/elsoran/fastmark/releases/latest/download/install.
 irm https://github.com/elsoran/fastmark/releases/latest/download/install.ps1 | iex
 ```
 
-The installer verifies the Ed25519 release signature and SHA-256 checksums, installs the `fastmark` binary and a pinned `cloudflared` in `~/.fastmark/bin` (Windows: `%LOCALAPPDATA%\Fastmark`), registers native messaging for every installed Chromium browser, and unpacks the extension into `<data dir>/extension`.
+The installer verifies the Ed25519 release signature and SHA-256 checksums, installs `fastmark` and a pinned `cloudflared` in `~/.fastmark/bin` (Windows: `%LOCALAPPDATA%\Fastmark`), registers native messaging for every installed Chromium browser, and unpacks the extension into `<data dir>/extension`.
 
 ### 2. Install the browser extension
 
@@ -58,17 +58,28 @@ The installer verifies the Ed25519 release signature and SHA-256 checksums, inst
 
 The Welcome page switches to **Ready** automatically once the bridge answers.
 
-**Updates:** run `fastmark update` to install the latest signed release in place (`--prerelease` tracks release candidates; `--stable` switches back). If loaded unpacked, click **Reload** in `chrome://extensions`.
+**Updates:** click **Update now** in the Side Panel when an update is available, or run `fastmark update` (`--prerelease` tracks release candidates; `--stable` switches back). If loaded unpacked, click **Reload** in `chrome://extensions`.
 
 ## Review workflow
 
-1. Open any page and click the Fastmark toolbar icon, or press `Alt+Shift+M` (`⌥⇧M` on macOS). The native browser Side Panel (review threads, session controls, and compact viewport bar) and bottom tool pill open together, a persistent session starts, and a unique site-scoped agent prompt is copied:
+1. Open any page and click the Fastmark toolbar icon, or press `Alt+Shift+M` (`Option+Shift+M` on macOS). The native Side Panel (timeline threads, session controls, and compact viewport bar) and bottom tool pill open together, a persistent session starts, and a unique site-scoped agent prompt is copied:
    `Connect to my Fastmark review session: https://….trycloudflare.com/s/…/ Read it with curl, follow the instructions there, and wait for my feedback.`
-2. Paste it into your coding agent — mid-chat, zero config, zero restart. The Side Panel header pill turns green (**Connected**) once the agent reads the link.
+2. Paste it into your coding agent — mid-chat, zero config, zero restart — or call `fastmark_connect` in OpenCode. The Side Panel header pill turns green (**Connected**) once the agent attaches.
 3. Mark up the page (`C` comment, `P` pick, `D` draw, `T` text, `W` viewport width) and press `S` to send drafts — or toggle **Live** in the Side Panel to send each mark as you save it.
-4. Pins and numbered Side Panel threads update in real time: working, a question (`?`) you answer inline with recommended options highlighted, or resolved with the agent's summary. Click **Accept** to archive, **Reopen** to send back with a note, or delete any unresolved mark.
+4. Pins and numbered Side Panel threads update in real time: working, a question (`?`) you answer inline with the recommended option highlighted, or resolved with the agent's summary. Click **Accept** to archive, **Reopen** to send back with a note, or delete any unresolved mark.
 
-Sessions reuse one warm tunnel across sites (each site origin gets its own isolated 32-byte secret, rotatable via **New link**). Sessions end when you close the browser, after 60 minutes idle (configurable 2–480 min, paused up to 2 hours while an agent is actively working or waiting on your answer), or via **End session** or `fastmark quit`. Unresolved items carry over to the next session.
+Sessions reuse one warm tunnel across sites (each site origin gets its own isolated 32-byte secret, rotatable via **New link**). Sessions end when you close the browser, after 60 minutes idle (configurable 2–480 min, paused up to 2 hours while an agent is working or waiting on your answer), or via **End session** or `fastmark quit`. Unresolved items carry over to the next session.
+
+### OpenCode plugin (`opencode-fastmark`)
+
+For OpenCode V2 users, [`plugins/opencode`](plugins/opencode/README.md) adds zero-copy-paste local discovery (`fastmark status --json`), native screenshot attachments (`crop.png` / `viewport.png`), and a background watcher that wakes your session as soon as new marks arrive:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["opencode-fastmark"]
+}
+```
 
 ## Keyboard shortcuts
 
@@ -76,11 +87,12 @@ Shortcuts work on armed tabs whenever focus is not in an editable field; page sh
 
 | Key | Action |
 |---|---|
-| `M` / `Esc` | Mouse mode (`Esc` first closes any open popover or help dialog) |
+| `Alt+Shift+M` (`⌥⇧M`) | Open or close Fastmark and its Side Panel on this tab |
 | `C` | Comment: click anywhere to pin a comment |
 | `P` | Pick element: `↑` parent, `↓` child, `←` `→` siblings, `Shift`+click multi-select, `Enter` locks |
 | `D` | Draw: icon toolbar (`F` pen, `R` box, `A` arrow, `Z` undo, `Enter` to comment, `Esc` exits) |
 | `T` | Text: click any visible text and edit inline; `Enter` saves, `Esc` reverts, `Tab` adds a note, `\` previews original |
+| `M` / `Esc` | Mouse mode (`Esc` first closes any open popover or help dialog) |
 | `S` | Send drafts to the agent |
 | `H` | Hide or show markup |
 | `W` | Focus custom viewport width in the Side Panel |
@@ -89,11 +101,10 @@ Shortcuts work on armed tabs whenever focus is not in an editable field; page sh
 | `O` / `0` | Swap width and height / restore viewport |
 | `` ` `` | Pass the next key to the page |
 | `?` | Show all shortcuts |
-| `Alt+Shift+M` (`⌥⇧M`) | Open or close Fastmark and its Side Panel on this tab |
 
-## Agent API
+## Agent API & Connection modes
 
-The session link serves a concise, tool-agnostic Markdown index listing open items and every endpoint (all paths relative to `/s/<site-secret>/`):
+The session link serves a concise Markdown index listing open items and every endpoint (all paths relative to `/s/<site-secret>/`):
 
 | Endpoint | Purpose |
 |---|---|
@@ -104,12 +115,12 @@ The session link serves a concise, tool-agnostic Markdown index listing open ite
 | `GET wait?timeout=45&since=<cursor>` | Long-poll JSON `{"items":[…], "replies":[{"id","question","reply"}], "cursor":0}`; fires on `sent`/`reopened` and replies |
 | `POST items/<id>/resolve` | `{"summary": "…", "files": ["…"]}` — resolve with a 1–2 sentence summary |
 | `GET errors?url=<page url>` | Deduplicated recent browser errors for a page |
-| `POST mcp` | Optional Streamable HTTP MCP mirror (`list_feedback`, `get_feedback`, `claim`, `ask`, `wait`, `resolve`, `errors`) |
+| `POST mcp` | Streamable HTTP MCP mirror (`list_feedback`, `get_feedback`, `claim`, `ask`, `wait`, `resolve`, `errors`) |
 
-### Connection modes (`☰ → Settings`)
+Choose your connection mode in **☰ → Settings** (live switching supported):
 
-- **Local:** binds strictly to `http://127.0.0.1:<port>/s/<site-secret>/` — 0 ms startup, 100% private, never leaves your computer (best for local CLI/IDE agents).
-- **Remote:** zero-friction temporary HTTPS link via **Cloudflare** quick tunnels (`*.trycloudflare.com`, with one-click fallback to **Local** or built-in **SSH** via `localhost.run` if Cloudflare rate-limits).
+- **Local:** binds strictly to `http://127.0.0.1:<port>/s/<site-secret>/` — 0 ms startup, 100% private, never leaves your computer (ideal for local CLI/IDE agents and `opencode-fastmark`).
+- **Remote:** temporary HTTPS link via **Cloudflare** quick tunnels (`*.trycloudflare.com`, with one-click fallback to **Local** or built-in **SSH** via `localhost.run`).
 - **Custom:** bring your own tunnel or private network (**Tailscale Funnel / Serve**, **Cloudflare Named Tunnel**, **SSH**, **ngrok**) with `{port}` / `{target}` placeholders and optional fixed public URL.
 
 ## Privacy and security
@@ -122,11 +133,11 @@ The session link serves a concise, tool-agnostic Markdown index listing open ite
 ## CLI commands
 
 ```sh
-fastmark status      # active session, link, tunnel state, open item count
-fastmark quit        # end the active session immediately
-fastmark doctor      # verify binary, cloudflared, data dir, and browser registrations
-fastmark update      # install latest verified release (--prerelease / --stable)
-fastmark uninstall   # remove binary, local data, and browser registrations
+fastmark status [--json]  # active session, link, tunnel state, open item count (or JSON for local plugins)
+fastmark quit             # end the active session immediately
+fastmark doctor           # verify binary, cloudflared, data dir, and browser registrations
+fastmark update           # install latest verified release (--prerelease / --stable)
+fastmark uninstall        # remove binary, local data, and browser registrations
 ```
 
 ## Development
@@ -137,21 +148,40 @@ Requires Rust (stable) and Node.js 26+.
 # 1. Instant UI sandbox (HMR dark/light showcase of overlay, panel, pins, editor)
 cd extension && npm ci && npm run preview:ui
 
-# 2. One-command Chrome dev launcher (builds Rust bridge + watch extension + stub tunnel)
+# 2. One-command Chrome dev launcher: debug bridge + extension watch (dist-dev) + stub tunnel
 ./scripts/dev.sh            # macOS / Linux
 .\scripts\dev.ps1           # Windows (PowerShell)
 
-# 3. Full local verification
-cd bridge && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --all-targets
+# 3. Test production builds in the same throwaway profile (release bridge + extension/dist, no watch)
+./scripts/dev.sh --prod
+.\scripts\dev.ps1 -Prod
+
+# 4. OpenCode plugin development (watch-builds dist/; load the directory in opencode.jsonc)
+cd plugins/opencode && npm ci && npm run dev
+
+# 5. Full local verification
+cd bridge && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --all-targets && cargo build --release --bin fastmark
 cd extension && npm run lint && npm run typecheck && npm test && npm run build && npm run build:cws
-cd e2e && npm ci && npx playwright test    # set CHROME to Chrome for Testing
+cd e2e && npm ci && npx playwright test    # uses dist-e2e; set CHROME to Chrome for Testing
+install/test-install.sh bridge/target/release/fastmark        # signed-install test (Linux/macOS)
+.\install\test-install.ps1 bridge\target\release\fastmark.exe # signed-install test (Windows)
+cd plugins/opencode && npm run typecheck && npm test && npm pack --dry-run
 ```
+
+Both dev launchers use a throwaway Chrome profile and temporarily register `dev.fastmark.bridge`, restoring your existing registration and environment variables on exit. Extension build outputs never mix:
+
+| Output | Build | Purpose |
+| --- | --- | --- |
+| `extension/dist/` | `npm run build` | Production unpacked build with pinned key (releases zip & `fastmark install --extension-zip`) |
+| `extension/dist-cws/` | `npm run build:cws` | Production Chrome Web Store build without key |
+| `extension/dist-dev/` | `npm run build:dev` / `npm run dev` | Development build, open shadow root |
+| `extension/dist-e2e/` | `npm run build:e2e` | Playwright build, open shadow root and all-urls permission |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for system internals and [protocol/README.md](protocol/README.md) for the extension ⇄ bridge message fixtures.
 
 ### Releases and Chrome Web Store
 
-Push a tag like `v1.0.0-rc.1` (prerelease + CI run) or `v1.0.0` (stable release + automated Chrome Web Store upload via `.github/release/publish-cws.sh`). Repository variables and secrets:
+Push a tag like `v1.0.2-rc.1` (prerelease + CI run) or `v1.0.2` (stable release + automated Chrome Web Store upload via `.github/release/publish-cws.sh`). Repository variables and secrets:
 
 - **Signing:** `RELEASE_SIGNING_KEY` secret + `RELEASE_SIGNING_PUBKEY` variable (Ed25519 SSH key).
 - **Chrome Web Store API v2 (optional for stable tags):** `CWS_PUBLISHER_ID` and `CWS_ITEM_ID` variables; `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN` secrets.

@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-cws/
+dist-dev/
+dist-e2e/
 /bridge/target/
 test-results/
 playwright-report/
