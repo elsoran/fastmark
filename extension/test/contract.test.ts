@@ -12,14 +12,14 @@ type Exact<T, K extends readonly (keyof T)[]> = Exclude<keyof T, K[number]> exte
 const keys = <T,>() => <K extends readonly (keyof T)[]>(k: Exact<T, K>) => k as readonly string[];
 
 const ITEM = keys<Item>()(["id", "kind", "status", "comment", "site", "url", "title", "viewport", "targets", "anchor", "textEdit", "drawing", "screenshots", "errors", "thread", "resolution", "createdAt", "updatedAt"] as const);
-const VIEWPORT = keys<Viewport>()(["width", "height", "dpr", "zoom", "emulated", "mobile", "colorScheme"] as const);
+const VIEWPORT = keys<Viewport>()(["width", "height", "dpr", "zoom", "emulated", "mobile", "colorScheme", "scrollX", "scrollY", "scrollWidth", "scrollHeight"] as const);
 const TARGET = keys<ElementContext>()(["selector", "tag", "name", "role", "text", "attributes", "rect", "shadowHosts", "frame", "styles", "outerHTML", "ancestors"] as const);
 const ANCHOR = keys<Anchor>()(["selector", "offsetPct", "docPoint", "textQuote"] as const);
 const SHOT = keys<Screenshot>()(["role", "blob", "width", "height"] as const);
 const ERR = keys<CapturedError>()(["type", "message", "source", "status", "at"] as const);
 const MSG = keys<ThreadMessage>()(["author", "agent", "body", "kind", "choices", "at"] as const);
-const SESSION = keys<SessionState>()(["sessionId", "link", "prompt", "tunnel", "tunnelError", "localOnly", "agentConnected", "deadLinks", "ended", "reason", "update"] as const);
-const SETTINGS = keys<BridgeSettings>()(["idleMinutes", "allowQuestions", "localOnly", "retentionDays"] as const);
+const SESSION = keys<SessionState>()(["sessionId", "link", "prompt", "tunnel", "tunnelError", "localOnly", "agentConnected", "deadLinks", "ended", "reason", "update", "sites"] as const);
+const SETTINGS = keys<BridgeSettings>()(["idleMinutes", "allowQuestions", "localOnly", "retentionDays", "tunnelMode", "tunnelCommand", "tunnelUrl"] as const);
 const HELLO = keys<Requests["hello"]>()(["version", "settings", "check"] as const);
 const SEND = keys<Requests["item.send"]>()(["ids"] as const);
 const BLOB = keys<Requests["blob.put"]>()(["name", "data"] as const);

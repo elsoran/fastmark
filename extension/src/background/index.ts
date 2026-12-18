@@ -7,16 +7,20 @@ import type { Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot, AppStatus } from "../shared/messages";
 import type { SessionState } from "../shared/protocol";
 import { bridgeSettings, errorCaptureOn, withDefaults, type Settings } from "../shared/settings";
-import { panelAllowed } from "../shared/panel";
 
 const VERSION = chrome.runtime.getManifest().version;
+
+chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
 
 let settings: Settings = withDefaults(undefined);
 const items = new Map<string, Item>();
 const armed = new Set<number>();
+/** Open native side panel ports keyed by tabId (synchronous source of truth for toggle). */
+const panelPorts = new Map<number, chrome.runtime.Port>();
 let appStatus: AppStatus = "unknown";
 let appError: string | undefined;
 let lastPromptSession = "";
+let lastArmedSite: string | null = null;
 let active = false;
 
 const settingsReady = chrome.storage.local.get("settings").then((r) => {
@@ -77,13 +81,23 @@ async function startSession(): Promise<boolean> {
   return bridge.connect({ version: VERSION, settings: bridgeSettings(settings) });
 }
 
+async function ensureSiteLink(site: string): Promise<void> {
+  if (!(await startSession())) return;
+  if (!bridge.session?.sites?.[site]) {
+    await bridge.request("site.link", { site });
+  }
+}
+
 function onSession(state: SessionState | null): void {
   broadcastState();
   if (!state || state.ended || !state.link) return;
   if (state.sessionId !== lastPromptSession) {
+    // Wait for the active site's scoped prompt when we know which site was just armed.
+    if (lastArmedSite && !state.sites?.[lastArmedSite]?.prompt) return;
+    const promptText = (lastArmedSite && state.sites?.[lastArmedSite]?.prompt) || state.prompt;
     lastPromptSession = state.sessionId;
     if (settings.copyPromptOnStart) {
-      copyText(state.prompt).then((ok) => {
+      copyText(promptText).then((ok) => {
         broadcast({ t: "toast", text: ok ? "Agent prompt copied" : "Session ready" });
       });
     }
@@ -94,6 +108,7 @@ function onSession(state: SessionState | null): void {
 }
 
 function endSession(): void {
+  lastPromptSession = "";
   bridge.disconnect("ended");
   broadcast({ t: "toast", text: "Session ended" });
 }
@@ -145,13 +160,16 @@ async function arm(tab: chrome.tabs.Tab): Promise<void> {
     return;
   }
   updateBadge();
-  startSession();
+  lastArmedSite = origin;
+  void ensureSiteLink(origin);
 }
 
 // ---------- viewport ----------
 
 setOnDetached((tabId) => {
-  chrome.tabs.sendMessage(tabId, { t: "viewport", state: stateOf(tabId) } satisfies Broadcast).catch(() => {});
+  const msg = { t: "viewport", tabId, state: stateOf(tabId) } satisfies Broadcast;
+  chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+  chrome.runtime.sendMessage(msg).catch(() => {});
 });
 
 async function disarm(tabId: number): Promise<void> {
@@ -159,26 +177,33 @@ async function disarm(tabId: number): Promise<void> {
   chrome.tabs.sendMessage(tabId, { t: "disarm" } satisfies Broadcast).catch(() => {});
   armed.delete(tabId);
   await persistArmed();
-  await dropPanelToken(tabId);
   updateBadge();
 }
 
-async function dropPanelToken(tabId: number): Promise<void> {
-  const tokens = await panelTokens();
-  if (!(tabId in tokens)) return;
-  delete tokens[tabId];
-  await chrome.storage.session.set({ panelTokens: tokens });
-}
-
-async function toggleArm(tab: chrome.tabs.Tab): Promise<void> {
-  await armedReady;
-  if (tab.id !== undefined && armed.has(tab.id)) await disarm(tab.id);
-  else await arm(tab);
+function toggleFastmark(tab: chrome.tabs.Tab): void {
+  if (tab.id === undefined) return;
+  const tabId = tab.id;
+  const existing = panelPorts.get(tabId);
+  if (existing || armed.has(tabId)) {
+    panelPorts.delete(tabId);
+    try {
+      existing?.postMessage({ t: "close" } satisfies Broadcast);
+    } catch {
+      /* port closing */
+    }
+    void disarm(tabId);
+    return;
+  }
+  // Open native Side Panel synchronously inside the user-gesture turn (before any await).
+  const path = `sidepanel/index.html?tab=${tabId}`;
+  chrome.sidePanel?.setOptions({ tabId, path, enabled: true }).catch(() => {});
+  chrome.sidePanel?.open({ tabId }).catch(() => {});
+  void arm(tab);
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  panelPorts.delete(tabId);
   if (armed.delete(tabId)) persistArmed();
-  dropPanelToken(tabId);
 });
 
 // After a reload or same-tab navigation, re-arm if we still may inject.
@@ -279,10 +304,10 @@ async function setStatus(id: string, status: Item["status"]): Promise<{ error?: 
   return {};
 }
 
-async function discardDraft(id: string): Promise<{ error?: string }> {
+async function deleteItem(id: string): Promise<{ error?: string }> {
   const it = items.get(id);
   if (!it) return {};
-  if (it.status !== "draft") return { error: "only drafts can be deleted" };
+  if (it.status === "resolved" || it.status === "accepted") return { error: "resolved items cannot be deleted" };
   if (!(await startSession())) return { error: "The Fastmark app is not running" };
   const r = await bridge.request("item.delete", { id });
   if (r.error) return { error: r.error };
@@ -324,33 +349,9 @@ chrome.notifications?.onClicked.addListener(async (nid) => {
   if (item) await showQuestion(item);
 });
 
-// ---------- panel (in-page slide-over) ----------
+// ---------- question notifications ----------
 
-/** Tabs whose overlay should open the panel as soon as it starts. */
-const panelPending = new Set<number>();
-
-/** Tokens the overlays registered for their panel frames, by tab (ARCHITECTURE.md: Panel and threads). */
-async function panelTokens(): Promise<Record<string, string>> {
-  return ((await chrome.storage.session.get("panelTokens")).panelTokens as Record<string, string> | undefined) ?? {};
-}
-
-/** Open the panel on a tab: tell its overlay, or arm the tab and open it on start. */
-async function openPanelOn(tab: chrome.tabs.Tab): Promise<boolean> {
-  if (tab.id === undefined) return false;
-  if (armed.has(tab.id)) {
-    return chrome.tabs.sendMessage(tab.id, { t: "panel", open: true } satisfies Broadcast).then(
-      () => true,
-      () => false,
-    );
-  }
-  panelPending.add(tab.id);
-  await arm(tab);
-  if (armed.has(tab.id)) return true;
-  panelPending.delete(tab.id);
-  return false;
-}
-
-/** A question notification was clicked: show the item's site with the panel open. */
+/** A question notification was clicked: focus the item's tab and item. */
 async function showQuestion(item: Item): Promise<void> {
   const tabs = await chrome.tabs.query({});
   const onSite = tabs.filter((t) => originOf(t.url) === item.site);
@@ -363,11 +364,10 @@ async function showQuestion(item: Item): Promise<void> {
   }
   if (tab.id === undefined) return;
   if (tab.status !== "complete") await loaded(tab.id);
-  if (await openPanelOn(tab)) {
+  if (armed.has(tab.id)) {
     chrome.tabs.sendMessage(tab.id, { t: "focusItem", id: item.id } satisfies Broadcast).catch(() => {});
     return;
   }
-  // No access to the page (not armed, no host permission): show the panel as a tab.
   await chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${tab.id}`), windowId: tab.windowId });
 }
 
@@ -406,13 +406,13 @@ chrome.runtime.onInstalled.addListener((d) => {
   if (d.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/index.html") });
 });
 
-// One toggle (toolbar icon or Ctrl+Shift+M): opens or closes Fastmark completely on this tab.
-chrome.action.onClicked.addListener(async (tab) => {
-  await toggleArm(tab);
+// One toggle (toolbar icon or Alt+Shift+M): opens or closes Fastmark + Side Panel together.
+chrome.action.onClicked.addListener((tab) => {
+  toggleFastmark(tab);
 });
 
-chrome.commands.onCommand.addListener(async (command, tab) => {
-  if (command === "arm" && tab) await toggleArm(tab);
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "arm" && tab) toggleFastmark(tab);
 });
 
 chrome.runtime.onMessage.addListener((msg: Request & { t: string }, sender, respond) => {
@@ -438,10 +438,14 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       if (on && !armed.has(tab.id)) {
         armed.add(tab.id);
         await persistArmed();
-        startSession();
+        if (origin) {
+          lastArmedSite = origin;
+          void ensureSiteLink(origin);
+        } else {
+          startSession();
+        }
       }
-      const panel = panelPending.delete(tab.id) || on;
-      return { arm: on, panel };
+      return { arm: on };
     }
     case "items":
       return itemsFor(msg.site);
@@ -468,66 +472,101 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
     }
     case "discard":
       active = true;
-      return discardDraft(msg.id);
+      return deleteItem(msg.id);
     case "activity":
       active = true;
       return {};
     case "endSession":
       endSession();
       return {};
+    case "useLocalLink":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("session.local", {});
+    case "switchTunnel":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("session.tunnel", {
+        mode: msg.mode,
+        ...(msg.command ? { command: msg.command } : {}),
+        ...(msg.url ? { url: msg.url } : {}),
+      });
+    case "updateApp":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("app.update", {});
     case "setSettings":
       await saveSettings(msg.patch);
       return snapshot();
     case "alwaysOn":
       return { ok: await setAlwaysOn(msg.origin, msg.on) };
-    case "errorCapture": {
-      // The overlay's answer to "record this site's errors?" for the sender's site.
-      const tab = sender.tab;
-      if (!tab?.id || !tab.url) return {};
-      const origin = new URL(tab.url).origin;
-      await saveSettings({ sites: { ...settings.sites, [origin]: { ...settings.sites[origin], errorCapture: msg.on } } });
-      if (msg.on) await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["errors.js"], world: "MAIN", injectImmediately: true }).catch(() => {});
-      if (settings.sites[origin]?.alwaysOn) await setAlwaysOn(origin, true);
-      return {};
-    }
     case "armTab": {
       const tab = await chrome.tabs.get(msg.tabId);
       await arm(tab);
       return {};
     }
-    case "panelToken": {
-      // The overlay registers its panel frame's token; only that frame renders.
-      const tabId = sender.tab?.id;
-      if (tabId === undefined || !armed.has(tabId)) return { error: "not armed" };
-      const tokens = await panelTokens();
-      await chrome.storage.session.set({ panelTokens: { ...tokens, [tabId]: msg.token } });
-      return { tabId };
-    }
-    case "panelCheck": {
-      const p = { tabId: msg.tabId, token: msg.token, framed: msg.framed };
-      const tokens = await panelTokens();
-      return { ok: panelAllowed(p, p.tabId === null ? undefined : tokens[p.tabId]) };
-    }
-    case "disarmTab":
+    case "disarmTab": {
+      const port = panelPorts.get(msg.tabId);
+      panelPorts.delete(msg.tabId);
+      try {
+        port?.postMessage({ t: "close" } satisfies Broadcast);
+      } catch {
+        /* closing */
+      }
       await disarm(msg.tabId);
       return {};
-    case "disarmSelf":
-      if (sender.tab?.id !== undefined) await disarm(sender.tab.id);
+    }
+    case "disarmSelf": {
+      const tabId = sender.tab?.id;
+      if (tabId !== undefined) {
+        const port = panelPorts.get(tabId);
+        panelPorts.delete(tabId);
+        try {
+          port?.postMessage({ t: "close" } satisfies Broadcast);
+        } catch {
+          /* closing */
+        }
+        await disarm(tabId);
+      }
       return {};
+    }
     case "focusItem":
       chrome.tabs.sendMessage(msg.tabId, { t: "focusItem", id: msg.id } satisfies Broadcast).catch(() => {});
       return {};
-    case "copyPrompt":
-      return { ok: bridge.session?.prompt ? await copyText(bridge.session.prompt) : false };
+    case "focusWidth":
+      chrome.runtime.sendMessage({ t: "focusWidth" } satisfies Broadcast).catch(() => {});
+      return {};
+    case "copyPrompt": {
+      const p = (msg.site && bridge.session?.sites?.[msg.site]?.prompt) || bridge.session?.prompt;
+      return { ok: p ? await copyText(p) : false };
+    }
+    case "siteLink":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("site.link", { site: msg.site });
+    case "rotateSiteLink":
+      active = true;
+      if (!(await startSession())) return { error: "The Fastmark app is not running" };
+      return bridge.request("site.rotate", { site: msg.site });
     case "capture":
       return capture(sender.tab, msg.req as CaptureRequest);
     case "zoom":
       return sender.tab?.id !== undefined ? chrome.tabs.getZoom(sender.tab.id) : 1;
-    case "viewport":
-      return viewportOp(sender.tab, msg.op, settings.presets);
-    case "viewportState":
+    case "viewport": {
+      const targetTab = msg.tabId !== undefined ? await chrome.tabs.get(msg.tabId).catch(() => undefined) : sender.tab;
+      const res = await viewportOp(targetTab, msg.op, settings.presets);
+      if (targetTab?.id !== undefined) {
+        const b = { t: "viewport", tabId: targetTab.id, state: stateOf(targetTab.id) } satisfies Broadcast;
+        chrome.tabs.sendMessage(targetTab.id, b).catch(() => {});
+        chrome.runtime.sendMessage(b).catch(() => {});
+      }
+      return res;
+    }
+    case "viewportState": {
       await viewportReady();
-      return stateOf(sender.tab?.id);
+      const tabId = msg.tabId ?? sender.tab?.id;
+      return stateOf(tabId);
+    }
     case "toast":
       broadcast({ t: "toast", text: msg.text });
       return {};
@@ -536,11 +575,23 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
   }
 }
 
-// Panel and welcome pages connect a port while open; opening them starts a session.
+// Native Side Panel connects as "panel:<tabId>" (or "panel" when opened as a standalone tab).
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name === "panel") {
+  if (port.name === "panel" || port.name.startsWith("panel:")) {
     startSession();
     port.postMessage({ t: "state", snapshot: snapshot() } satisfies Broadcast);
+    if (port.name.startsWith("panel:")) {
+      const tabId = Number(port.name.slice(6));
+      if (Number.isInteger(tabId) && tabId > 0) {
+        panelPorts.set(tabId, port);
+        port.onDisconnect.addListener(() => {
+          if (panelPorts.get(tabId) === port) {
+            panelPorts.delete(tabId);
+            if (armed.has(tabId)) void disarm(tabId);
+          }
+        });
+      }
+    }
   }
 });
 
@@ -548,7 +599,12 @@ chrome.runtime.onConnect.addListener((port) => {
 // browser-level shortcuts). Compiled out of release builds.
 if (__E2E__) {
   (self as unknown as { fastmarkTest: unknown }).fastmarkTest = {
-    toggleArm: async (tabId: number) => toggleArm(await chrome.tabs.get(tabId)),
+    toggleArm: async (tabId: number) => {
+      const tab = await chrome.tabs.get(tabId);
+      await armedReady;
+      if (armed.has(tabId)) await disarm(tabId);
+      else await arm(tab);
+    },
     command: async (name: string) => {
       if (name === "send") return sendDrafts();
       if (name === "end-session") return endSession();

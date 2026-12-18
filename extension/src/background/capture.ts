@@ -9,16 +9,19 @@ export interface CaptureRequest {
   viewportWidth: number; // CSS px, to map image pixels (covers DPR and zoom)
   redact: Rect[]; // viewport CSS px: password inputs
   mark?: Point; // viewport CSS px: ring this point (where a comment was clicked)
+  includeViewport?: boolean; // also emit a scaled full-viewport PNG for spatial context
 }
 
 export interface CaptureResult {
   dataUrl?: string;
   width?: number;
   height?: number;
+  viewport?: { dataUrl: string; width: number; height: number };
   error?: string;
 }
 
 export const MAX_EDGE = 1600;
+const VIEWPORT_MAX_EDGE = 1000;
 const MIN_INTERVAL = 550; // ms between captures
 
 let chain: Promise<unknown> = Promise.resolve();
@@ -114,7 +117,21 @@ export async function capture(sender: chrome.tabs.Tab | undefined, req: CaptureR
     octx.drawImage(full, crop.x, crop.y, crop.width, crop.height, 0, 0, size.width, size.height);
     if (req.mark) drawMark(octx, markIn(req.mark, scale, crop, size), scale * (size.width / crop.width));
     const blob = await outc.convertToBlob({ type: "image/png" });
-    return { dataUrl: await blobToDataUrl(blob), width: size.width, height: size.height };
+    const res: CaptureResult = { dataUrl: await blobToDataUrl(blob), width: size.width, height: size.height };
+    // Emit a scaled full-viewport shot from the same redacted bitmap when the crop is tighter than the viewport.
+    if (req.includeViewport && crop.width * crop.height < bmp.width * bmp.height * 0.78) {
+      const vpSize = fit(bmp.width, bmp.height, VIEWPORT_MAX_EDGE);
+      const vpc = new OffscreenCanvas(vpSize.width, vpSize.height);
+      const vpctx = vpc.getContext("2d")!;
+      vpctx.drawImage(full, 0, 0, bmp.width, bmp.height, 0, 0, vpSize.width, vpSize.height);
+      if (req.mark) {
+        const fullRect = { x: 0, y: 0, width: bmp.width, height: bmp.height };
+        drawMark(vpctx, markIn(req.mark, scale, fullRect, vpSize), scale * (vpSize.width / bmp.width));
+      }
+      const vpBlob = await vpc.convertToBlob({ type: "image/png" });
+      res.viewport = { dataUrl: await blobToDataUrl(vpBlob), width: vpSize.width, height: vpSize.height };
+    }
+    return res;
   } catch (e) {
     return { error: String(e) };
   }

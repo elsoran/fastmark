@@ -1,16 +1,15 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { STATUS_LABEL, recommendedChoiceIndex, tone, now, type Item } from "../shared/item";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { STATUS_LABEL, recommendedChoiceIndex, samePage, tone, now, type Item, type StrokeTool } from "../shared/item";
 import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor, shortLabel, usefulTarget } from "./context";
 import { EditorBox } from "./editor";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
-import { SlideOver, setPanel } from "./panel";
 import { screenshotsOn } from "../shared/settings";
 import { HELP } from "../shared/help";
 import { type Draft, type Mode, type Store, useStore } from "./store";
-import { DrawLayer, PickLayer, SavedDrawings, TextLayer } from "./modes";
+import { DrawLayer, PickLayer, SavedDrawings, TextLayer, finishDrawing } from "./modes";
 import type { ViewportOp, ViewportState } from "../background/viewport";
 
 const ICON = (d: string) => (
@@ -26,16 +25,6 @@ const MODES: { mode: Mode; label: string; key: string; icon: string }[] = [
   { mode: "draw", label: "Draw", key: "D", icon: "M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4" },
   { mode: "text", label: "Text", key: "T", icon: "M5 6V4h14v2M12 4v16M9 20h6" },
 ];
-
-function samePage(a: string, b: string): boolean {
-  try {
-    const x = new URL(a);
-    const y = new URL(b);
-    return x.origin === y.origin && x.pathname === y.pathname;
-  } catch {
-    return false;
-  }
-}
 
 /** Items to show as pins on this page, numbered in creation order. */
 export function pagePins(items: Item[], href: string): { item: Item; n: number }[] {
@@ -105,7 +94,7 @@ export function App({ store }: { store: Store }) {
     <>
       <div class="pins markup">
         {pins.map(({ item, n }) => (
-          <Pin key={item.id} item={item} n={n} onOpen={() => store.set({ openItem: item.id, draft: null })} />
+          <Pin key={item.id} item={item} n={n} open={s.openItem === item.id} onOpen={() => store.set({ openItem: item.id, draft: null })} />
         ))}
       </div>
       <SavedDrawings items={pins.map((p) => p.item)} />
@@ -114,23 +103,22 @@ export function App({ store }: { store: Store }) {
       {s.mode === "draw" && <DrawLayer store={store} />}
       <TextLayer store={store} />
       <ResizeHandle store={store} />
-      <DeviceBar store={store} />
       {s.draft && <Composer store={store} />}
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
       {s.help && <Help store={store} />}
       {s.toast && <div class="toast">{s.toast}</div>}
-      <SlideOver store={store} />
     </>
   );
 }
 
-function Pin({ item, n, onOpen }: { item: Item; n: number; onOpen: () => void }) {
+function Pin({ item, n, open, onOpen }: { item: Item; n: number; open: boolean; onOpen: () => void }) {
   const p = anchorPoint(item);
   if (p.x < -20 || p.y < -20 || p.x > innerWidth + 20 || p.y > innerHeight + 20) return null;
   return (
     <button
       class={`pin tone-${tone(item.status)}${item.status === "draft" ? " draft" : ""}`}
+      data-open={open ? "" : undefined}
       style={{ transform: `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)` }}
       title={`${n}. ${STATUS_LABEL[item.status]}: ${item.comment}`}
       onClick={(e) => {
@@ -351,10 +339,25 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
   );
   const status = item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status];
 
-  // Open items take a note or an answer; a resolved one being reopened takes what's still wrong.
+  const doDelete = async () => {
+    await rpc({ t: "discard", id: item.id });
+    close();
+  };
+
+  // Open items take a note or an answer (and can be deleted before resolution).
   if (item.status !== "draft" && item.status !== "resolved") {
     return (
-      <EditorBox label="Item" title={status} left={pos.left} top={pos.top} placeholder={question ? "Answer the agent" : "Note for the agent"} action="Send" onSave={sendReply} onCancel={close}>
+      <EditorBox
+        label="Item"
+        title={status}
+        left={pos.left}
+        top={pos.top}
+        placeholder={question ? "Answer the agent" : "Note for the agent"}
+        action="Send"
+        onSave={sendReply}
+        onCancel={close}
+        onDelete={doDelete}
+      >
         {head}
       </EditorBox>
     );
@@ -384,13 +387,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
       {head}
       <div class="row end">
         {item.status === "draft" && (
-          <button
-            class="btn"
-            onClick={async () => {
-              await rpc({ t: "discard", id: item.id });
-              close();
-            }}
-          >
+          <button class="btn" style={{ marginRight: "auto", color: "var(--st-danger-ink)" }} onClick={doDelete}>
             Delete
           </button>
         )}
@@ -412,15 +409,55 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
   );
 }
 
+const DRAW_TOOLS: { tool: StrokeTool; label: string; key: string; icon: string }[] = [
+  { tool: "pen", label: "Pen", key: "F", icon: "M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4" },
+  { tool: "rect", label: "Box", key: "R", icon: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" },
+  { tool: "arrow", label: "Arrow", key: "A", icon: "M5 19L19 5M11 5h8v8" },
+];
+
 function Toolbar({ store }: { store: Store }) {
   const s = useStore(store);
-  const session = s.snapshot.session;
   const draftCount = s.items.filter((i) => i.status === "draft").length;
-  let status = "";
-  if (s.snapshot.app === "missing") status = "App not installed";
-  else if (s.snapshot.app === "connecting" || session?.tunnel === "starting") status = "Starting…";
-  else if (session?.tunnel === "down") status = "Link down, retrying";
-  else if (session?.ended) status = "Session ended";
+
+  // In drawing mode, replace the bottom toolbar cleanly with icon-only drawing tools.
+  if (s.mode === "draw" && !s.draft) {
+    const { tool, strokes } = s.draw;
+    return (
+      <div class="toolbar surface" role="toolbar" aria-label="Drawing tools">
+        {DRAW_TOOLS.map((t) => (
+          <button
+            key={t.tool}
+            class="btn icon"
+            aria-pressed={tool === t.tool}
+            aria-label={t.label}
+            title={`${t.label} (${t.key})`}
+            onClick={() => store.set((st) => ({ draw: { ...st.draw, tool: t.tool } }))}
+          >
+            {ICON(t.icon)}
+          </button>
+        ))}
+        <span class="sep" />
+        <button
+          class="btn icon"
+          aria-label="Undo"
+          title="Undo (Z)"
+          disabled={strokes.length === 0}
+          onClick={() => store.set((st) => ({ draw: { ...st.draw, strokes: st.draw.strokes.slice(0, -1) } }))}
+        >
+          {ICON("M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11")}
+        </button>
+        {strokes.length > 0 && (
+          <button class="btn primary" aria-label="Add comment" title="Add comment (Enter)" onClick={() => finishDrawing(store)}>
+            {ICON("M20 6L9 17l-5-5")}
+          </button>
+        )}
+        <button class="btn icon" aria-label="Exit draw" title="Exit draw (Esc)" onClick={() => store.setMode("mouse")}>
+          {ICON("M6 6l12 12M18 6L6 18")}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div class="toolbar surface" role="toolbar" aria-label="Fastmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
       {MODES.map((m) => (
@@ -434,14 +471,6 @@ function Toolbar({ store }: { store: Store }) {
           {ICON(m.icon)}
         </button>
       ))}
-      {!s.panel && (
-        <>
-          <span class="sep" />
-          <button class="btn icon" aria-label="Open panel" title="Open panel (L)" onClick={() => setPanel(store, true)}>
-            {ICON("M4 4h16v16H4zM14 4v16")}
-          </button>
-        </>
-      )}
       {draftCount > 0 && (
         <>
           <span class="sep" />
@@ -450,29 +479,15 @@ function Toolbar({ store }: { store: Store }) {
           </button>
         </>
       )}
-      {status && <span class="label">{status}</span>}
     </div>
   );
 }
-
-let panelAutoHidden = false;
 
 /** Run a viewport op in the service worker and keep the overlay's state in step. */
 export async function viewport(store: Store, op: ViewportOp): Promise<void> {
   const r = await rpc<ViewportState & { error?: string }>({ t: "viewport", op });
   if (!r) return;
-  const vp = { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale };
-  const narrow = vp.emulated && (vp.width ?? innerWidth) < 760;
-  if (narrow && store.state.panel) {
-    panelAutoHidden = true;
-    store.set({ vp, panel: false });
-  } else if (!narrow && panelAutoHidden) {
-    panelAutoHidden = false;
-    store.set({ vp });
-    setPanel(store, true);
-  } else {
-    store.set({ vp });
-  }
+  store.set({ vp: { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale } });
   if (r.error) store.toast(`Viewport sizes failed: ${r.error}`);
 }
 
@@ -508,84 +523,6 @@ function ResizeHandle({ store }: { store: Store }) {
         drag.current = null;
       }}
     />
-  );
-}
-
-/** The always-on device bar's three width presets (CSS px). */
-export const DEVICE_PRESETS = [
-  { label: "Mobile", width: 375, device: true, icon: "M7 3h10a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 17 21H7a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 7 3zM11 18h2" },
-  { label: "Tablet", width: 768, device: true, icon: "M4.5 4h15a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4zM11 17h2" },
-  { label: "Desktop", width: 1280, device: false, icon: "M3 5h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 20h8M12 17v3" },
-] as const;
-
-const RESET = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5";
-
-/**
- * Compact always-on viewport bar: icon presets (Mobile, Tablet, Desktop),
- * custom width input, and reset. Sizes emulate inside the tab without resizing
- * the browser window.
- */
-function DeviceBar({ store }: { store: Store }) {
-  const s = useStore(store);
-  const vp = s.vp;
-  const w = useRef<HTMLInputElement>(null);
-  const [, redraw] = useState(0);
-  useEffect(() => {
-    const onResize = () => redraw((n) => n + 1);
-    addEventListener("resize", onResize);
-    return () => removeEventListener("resize", onResize);
-  }, []);
-  const width = vp.emulated && vp.width ? vp.width : Math.round(innerWidth);
-  useLayoutEffect(() => {
-    const active = store.root?.activeElement;
-    if (w.current && active !== w.current) w.current.value = String(width);
-  });
-  const inner = () => ({ width: innerWidth, height: innerHeight });
-  const set = (op: { width: number; device?: boolean }) => viewport(store, { kind: "set", width: op.width, height: null, device: op.device, inner: inner() });
-  const apply = () => {
-    const nw = Number(w.current?.value);
-    if (!Number.isFinite(nw) || nw <= 0) return;
-    set({ width: nw });
-  };
-  const active = (p: (typeof DEVICE_PRESETS)[number]) => vp.emulated && vp.width === p.width;
-  return (
-    <div class="device-bar surface markup" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
-      {DEVICE_PRESETS.map((p) => (
-        <button class="btn icon" aria-label={p.label} aria-pressed={!!active(p)} title={`${p.label} (${p.width}px)`} onClick={() => set({ width: p.width, device: p.device })}>
-          {ICON(p.icon)}
-        </button>
-      ))}
-      <span class="sep" />
-      <label class="vp-w" title="Custom viewport width (W)">
-        <input
-          ref={w}
-          type="number"
-          min={200}
-          max={4000}
-          data-fastmark-field
-          aria-label="Width"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              apply();
-              (e.currentTarget as HTMLInputElement).blur();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              (e.currentTarget as HTMLInputElement).blur();
-              redraw((n) => n + 1);
-            }
-          }}
-        />
-        <span>px</span>
-      </label>
-      {vp.emulated && vp.scale !== undefined && vp.scale < 1 && <span class="meta">{Math.round(vp.scale * 100)}%</span>}
-      {vp.emulated && (
-        <button class="btn icon" aria-label="Reset" title="Reset to tab width (0)" onClick={() => viewport(store, { kind: "viewportRestore", inner: inner() })}>
-          {ICON(RESET)}
-        </button>
-      )}
-    </div>
   );
 }
 

@@ -2,7 +2,7 @@
 //! Mirrors the agent HTTP API as MCP tools (ARCHITECTURE.md: Agent interface).
 
 use crate::agentapi::{MAX_WAIT, Server, op_error};
-use crate::markdown::{images, instructions, page};
+use crate::markdown::{images_for, instructions, page};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
@@ -67,6 +67,7 @@ fn tool_err_msg(msg: &str) -> Value {
 
 pub async fn handle(
     srv: Arc<Server>,
+    site: Option<&str>,
     method: Method,
     _headers: HeaderMap,
     body: Vec<u8>,
@@ -169,7 +170,7 @@ pub async fn handle(
                         "type": "object",
                         "properties": {
                             "id": { "type": "string", "description": "item id" },
-                            "full": { "type": "boolean", "description": "include computed styles, outerHTML and ancestors" }
+                            "full": { "type": "boolean", "description": "include rect, doc/scroll size, computed styles, outerHTML, ancestors, and full viewport image" }
                         },
                         "required": ["id"]
                     }
@@ -216,18 +217,24 @@ pub async fn handle(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let res = call_tool(&srv, allow_ask, name, args).await;
+            let res = call_tool(&srv, site, allow_ask, name, args).await;
             rpc_ok(id, res)
         }
         _ => rpc_err(id, -32601, "method not found"),
     }
 }
 
-async fn call_tool(srv: &Server, allow_ask: bool, name: &str, args: Value) -> Value {
+async fn call_tool(
+    srv: &Server,
+    site: Option<&str>,
+    allow_ask: bool,
+    name: &str,
+    args: Value,
+) -> Value {
     match name {
-        "list_feedback" => match srv.index_text() {
+        "list_feedback" => match srv.index_text_for(site) {
             Ok(t) => {
-                srv.sess.mark_index_read();
+                srv.sess.mark_index_read_site(site);
                 tool_text(t)
             }
             Err(_) => tool_err_msg("internal error"),
@@ -235,10 +242,10 @@ async fn call_tool(srv: &Server, allow_ask: bool, name: &str, args: Value) -> Va
         "get_feedback" => {
             let id = args.get("id").and_then(Value::as_str).unwrap_or("");
             let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
-            match srv.item_text(id, full) {
+            match srv.item_text_for(site, id, full) {
                 Ok((it, t)) => {
                     let mut content = vec![json!({ "type": "text", "text": t })];
-                    for sc in images(&it) {
+                    for sc in images_for(&it, full) {
                         if let Ok(p) = srv.image_path(&it, &sc.role)
                             && let Ok(data) = fs::read(p)
                         {
@@ -256,6 +263,9 @@ async fn call_tool(srv: &Server, allow_ask: bool, name: &str, args: Value) -> Va
         }
         "claim" => {
             let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+            if let Err(e) = srv.check_site(site, id) {
+                return tool_err_msg(op_error(&e).1);
+            }
             match srv.sess.claim(id) {
                 Ok(it) => tool_text(format!("status: {}", it.status)),
                 Err(e) => tool_err_msg(op_error(&e).1),
@@ -266,6 +276,9 @@ async fn call_tool(srv: &Server, allow_ask: bool, name: &str, args: Value) -> Va
                 return tool_err_msg("questions are turned off");
             }
             let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+            if let Err(e) = srv.check_site(site, id) {
+                return tool_err_msg(op_error(&e).1);
+            }
             let question = args.get("question").and_then(Value::as_str).unwrap_or("");
             let choices: Vec<String> = args
                 .get("choices")
@@ -294,7 +307,7 @@ async fn call_tool(srv: &Server, allow_ask: bool, name: &str, args: Value) -> Va
             } else {
                 Duration::from_secs(secs as u64).min(MAX_WAIT)
             };
-            let res = srv.wait(timeout, since).await;
+            let res = srv.wait_for(site, timeout, since).await;
             if srv.ended() {
                 return tool_text("The review session ended; this link no longer works.");
             }
@@ -324,6 +337,9 @@ async fn call_tool(srv: &Server, allow_ask: bool, name: &str, args: Value) -> Va
         }
         "resolve" => {
             let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+            if let Err(e) = srv.check_site(site, id) {
+                return tool_err_msg(op_error(&e).1);
+            }
             let summary = args.get("summary").and_then(Value::as_str).unwrap_or("");
             let files: Vec<String> = args
                 .get("files")
@@ -345,7 +361,7 @@ async fn call_tool(srv: &Server, allow_ask: bool, name: &str, args: Value) -> Va
             if u.is_empty() {
                 return tool_err_msg("url is required");
             }
-            match srv.errors_for(u) {
+            match srv.errors_for_site(site, u) {
                 Ok(errs) if errs.is_empty() => tool_text("No recent errors for this page."),
                 Ok(errs) => tool_text(page(&errs.join("\n"), 8000)),
                 Err(_) => tool_err_msg("internal error"),

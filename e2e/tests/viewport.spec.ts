@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Agent } from "../lib/agent";
-import { arm, launch, openSite, overlay, waitForLink, type Env } from "../lib/harness";
+import { arm, launch, openPanel, openSite, overlay, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.beforeEach(async () => {
@@ -44,16 +44,17 @@ test("presets below 500px emulate; steps, exact device, and restore", async () =
   expect(details).toMatch(/viewport 375×\d+ @1x, emulated/);
   expect(details).toContain(`Images: items/${id}/crop.png`);
 
-  // W focuses the always-on compact viewport width input.
-  const vbar = root.getByRole("toolbar", { name: "Viewport" });
+  // Side Panel Viewport Bar: type a custom width cleanly outside the emulated page.
+  const panel = await openPanel(env, page);
+  const vbar = panel.getByRole("toolbar", { name: "Viewport" });
   await expect(vbar).toBeVisible();
-  await page.keyboard.press("w");
   await expect(vbar.getByRole("spinbutton", { name: "Width" })).toHaveValue("375");
   await vbar.getByRole("spinbutton", { name: "Width" }).fill("390");
   await vbar.getByRole("spinbutton", { name: "Width" }).press("Enter");
   await expect.poll(async () => (await inner(page)).w).toBe(390);
 
-  // 0 restores the original viewport and ends emulation.
+  // 0 on the page restores the original viewport and ends emulation.
+  await page.bringToFront();
   await page.keyboard.press("0");
   await expect.poll(() => inner(page)).toMatchObject({ w: start.w, dpr: start.dpr, coarse: false });
   await expect(bar).toHaveAttribute("data-viewport", "native");
@@ -80,13 +81,13 @@ test("wide widths render inside the tab without resizing the window", async () =
   await expect(bar).toHaveAttribute("data-viewport", "native");
 });
 
-test("viewport toolbar: always-on icon presets, custom width, and reset", async () => {
+test("viewport bar inside side panel: icon presets, custom width, and reset", async () => {
   const page = await openSite(env);
   await arm(env, page);
   await waitForLink(env);
-  const root = overlay(page);
   const start = await inner(page);
-  const vbar = root.getByRole("toolbar", { name: "Viewport" });
+  const panel = await openPanel(env, page);
+  const vbar = panel.getByRole("toolbar", { name: "Viewport" });
   await expect(vbar).toBeVisible();
 
   await vbar.getByRole("button", { name: "Mobile" }).click();

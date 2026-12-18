@@ -13,7 +13,12 @@ export type MessageType =
   | "item.update"
   | "thread.append"
   | "session.state"
+  | "session.local"
+  | "session.tunnel"
+  | "app.update"
   | "settings.sync"
+  | "site.link"
+  | "site.rotate"
   | "keepalive";
 
 export interface Envelope<T = unknown> {
@@ -28,6 +33,15 @@ export interface BridgeSettings {
   allowQuestions: boolean;
   localOnly: boolean;
   retentionDays: number;
+  tunnelMode?: "cloudflare" | "ssh" | "custom";
+  tunnelCommand?: string;
+  tunnelUrl?: string;
+}
+
+export interface SiteSession {
+  link: string;
+  prompt: string;
+  agentConnected: boolean;
 }
 
 export interface SessionState {
@@ -43,6 +57,8 @@ export interface SessionState {
   reason?: string;
   /** A newer release, when one is out (checked at most once a day). */
   update?: { version: string; url: string };
+  /** Per-site unique secret links sharing the active tunnel. */
+  sites?: Record<string, SiteSession>;
 }
 
 export interface Requests {
@@ -54,6 +70,11 @@ export interface Requests {
   "blob.put": { name: string; data: string };
   "thread.append": { id: string; body: string };
   "settings.sync": BridgeSettings;
+  "session.local": Record<string, never>;
+  "session.tunnel": { mode?: string; command?: string; url?: string };
+  "app.update": Record<string, never>;
+  "site.link": { site: string };
+  "site.rotate": { site: string };
   keepalive: { active: boolean };
 }
 

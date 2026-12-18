@@ -3,6 +3,7 @@ import type { BridgeSettings } from "./protocol";
 
 export type SendMode = "batch" | "live";
 export type Appearance = "auto" | "light" | "dark";
+export type TunnelMode = "cloudflare" | "ssh" | "custom";
 
 export interface SiteSettings {
   alwaysOn?: boolean;
@@ -18,6 +19,9 @@ export interface Settings {
   sendMode: SendMode;
   copyPromptOnStart: boolean;
   localOnly: boolean;
+  tunnelMode: TunnelMode;
+  tunnelCommand: string;
+  tunnelUrl: string;
   screenshots: boolean;
   appearance: Appearance;
   presets: number[];
@@ -33,7 +37,6 @@ export const DEFAULT_KEYS: Record<string, string> = {
   draw: "d",
   text: "t",
   send: "s",
-  panel: "l",
   hide: "h",
   help: "?",
   passthrough: "`",
@@ -47,12 +50,15 @@ export const DEFAULT_KEYS: Record<string, string> = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  idleMinutes: 10,
+  idleMinutes: 60,
   allowQuestions: true,
   notifyQuestions: true,
   sendMode: "batch",
   copyPromptOnStart: true,
   localOnly: false,
+  tunnelMode: "cloudflare",
+  tunnelCommand: "",
+  tunnelUrl: "",
   screenshots: true,
   appearance: "auto",
   presets: [375, 430, 768, 1024, 1280, 1440],
@@ -72,7 +78,16 @@ export function withDefaults(s: Partial<Settings> | undefined): Settings {
 }
 
 export function bridgeSettings(s: Settings): BridgeSettings {
-  return { idleMinutes: s.idleMinutes, allowQuestions: s.allowQuestions, localOnly: s.localOnly, retentionDays: s.retentionDays };
+  const out: BridgeSettings = {
+    idleMinutes: s.idleMinutes,
+    allowQuestions: s.allowQuestions,
+    localOnly: s.localOnly,
+    retentionDays: s.retentionDays,
+  };
+  if (s.tunnelMode && s.tunnelMode !== "cloudflare") out.tunnelMode = s.tunnelMode;
+  if (s.tunnelCommand?.trim()) out.tunnelCommand = s.tunnelCommand.trim();
+  if (s.tunnelUrl?.trim()) out.tunnelUrl = s.tunnelUrl.trim();
+  return out;
 }
 
 export function isLocalhost(origin: string): boolean {

@@ -90,21 +90,32 @@ pub fn render_index(items: &[Item], allow_ask: bool) -> String {
     b.push_str(&instructions(allow_ask));
     b.push_str("\n\n");
     b.push_str("## API (base: this URL)\n");
-    b.push_str("GET  items/<id>             item details (markdown); images linked inside; ?detail=full adds styles and HTML\n");
-    b.push_str("POST items/<id>/claim\n");
+    b.push_str("GET  items                  open items as JSON: {\"items\":[{\"id\",\"kind\",\"status\",\"path\",\"comment\"}]}\n");
+    b.push_str("GET  items/<id>             item details (markdown); ?detail=full adds rect, doc/scroll, styles, HTML, and viewport image\n");
+    b.push_str("POST items/<id>/claim       idempotent on sent/reopened\n");
     if allow_ask {
         b.push_str(
-            "POST items/<id>/ask         {\"question\": \"...\", \"choices\": [\"...\", \"...\"]}  (choices optional, max 4; put recommended first)\n",
+            "POST items/<id>/ask         {\"question\":\"...\",\"choices\":[\"...\"]}  (optional, max 4; recommended first)\n",
         );
     }
     b.push_str(
-        "GET  wait?timeout=45&since=<cursor>  JSON {\"items\", \"replies\": [{\"id\", \"question\", \"reply\"}], \"cursor\"}; empty on timeout; since (optional) repeats what came after that cursor\n",
+        "GET  wait?timeout=45&since=<cursor>  JSON {\"items\":[...],\"replies\":[{\"id\",\"question\",\"reply\"}],\"cursor\":0}; fires on sent/reopened & replies\n",
     );
-    b.push_str("POST items/<id>/resolve     {\"summary\": \"...\", \"files\": [\"...\"]}\n");
-    b.push_str("GET  errors?url=<page url>  recent browser errors for a page (its query and #fragment are ignored)\n");
-    b.push_str("MCP: POST mcp               same operations as MCP tools, if you prefer\n");
-    b.push_str("Session end: requests get 410 {\"error\": ...}; an HTML or 5xx reply also means the link is gone. Stop then.\n");
-    b.push_str("Statuses: sent (new) · claimed · needs_input (waiting on the reviewer) · reopened · resolved · accepted (reviewer approved)\n");
+    b.push_str("POST items/<id>/resolve     {\"summary\":\"...\",\"files\":[\"...\"]}\n");
+    b.push_str("GET  errors?url=<page url>  recent browser errors (ignores query and #fragment)\n");
+    let mcp_tools = if allow_ask {
+        "list_feedback, get_feedback, claim, ask, wait, resolve, errors"
+    } else {
+        "list_feedback, get_feedback, claim, wait, resolve, errors"
+    };
+    let _ = writeln!(
+        b,
+        "MCP: POST mcp               optional JSON-RPC mirror ({mcp_tools})"
+    );
+    b.push_str(
+        "Session end: 410 {\"error\":...} (or HTML/5xx) means the link is gone; stop then.\n",
+    );
+    b.push_str("Statuses: sent (new) · claimed · needs_input · reopened · resolved · accepted\n");
     if !items.is_empty() {
         b.push_str("\n## Items\n");
         for (i, it) in items.iter().enumerate() {
@@ -133,8 +144,9 @@ fn item_line(it: &Item) -> String {
     line
 }
 
-/// Picks at most two screenshots: before/after for text, else the crop.
-pub fn images(it: &Item) -> Vec<Screenshot> {
+/// Picks lean screenshots by default (before/after for text, else crop),
+/// plus the full `viewport` screenshot when `include_viewport` is true.
+pub fn images_for(it: &Item, include_viewport: bool) -> Vec<Screenshot> {
     let mut out = Vec::new();
     for role in ["before", "after", "crop"] {
         for s in &it.screenshots {
@@ -143,10 +155,23 @@ pub fn images(it: &Item) -> Vec<Screenshot> {
             }
         }
     }
+    if include_viewport {
+        for s in &it.screenshots {
+            if s.role == "viewport" {
+                out.push(s.clone());
+                break;
+            }
+        }
+    }
     out
 }
 
-fn viewport_line(v: &Viewport) -> String {
+/// Picks at most two screenshots: before/after for text, else the crop.
+pub fn images(it: &Item) -> Vec<Screenshot> {
+    images_for(it, false)
+}
+
+fn viewport_line(v: &Viewport, full: bool) -> String {
     if v.width == 0.0 {
         return String::new();
     }
@@ -165,6 +190,13 @@ fn viewport_line(v: &Viewport) -> String {
     if !v.color_scheme.is_empty() {
         s.push_str(", ");
         s.push_str(&v.color_scheme);
+    }
+    if full && (v.scroll_width > 0.0 || v.scroll_height > 0.0) {
+        let _ = write!(
+            s,
+            " · doc {}×{}, scroll {},{}",
+            v.scroll_width as i64, v.scroll_height as i64, v.scroll_x as i64, v.scroll_y as i64
+        );
     }
     s
 }
@@ -213,7 +245,7 @@ pub fn render_item(it: &Item, full: bool) -> String {
         b,
         "Page: {}{}",
         one_line(&it.url, 500),
-        viewport_line(&it.viewport)
+        viewport_line(&it.viewport, full)
     );
     let _ = writeln!(b, "Comment: {}", it.comment.trim());
 
@@ -286,6 +318,13 @@ pub fn render_item(it: &Item, full: bool) -> String {
             );
         }
         if full {
+            if t.rect.width > 0.0 || t.rect.height > 0.0 {
+                let _ = writeln!(
+                    b,
+                    "rect: {},{} {}×{} (doc px)",
+                    t.rect.x as i64, t.rect.y as i64, t.rect.width as i64, t.rect.height as i64
+                );
+            }
             if !t.styles.is_empty() {
                 let kv: Vec<String> = t.styles.iter().map(|(k, v)| format!("{k}: {v}")).collect();
                 let _ = writeln!(b, "{}", page(&format!("styles: {}", kv.join("; ")), 1500));
@@ -320,7 +359,7 @@ pub fn render_item(it: &Item, full: bool) -> String {
         let _ = writeln!(b, "Resolution: {}", one_line(&r.summary, 1000));
     }
 
-    let imgs = images(it);
+    let imgs = images_for(it, true);
     if !imgs.is_empty() {
         let links: Vec<String> = imgs
             .iter()

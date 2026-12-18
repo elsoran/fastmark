@@ -1,4 +1,4 @@
-// Item model (ARCHITECTURE.md: Captured data). Mirrors bridge/internal/item.
+// Item model (ARCHITECTURE.md: Captured data). Mirrors bridge/src/item.rs.
 export type ItemStatus = "draft" | "sent" | "claimed" | "needs_input" | "resolved" | "accepted" | "reopened";
 export type ItemKind = "comment" | "pick" | "draw" | "text";
 
@@ -28,6 +28,10 @@ export interface Viewport {
   emulated: boolean;
   mobile: boolean;
   colorScheme: "light" | "dark";
+  scrollX?: number;
+  scrollY?: number;
+  scrollWidth?: number;
+  scrollHeight?: number;
 }
 
 export interface Anchor {
@@ -44,7 +48,7 @@ export interface Stroke {
 }
 
 export interface Screenshot {
-  role: "crop" | "before" | "after";
+  role: "crop" | "before" | "after" | "viewport";
   blob: string;
   width: number;
   height: number;
@@ -131,6 +135,26 @@ export function recommendedChoiceIndex(choices: readonly string[]): number {
   if (!choices.length) return -1;
   const tagged = choices.findIndex((c) => /\(recommended\)/i.test(c) || c.trimStart().startsWith("★"));
   return tagged >= 0 ? tagged : 0;
+}
+
+export function samePage(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.origin === y.origin && x.pathname === y.pathname;
+  } catch {
+    return false;
+  }
+}
+
+/** Stable 1..N pin numbers for active items on a given page URL (creation order). */
+export function pinNumbers(items: Item[], href: string): Map<string, number> {
+  const map = new Map<string, number>();
+  const onPage = items
+    .filter((i) => i.status !== "accepted" && samePage(i.url, href))
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  onPage.forEach((it, idx) => map.set(it.id, idx + 1));
+  return map;
 }
 
 // Panel ordering: questions first, then newest.

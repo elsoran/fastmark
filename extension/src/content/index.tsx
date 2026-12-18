@@ -10,8 +10,8 @@ import { overlayCSS } from "./overlay.css";
 import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
 import { handleModeKey } from "./modes";
+import { resolveSelector } from "./context";
 import { listenForErrors, setZoom } from "./evidence";
-import { panelCSS, restorePanel, setPanel } from "./panel";
 
 
 function sheet(css: string): CSSStyleSheet | null {
@@ -36,7 +36,7 @@ class Overlay {
     this.host = document.createElement("fastmark-root");
     this.host.setAttribute("style", "all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483647;");
     this.root = this.host.attachShadow({ mode: __DEV__ ? "open" : "closed" });
-    const css = [themeCSS, overlayCSS, panelCSS];
+    const css = [themeCSS, overlayCSS];
     const sheets = css.map(sheet).filter((x): x is CSSStyleSheet => !!x);
     if (sheets.length === css.length) {
       this.root.adoptedStyleSheets = sheets;
@@ -53,7 +53,8 @@ class Overlay {
     this.store.root = this.root;
   }
 
-  mount(openPanel = false): void {
+  mount(): void {
+    document.querySelectorAll("fastmark-root").forEach((n) => n.remove());
     document.documentElement.append(this.host);
     this.show();
     render(<App store={this.store} />, this.stage);
@@ -66,8 +67,6 @@ class Overlay {
     rpc<ViewportState>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
     rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
-    setPanel(this.store, openPanel);
-    restorePanel(this.store);
   }
 
   show(): void {
@@ -139,10 +138,6 @@ class Overlay {
 
   private lastHidden = false;
   private sync(): void {
-    // Centred UI shifts clear of whichever side the panel is docked on.
-    const dock = this.store.state.panel && !this.store.state.panelWin.box ? this.store.state.panelWin.side : null;
-    if (dock) this.stage.setAttribute("data-panel", dock);
-    else this.stage.removeAttribute("data-panel");
     const h = this.store.state.hidden;
     if (h !== this.lastHidden) {
       this.lastHidden = h;
@@ -151,7 +146,7 @@ class Overlay {
   }
 
   private listen(): void {
-    const onMsg = (msg: Broadcast) => {
+    const onMsg = (msg: Broadcast, _sender: chrome.runtime.MessageSender, respond: (r?: unknown) => void) => {
       switch (msg.t) {
         case "state":
           this.apply(msg.snapshot);
@@ -176,14 +171,10 @@ class Overlay {
           break;
         case "disarm":
           this.destroy();
+          respond({ ok: true });
           break;
         case "viewport":
           this.store.set({ vp: msg.state });
-          break;
-        case "panel":
-          // From the panel's close button or Escape, or the toolbar icon (toggle).
-          setPanel(this.store, msg.open ?? !this.store.state.panel);
-          if (!this.store.state.panel) (document.activeElement as HTMLElement | null)?.blur?.();
           break;
       }
     };
@@ -214,7 +205,7 @@ class Overlay {
   private focusItem(id: string): void {
     const it = this.store.state.items.find((i) => i.id === id);
     if (!it) return;
-    const el = document.querySelector(it.anchor.selector);
+    const el = it.anchor.selector ? resolveSelector(it.anchor.selector, it.targets[0]?.shadowHosts) : null;
     if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
     else scrollTo({ top: it.anchor.docPoint.y - innerHeight / 2, behavior: "smooth" });
     this.store.set({ openItem: id, draft: null, hidden: false });
@@ -247,7 +238,7 @@ class Overlay {
     const setMode = (mode: Mode) => this.store.setMode(mode);
     switch (action) {
       case "escape":
-        // Esc on the page never closes the panel, so switching tools keeps it open (L or ✕ close it).
+        // Esc on the page never closes the Side Panel, so switching tools keeps it open (Alt+Shift+M closes it).
         if (st.help) this.store.set({ help: false });
         else if (st.draft || st.openItem) this.store.set({ draft: null, openItem: null });
         else setMode("mouse");
@@ -262,9 +253,6 @@ class Overlay {
       case "send":
         sendAll(this.store);
         break;
-      case "panel":
-        setPanel(this.store, !st.panel);
-        break;
       case "hide":
         this.store.set({ hidden: !st.hidden });
         break;
@@ -275,12 +263,9 @@ class Overlay {
         this.store.set({ passNext: true });
         this.toast("Next key goes to the page");
         break;
-      case "exactWidth": {
-        const input = this.root.querySelector<HTMLInputElement>(".device-bar input[type=number]");
-        input?.focus();
-        input?.select();
+      case "exactWidth":
+        rpc({ t: "focusWidth" }).catch(() => {});
         break;
-      }
       default:
         viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });
     }
@@ -297,12 +282,12 @@ class Overlay {
 async function boot(): Promise<void> {
   if (window.__fastmark) return;
   window.__fastmark = true;
-  const r = await rpc<{ arm: boolean; panel?: boolean }>({ t: "shouldArm" }).catch(() => ({ arm: false, panel: false }));
+  const r = await rpc<{ arm: boolean }>({ t: "shouldArm" }).catch(() => ({ arm: false }));
   if (!r?.arm) {
     window.__fastmark = false;
     return;
   }
-  const start = () => new Overlay().mount(r.panel !== false);
+  const start = () => new Overlay().mount();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else start();
 }

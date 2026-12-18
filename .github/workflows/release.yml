@@ -71,6 +71,7 @@ jobs:
         working-directory: bridge
         env:
           FASTMARK_VERSION: ${{ needs.meta.outputs.version }}
+          FASTMARK_EXTENSION_ID: ${{ vars.CWS_ITEM_ID != '' && format('aflgfjllgfpgcapimgbblemfebaifbfj,{0}', vars.CWS_ITEM_ID) || 'aflgfjllgfpgcapimgbblemfebaifbfj' }}
         run: |
           cargo build --release --bin fastmark --target ${{ matrix.target }}
           mkdir -p ../dist

@@ -1,6 +1,6 @@
 // Anomaly-inspired architectural design system for Fastmark (overlay & extension pages).
 // Crisp neutral surfaces, 0.5px hairlines, sculpted elevation, WCAG/CVD-tested
-// three-material status roles (ink, signal, wash/rim), zero Aero/glass blur.
+// three-material status roles (ink, signal, wash/rim).
 export const themeCSS = /* css */ `
 :host, .fm-page {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -107,7 +107,7 @@ export const themeCSS = /* css */ `
   --elev-overlay: inset 0 0.5px 0 rgba(255, 255, 255, 0.08), 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 10px 24px rgba(0, 0, 0, 0.48), 0 24px 48px rgba(0, 0, 0, 0.42);
 }
 
-/* Primary elevated surface (replaces legacy .glass) */
+/* Primary elevated surface */
 .surface {
   position: relative;
   background: var(--bg-layer-1);

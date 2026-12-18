@@ -18,34 +18,33 @@ export type Request =
   | { t: "snapshot" }
   | { t: "connect" }
   | { t: "items"; site?: string }
-  | { t: "save"; item: Item; screenshots?: { role: "crop" | "before" | "after"; dataUrl: string; width: number; height: number }[] }
+  | { t: "save"; item: Item; screenshots?: { role: "crop" | "before" | "after" | "viewport"; dataUrl: string; width: number; height: number }[] }
   | { t: "send"; site?: string }
   | { t: "reply"; id: string; body: string }
   | { t: "accept"; id: string }
   | { t: "reopen"; id: string; note?: string }
   | { t: "discard"; id: string }
   | { t: "activity" }
-  | { t: "panelToken"; token: string }
-  | { t: "panelCheck"; tabId: number | null; token: string; framed: boolean }
   | { t: "endSession" }
+  | { t: "useLocalLink" }
+  | { t: "switchTunnel"; mode: "cloudflare" | "ssh" | "custom"; command?: string; url?: string }
+  | { t: "updateApp" }
   | { t: "setSettings"; patch: Partial<Settings> }
   | { t: "alwaysOn"; origin: string; on: boolean }
-  | { t: "errorCapture"; on: boolean }
   | { t: "armTab"; tabId: number }
   | { t: "disarmTab"; tabId: number }
   | { t: "disarmSelf" }
-  | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[]; mark?: Point } }
+  | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[]; mark?: Point; includeViewport?: boolean } }
   | { t: "zoom" }
-  | { t: "viewport"; op: ViewportOp }
-  | { t: "viewportState" }
+  | { t: "viewport"; tabId?: number; op: ViewportOp }
+  | { t: "viewportState"; tabId?: number }
+  | { t: "focusWidth" }
   | { t: "toast"; text: string }
   | { t: "focusItem"; tabId: number; id: string }
-  | { t: "copyPrompt" }
+  | { t: "copyPrompt"; site?: string }
+  | { t: "siteLink"; site: string }
+  | { t: "rotateSiteLink"; site: string }
   | { t: "shouldArm" };
-
-/** Panel page → its tab's overlay (chrome.tabs.sendMessage), and service worker → overlay. */
-/** open: undefined toggles. */
-export type PanelMessage = { t: "panel"; open?: boolean };
 
 /** Service worker → content / pages (broadcast). */
 export type Broadcast =
@@ -56,6 +55,7 @@ export type Broadcast =
   | { t: "toast"; text: string }
   | { t: "disarm" }
   | { t: "focusItem"; id: string }
+  | { t: "focusWidth" }
   | { t: "command"; command: "send" }
-  | { t: "viewport"; state: ViewportState }
-  | PanelMessage;
+  | { t: "viewport"; tabId?: number; state: ViewportState }
+  | { t: "close" };

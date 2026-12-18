@@ -35,7 +35,16 @@ fn exe_suffix() -> &'static str {
 
 fn self_exe() -> PathBuf {
     let p = env::current_exe().unwrap_or_else(|_| PathBuf::from("fastmark"));
-    fs::canonicalize(&p).unwrap_or(p)
+    let p = fs::canonicalize(&p).unwrap_or(p);
+    #[cfg(windows)]
+    {
+        if let Some(s) = p.to_str()
+            && let Some(stripped) = s.strip_prefix(r"\\?\")
+        {
+            return PathBuf::from(stripped);
+        }
+    }
+    p
 }
 
 fn cloudflared_path() -> String {
@@ -53,16 +62,14 @@ fn cloudflared_path() -> String {
 }
 
 fn extension_ids() -> Vec<String> {
-    if let Ok(extra) = env::var("FASTMARK_EXTENSION_ID")
-        && !extra.is_empty()
-    {
-        return extra
-            .split(',')
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .collect();
-    }
-    vec![crate::DEFAULT_EXTENSION_ID.to_owned()]
+    let raw = env::var("FASTMARK_EXTENSION_ID")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| crate::DEFAULT_EXTENSION_ID.to_owned());
+    raw.split(',')
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 pub async fn main_async(args: Vec<String>) -> i32 {
@@ -145,6 +152,8 @@ async fn run_host(origin: String) -> i32 {
         cfg.probe_override = Some(Arc::new(|_| Box::pin(async { Ok(()) })));
     }
 
+    let update_bin = self_exe();
+    cfg.trigger_update = Some(Arc::new(move || spawn_detached_update(&update_bin)));
     let (stop_tx, stop_rx) = watch::channel(false);
     tokio::spawn(async move {
         wait_signal().await;
@@ -421,7 +430,7 @@ async fn uninstall_cmd(args: &[String]) -> i32 {
         }
     }
     if control(reqwest::Method::POST, "/quit").await.is_ok() {
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
     }
     let bin = self_exe();
     let bin_dir = bin.parent().unwrap_or_else(|| Path::new("."));
@@ -506,7 +515,7 @@ async fn update_cmd(args: &[String]) -> i32 {
         }
     };
     if control(reqwest::Method::POST, "/quit").await.is_ok() {
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
     }
     let moved = move_aside_self(&bin);
     let status = update::install_command(&script, &base).status();
@@ -552,33 +561,57 @@ fn cleanup_old() {
     }
 }
 
-#[cfg(windows)]
-fn remove_all(home: &Path, bin: &Path) -> io::Result<()> {
-    use std::os::windows::process::CommandExt;
-    match fs::remove_dir_all(home) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            let b = bin.to_string_lossy().to_ascii_lowercase();
-            let h = home.to_string_lossy().to_ascii_lowercase();
-            if b.starts_with(&h) {
-                const DETACHED_PROCESS: u32 = 0x0000_0008;
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                Command::new("cmd")
-                    .args([
-                        "/C",
-                        &format!(
-                            "ping -n 3 127.0.0.1 >NUL & rmdir /S /Q \"{}\"",
-                            home.display()
-                        ),
-                    ])
-                    .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
-                    .spawn()?;
-                Ok(())
-            } else {
-                Err(e)
-            }
-        }
+fn spawn_detached_update(bin: &Path) -> Result<(), String> {
+    use std::process::Stdio;
+    let mut cmd = Command::new(bin);
+    cmd.arg("update")
+        .current_dir(env::temp_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
     }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("couldn't start updater: {e}"))
+}
+
+#[cfg(windows)]
+fn remove_all(home: &Path, _bin: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    let home = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let home = home
+        .to_str()
+        .and_then(|s| s.strip_prefix(r"\\?\"))
+        .map(PathBuf::from)
+        .unwrap_or(home);
+    // Remove everything we can immediately (only the running exe and its parent dir stay locked).
+    let _ = fs::remove_dir_all(&home);
+    if !home.exists() {
+        return Ok(());
+    }
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // Pass the path via env var + raw_arg so cmd.exe never receives escaped \" quotes,
+    // and run from %TEMP% so cmd.exe itself doesn't hold a directory handle on `home`.
+    let mut cmd = Command::new("cmd");
+    cmd.current_dir(env::temp_dir())
+        .env("FASTMARK_RM_DIR", &home)
+        .raw_arg(
+            "/C ping -n 2 127.0.0.1 >NUL & rmdir /S /Q \"%FASTMARK_RM_DIR%\" & if exist \"%FASTMARK_RM_DIR%\" (ping -n 3 127.0.0.1 >NUL & rmdir /S /Q \"%FASTMARK_RM_DIR%\")",
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
+    cmd.spawn()?;
+    Ok(())
 }
 
 #[cfg(not(windows))]

@@ -53,7 +53,7 @@ The installer verifies the Ed25519 release signature and SHA-256 checksums, inst
 
 ### 2. Install the browser extension
 
-- **Chrome Web Store:** install directly from the listing once published (see [store/listing.md](store/listing.md)).
+- **Chrome Web Store:** install directly from the listing.
 - **Unpacked / prereleases:** open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select `~/.fastmark/extension` (Windows: `%LOCALAPPDATA%\Fastmark\extension`).
 
 The Welcome page switches to **Ready** automatically once the bridge answers.
@@ -62,59 +62,62 @@ The Welcome page switches to **Ready** automatically once the bridge answers.
 
 ## Review workflow
 
-1. Open any page and click the Fastmark toolbar icon, or press `Ctrl+Shift+M` (`⌘⇧M` on macOS). The top viewport bar, bottom tool bar, and panel open together, a session starts, and the agent prompt is copied:
+1. Open any page and click the Fastmark toolbar icon, or press `Alt+Shift+M` (`⌥⇧M` on macOS). The native browser Side Panel (review threads, session controls, and compact viewport bar) and bottom tool pill open together, a persistent session starts, and a unique site-scoped agent prompt is copied:
    `Connect to my Fastmark review session: https://….trycloudflare.com/s/…/ Read it with curl, follow the instructions there, and wait for my feedback.`
-2. Paste it to your coding agent. The panel (`L`) indicator turns green once the agent reads the link.
-3. Mark up the page (`C` comment, `P` pick, `D` draw, `T` text, `W` viewport) and press `S` to send drafts — or toggle **Live** in the panel to send each mark as you save it.
-4. Pins update in real time: working, a question (`?`) you answer inline, or resolved with the agent's summary. Click **Accept** to archive or **Reopen** to send back with a note.
+2. Paste it into your coding agent — mid-chat, zero config, zero restart. The Side Panel header pill turns green (**Connected**) once the agent reads the link.
+3. Mark up the page (`C` comment, `P` pick, `D` draw, `T` text, `W` viewport width) and press `S` to send drafts — or toggle **Live** in the Side Panel to send each mark as you save it.
+4. Pins and numbered Side Panel threads update in real time: working, a question (`?`) you answer inline with recommended options highlighted, or resolved with the agent's summary. Click **Accept** to archive, **Reopen** to send back with a note, or delete any unresolved mark.
 
-Sessions end when you close the browser, after 10 minutes idle (paused up to 2 hours while an agent is actively working or waiting on your answer), or via **End session** or `fastmark quit`. Unresolved items carry over to the next session.
+Sessions reuse one warm tunnel across sites (each site origin gets its own isolated 32-byte secret, rotatable via **New link**). Sessions end when you close the browser, after 60 minutes idle (configurable 2–480 min, paused up to 2 hours while an agent is actively working or waiting on your answer), or via **End session** or `fastmark quit`. Unresolved items carry over to the next session.
 
 ## Keyboard shortcuts
 
-Shortcuts work on armed tabs whenever focus is not in an editable field; page shortcuts do not see them. All single-key shortcuts are remappable in the panel (`☰ → Settings → Advanced → Keys`).
+Shortcuts work on armed tabs whenever focus is not in an editable field; page shortcuts do not see them.
 
 | Key | Action |
 |---|---|
 | `M` / `Esc` | Mouse mode (`Esc` first closes any open popover or help dialog) |
 | `C` | Comment: click anywhere to pin a comment |
 | `P` | Pick element: `↑` parent, `↓` child, `←` `→` siblings, `Shift`+click multi-select, `Enter` locks |
-| `D` | Draw: `F` pen, `R` box, `A` arrow, `Z` undo, `Enter` to comment, `Esc` discards |
+| `D` | Draw: icon toolbar (`F` pen, `R` box, `A` arrow, `Z` undo, `Enter` to comment, `Esc` exits) |
 | `T` | Text: click any visible text and edit inline; `Enter` saves, `Esc` reverts, `Tab` adds a note, `\` previews original |
 | `S` | Send drafts to the agent |
-| `L` | Open or close the panel (draggable, resizable, pinnable per site) |
 | `H` | Hide or show markup |
-| `W` | Toggle the viewport bar (Mobile / Tablet / Desktop presets, custom width × height, device mode, rotate, reset) |
+| `W` | Focus custom viewport width in the Side Panel |
 | `1`–`6` | Viewport width presets (`375`, `430`, `768`, `1024`, `1280`, `1440`) |
 | `[` `]` / `{` `}` | Narrower or wider by 10 / 100 px |
 | `O` / `0` | Swap width and height / restore viewport |
 | `` ` `` | Pass the next key to the page |
 | `?` | Show all shortcuts |
-| `Ctrl+Shift+M` (`⌘⇧M`) | Open or close Fastmark on this tab |
+| `Alt+Shift+M` (`⌥⇧M`) | Open or close Fastmark and its Side Panel on this tab |
 
 ## Agent API
 
-The session link serves a short Markdown index listing open items and every endpoint (all paths relative to `/s/<secret>/`):
+The session link serves a concise, tool-agnostic Markdown index listing open items and every endpoint (all paths relative to `/s/<site-secret>/`):
 
 | Endpoint | Purpose |
 |---|---|
-| `GET items/<id>` | Lean Markdown item details + image links (`?detail=full` adds computed styles, trimmed outerHTML, all 6 ancestors) |
-| `POST items/<id>/claim` | Claim item; pin updates to "Agent working" |
-| `POST items/<id>/ask` | `{"question": "…", "choices": ["…"]}` — ask the reviewer inline (max 4 choices) |
-| `GET wait?timeout=45&since=<cursor>` | Long-poll JSON `{"items", "replies": [{"id", "question", "reply"}], "cursor"}` |
+| `GET items` | Open items as JSON (`{"items":[{"id","kind","status","path","comment"}]}`) |
+| `GET items/<id>` | Lean Markdown item details + image links (`crop.png`, `viewport.png`); `?detail=full` adds element rect, document/scroll dimensions, computed styles, trimmed outerHTML, and all 6 ancestors |
+| `POST items/<id>/claim` | Claim item (idempotent on `sent`/`reopened`); pin updates to "Agent working" |
+| `POST items/<id>/ask` | `{"question": "…", "choices": ["…"]}` — ask the reviewer inline (max 4 choices; put recommended first) |
+| `GET wait?timeout=45&since=<cursor>` | Long-poll JSON `{"items":[…], "replies":[{"id","question","reply"}], "cursor":0}`; fires on `sent`/`reopened` and replies |
 | `POST items/<id>/resolve` | `{"summary": "…", "files": ["…"]}` — resolve with a 1–2 sentence summary |
 | `GET errors?url=<page url>` | Deduplicated recent browser errors for a page |
-| `POST mcp` | Streamable HTTP MCP server exposing the same operations as tools (`list_feedback`, `get_feedback`, `claim`, `ask`, `wait`, `resolve`, `errors`) |
+| `POST mcp` | Optional Streamable HTTP MCP mirror (`list_feedback`, `get_feedback`, `claim`, `ask`, `wait`, `resolve`, `errors`) |
 
-**Cloud sandboxes:** allow outbound `*.trycloudflare.com` in the sandbox network settings so cloud agents can reach the ephemeral link.  
-**Local only:** enable **Local only** (`☰ → Settings → Advanced`) to skip the tunnel and serve strictly on `http://127.0.0.1:<port>/s/<secret>/`.
+### Connection modes (`☰ → Settings`)
+
+- **Local:** binds strictly to `http://127.0.0.1:<port>/s/<site-secret>/` — 0 ms startup, 100% private, never leaves your computer (best for local CLI/IDE agents).
+- **Remote:** zero-friction temporary HTTPS link via **Cloudflare** quick tunnels (`*.trycloudflare.com`, with one-click fallback to **Local** or built-in **SSH** via `localhost.run` if Cloudflare rate-limits).
+- **Custom:** bring your own tunnel or private network (**Tailscale Funnel / Serve**, **Cloudflare Named Tunnel**, **SSH**, **ngrok**) with `{port}` / `{target}` placeholders and optional fixed public URL.
 
 ## Privacy and security
 
-- **Ephemeral secret links:** every session generates a fresh 32-byte base64url secret; wrong secrets are rate-limited (`429`), ended sessions return `410`, and any request with a browser `Origin` header is rejected (`403`).
+- **Per-site isolated secrets:** every site origin gets a unique 32-byte base64url secret on the active session — an agent given one site's link can only access that site's marks, screenshots, and events. Wrong secrets are rate-limited (`429`), ended sessions return `410`, and any request with a browser `Origin` header is rejected (`403`).
 - **Prompt-injection fencing:** all page-derived text (selectors, element text, errors, HTML) is wrapped in `<page>…</page>` tags that cannot be closed from inside.
-- **Screenshot redaction:** `input[type="password"]` fields are automatically pixelated before screenshots are saved.
-- **Local storage, zero telemetry:** items and PNG blobs live in `~/.fastmark` (Windows: `%LOCALAPPDATA%\Fastmark`) as plain atomic files (`items/<id>.json`, `blobs/<name>.png`) and resolved items purge after 30 days. No servers, accounts, or analytics. Disable daily GitHub release checks with `FASTMARK_NO_UPDATE_CHECK=1`. See [store/privacy-policy.md](store/privacy-policy.md).
+- **Screenshot redaction:** `input[type="password"]` fields are automatically pixelated before cropped or full-viewport screenshots are saved.
+- **Local storage, zero telemetry:** items and PNG blobs live in `~/.fastmark` (Windows: `%LOCALAPPDATA%\Fastmark`) as plain atomic files (`items/<id>.json`, `blobs/<name>.png`) and resolved items purge after 30 days. No Fastmark servers, accounts, or analytics. Disable daily GitHub release checks with `FASTMARK_NO_UPDATE_CHECK=1`. See [PRIVACY.md](PRIVACY.md).
 
 ## CLI commands
 

@@ -1,11 +1,17 @@
 # Changelog
 
-## 1.0.0-rc.1
+## 1.0.1
 
-- **Pure-Rust native bridge:** rewrote the bridge in Rust with zero C dependencies and no SQLite database — an in-memory `BTreeMap` backed by atomic `items/<id>.json` files and `blobs/<name>.png`. Release binary is ~2.7 MB with instant startup, native `rustls` DNS-safe tunnel probing, and a lean stateless Streamable HTTP MCP handler.
-- **Anomaly-inspired visual redesign:** retired the legacy Glass/Aero style, `backdrop-filter` blur, glossy bead icons, and runtime DOM contrast sampling. Replaced with crisp opaque neutral dark/light architectural surfaces, `0.5px` hairlines, sculpted multi-stop shadows, WCAG/CVD-tested three-material status roles, calm steel-blue accent, geometric Fastmark icons and SVG wordmark, and GPU-composited pin positioning (`translate3d`).
-- **Chrome Web Store v1 kit:** added `npm run build:cws` (omits `key` for store uploads), `store/` (`listing.md`, `privacy-policy.md`, `permissions.json`), and automated Chrome Web Store API v2 submission (`.github/release/publish-cws.sh`) on stable release tags.
-- **Release-candidate CI & local DX:** CI now runs on `v*-rc.*` tags and manual dispatch; added `npm run preview:ui` live HMR sandbox, `npm run dev` extension watcher, and one-command `scripts/dev.ps1` / `scripts/dev.sh` Chrome dev launchers.
+- **One-click `Update now` button:** Side Panel update banner now triggers `fastmark update` in the background via native messaging (`app.update`).
+- **Clean Windows self-deleting uninstall:** fixed `fastmark uninstall` on Windows so both `fastmark.exe` and the entire `%LOCALAPPDATA%\Fastmark` directory are completely removed with zero leftovers, backed by a cross-platform integration test (`bridge/tests/uninstall.rs`).
+
+## 1.0.0
+
+- **Pure-Rust native bridge:** rewrote the bridge in Rust (~2.7 MB static binary, zero C deps, no SQLite) backed by atomic `items/<id>.json` files and `blobs/<name>.png`. Includes Windows Job Object child cleanup (`KILL_ON_JOB_CLOSE`) and authoritative-NS DNS probing to avoid `1.1.1.1` negative-cache poisoning.
+- **Native Side Panel & Anomaly-inspired UI:** migrated the review window and compact 1-row viewport bar into Chrome/Edge's native `chrome.sidePanel` (immune to narrow mobile viewport emulation), with connected timeline threads, primary-highlighted recommended choices, numbered click-to-focus marks, delete support on unresolved marks, icon-only drawing toolbar, and full-window first-install onboarding. Single global toggle shortcut `Alt+Shift+M`.
+- **Persistent sessions, per-site secrets, and 3 connection modes:** share one long-lived tunnel across sites (60-minute default idle, configurable 2–480 min) with unique, revocable 32-byte secrets per origin. Choose **Local** (`127.0.0.1`), **Remote** (Cloudflare quick tunnel or built-in `localhost.run` SSH fallback), or **Custom** (Tailscale, Cloudflare Named Tunnel, SSH, etc.) with live switching.
+- **Agent-friendly HTTP + optional MCP API:** added `GET items` JSON list, element `rect` and page `doc`/`scroll` overflow metrics in `?detail=full`, password-redacted `viewport.png` alongside `crop.png`, and a concise one-screen Markdown index.
+- **Chrome Web Store v1 kit:** `npm run build:cws` (omits `key` for store upload), `PRIVACY.md`, multi-ID native messaging registration, and automated Chrome Web Store API v2 submission (`.github/release/publish-cws.sh`).
 
 ## 0.1.2
 
