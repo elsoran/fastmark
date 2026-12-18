@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { fit, markIn, toPixels } from "../src/background/capture";
 import { cropRect } from "../src/content/evidence";
 
+const at = (el: Element, left: number, top: number, width: number, height: number) => {
+  el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} });
+};
+
 describe("screenshot geometry", () => {
   it("pads targets by 24px and clamps to the viewport", () => {
     expect(cropRect({ x: 100, y: 100, width: 50, height: 20 }, null, 1000, 800)).toEqual({ x: 76, y: 76, width: 98, height: 68 });
@@ -74,8 +78,6 @@ describe("screenshot with the overlay root", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = host.attachShadow({ mode: "open" });
-    const at = (el: Element, left: number, top: number, width: number, height: number) =>
-      (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect);
     const toolbar = document.createElement("div");
     const pins = document.createElement("div");
     const pin = document.createElement("button");

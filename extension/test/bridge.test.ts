@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { Bridge, type PortLike } from "../src/background/bridge";
-import type { Envelope } from "../src/shared/protocol";
+import type { Item } from "../src/shared/item";
 
 class FakePort implements PortLike {
-  sent: Envelope[] = [];
+  sent: unknown[] = [];
   private msg: ((m: unknown) => void)[] = [];
   private disc: (() => void)[] = [];
   disconnected = false;
   postMessage(m: unknown) {
-    this.sent.push(m as Envelope);
+    this.sent.push(m);
   }
   disconnect() {
     this.disconnected = true;
@@ -24,6 +24,24 @@ class FakePort implements PortLike {
 }
 
 const hello = { version: "t", settings: { idleMinutes: 10, allowQuestions: true, localOnly: false, retentionDays: 30 } };
+
+const item: Item = {
+  id: "I",
+  kind: "comment",
+  status: "sent",
+  comment: "Fix it",
+  site: "https://example.test",
+  url: "https://example.test/",
+  title: "Example",
+  viewport: { width: 1280, height: 800, dpr: 1, zoom: 1, emulated: false, mobile: false, colorScheme: "light" },
+  targets: [],
+  anchor: { selector: "body", docPoint: { x: 0, y: 0 } },
+  screenshots: [],
+  errors: [],
+  thread: [],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
 
 function setup(lastError?: string) {
   const port = new FakePort();
@@ -46,12 +64,12 @@ describe("Bridge", () => {
     expect(b.connected).toBe(true);
     port.emit({ v: 1, type: "session.state", payload: { sessionId: "s", link: "https://x/s/y/", prompt: "p", tunnel: "up", localOnly: false, agentConnected: false, ended: false } });
     expect(b.session?.link).toBe("https://x/s/y/");
-    port.emit({ v: 1, type: "item.update", payload: { id: "I" } });
-    expect(events.items).toEqual([{ id: "I" }]);
+    port.emit({ v: 1, type: "item.update", payload: item });
+    expect(events.items).toEqual([item]);
     const p = b.request("item.send", { ids: ["I"] });
     port.emit({ v: 1, type: "item.send", id: "r2", payload: { ok: true, sent: ["I"] } });
     expect(await p).toEqual({ ok: true, sent: ["I"] });
-    port.emit({ v: 2, type: "item.update", payload: { id: "ignored" } });
+    port.emit({ v: 2, type: "item.update", payload: { ...item, id: "ignored" } });
     expect(events.items).toHaveLength(1);
   });
 

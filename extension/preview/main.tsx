@@ -65,6 +65,12 @@ const PRESETS = [
 ] as const;
 
 type MenuView = "menu" | "site" | "shortcuts" | "settings";
+const FILTER_TABS: [string, string, number][] = [
+  ["open", "Open", 0],
+  ["needs", "Needs answer", 1],
+  ["resolved", "Resolved", 0],
+  ["all", "All", 0],
+];
 const VIEW_TITLE: Record<MenuView, string> = {
   menu: "Menu",
   site: "This site",
@@ -112,19 +118,19 @@ function MenuBody({ view, go, dark, setDark }: { view: MenuView; go: (v: MenuVie
     return (
       <section class="card page">
         <label class="opt check">
-          <input type="checkbox" checked={alwaysOn} onChange={(e) => setAlwaysOn((e.target as HTMLInputElement).checked)} />
+          <input type="checkbox" checked={alwaysOn} onChange={(e) => setAlwaysOn(e.currentTarget.checked)} />
           Always on for this site
         </label>
         <label class="opt check">
-          <input type="checkbox" checked={shots} onChange={(e) => setShots((e.target as HTMLInputElement).checked)} />
+          <input type="checkbox" checked={shots} onChange={(e) => setShots(e.currentTarget.checked)} />
           Screenshots
         </label>
         <label class="opt check">
-          <input type="checkbox" checked={errors} onChange={(e) => setErrors((e.target as HTMLInputElement).checked)} />
+          <input type="checkbox" checked={errors} onChange={(e) => setErrors(e.currentTarget.checked)} />
           Capture browser errors
         </label>
         <label class="opt check">
-          <input type="checkbox" checked={passKeys} onChange={(e) => setPassKeys((e.target as HTMLInputElement).checked)} />
+          <input type="checkbox" checked={passKeys} onChange={(e) => setPassKeys(e.currentTarget.checked)} />
           Pass single keys to the page in Mouse mode
         </label>
       </section>
@@ -149,23 +155,23 @@ function MenuBody({ view, go, dark, setDark }: { view: MenuView; go: (v: MenuVie
   return (
     <section class="card page">
       <label class="opt check">
-        <input type="checkbox" checked={allowQ} onChange={(e) => setAllowQ((e.target as HTMLInputElement).checked)} />
+        <input type="checkbox" checked={allowQ} onChange={(e) => setAllowQ(e.currentTarget.checked)} />
         Agents may ask questions
       </label>
       <label class="opt check">
-        <input type="checkbox" checked={notifyQ} onChange={(e) => setNotifyQ((e.target as HTMLInputElement).checked)} />
+        <input type="checkbox" checked={notifyQ} onChange={(e) => setNotifyQ(e.currentTarget.checked)} />
         Desktop notification for questions
       </label>
       <label class="opt check">
-        <input type="checkbox" checked={copyStart} onChange={(e) => setCopyStart((e.target as HTMLInputElement).checked)} />
+        <input type="checkbox" checked={copyStart} onChange={(e) => setCopyStart(e.currentTarget.checked)} />
         Copy agent prompt on session start
       </label>
       <label class="opt check">
-        <input type="checkbox" checked={shots} onChange={(e) => setShots((e.target as HTMLInputElement).checked)} />
+        <input type="checkbox" checked={shots} onChange={(e) => setShots(e.currentTarget.checked)} />
         Screenshots
       </label>
       <label class="opt check">
-        <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly((e.target as HTMLInputElement).checked)} />
+        <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly(e.currentTarget.checked)} />
         Local only (no tunnel; applies next session)
       </label>
       <div class="opt">
@@ -302,7 +308,7 @@ function Showcase() {
                 class="field"
                 rows={2}
                 defaultValue="Tighten horizontal padding to 12px and align with the secondary button."
-                onInput={(e) => autoSize(e.currentTarget as HTMLTextAreaElement)}
+                onInput={(e) => autoSize(e.currentTarget)}
               />
               <div class="row end">
                 <button class="btn">
@@ -414,7 +420,7 @@ function Showcase() {
                           aria-label="Width"
                           value={width ?? 1440}
                           onInput={(e) => {
-                            const n = Number((e.currentTarget as HTMLInputElement).value);
+                            const n = Number(e.currentTarget.value);
                             if (Number.isFinite(n) && n >= 200) setWidth(n);
                           }}
                         />
@@ -435,15 +441,10 @@ function Showcase() {
                   ) : (
                     <>
                       <div class="tabs" role="tablist">
-                        {[
-                          ["open", "Open", 0],
-                          ["needs", "Needs answer", 1],
-                          ["resolved", "Resolved", 0],
-                          ["all", "All", 0],
-                        ].map(([id, label, count]) => (
-                          <button key={id} class="tab" role="tab" aria-pressed={filter === id} onClick={() => setFilter(id as string)}>
+                        {FILTER_TABS.map(([id, label, count]) => (
+                          <button key={id} class="tab" role="tab" aria-pressed={filter === id} onClick={() => setFilter(id)}>
                             {label}
-                            {(count as number) > 0 && <span class="tab-count">{count}</span>}
+                            {count > 0 && <span class="tab-count">{count}</span>}
                           </button>
                         ))}
                       </div>
@@ -491,7 +492,7 @@ function Showcase() {
                                   class="field"
                                   rows={1}
                                   placeholder="Or type a reply…"
-                                  onInput={(e) => autoSize(e.currentTarget as HTMLTextAreaElement)}
+                                  onInput={(e) => autoSize(e.currentTarget)}
                                 />
                               </div>
                             </div>

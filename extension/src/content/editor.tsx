@@ -67,7 +67,7 @@ export function EditorBox(p: EditorProps) {
         rows={2}
         placeholder={p.placeholder}
         onInput={(e) => {
-          const el = e.target as HTMLTextAreaElement;
+          const el = e.currentTarget;
           autoSize(el);
           p.onInput?.(el.value);
         }}
@@ -80,7 +80,7 @@ export function EditorBox(p: EditorProps) {
           rows={1}
           aria-label={p.note.label}
           placeholder={p.note.placeholder}
-          onInput={(e) => autoSize(e.target as HTMLTextAreaElement)}
+          onInput={(e) => autoSize(e.currentTarget)}
         />
       )}
       {p.error && (

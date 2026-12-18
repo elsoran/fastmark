@@ -1,29 +1,38 @@
 // Keyboard rules (see ARCHITECTURE.md): pure helpers so they can be unit-tested.
 
-export type Action =
-  | "mouse"
-  | "comment"
-  | "pick"
-  | "draw"
-  | "text"
-  | "send"
-  | "hide"
-  | "help"
-  | "passthrough"
-  | "viewportRestore"
-  | "narrow10"
-  | "widen10"
-  | "narrow100"
-  | "widen100"
-  | "swap"
-  | "exactWidth"
-  | "preset1"
-  | "preset2"
-  | "preset3"
-  | "preset4"
-  | "preset5"
-  | "preset6"
-  | "escape";
+export const ACTIONS = [
+  "mouse",
+  "comment",
+  "pick",
+  "draw",
+  "text",
+  "send",
+  "hide",
+  "help",
+  "passthrough",
+  "viewportRestore",
+  "narrow10",
+  "widen10",
+  "narrow100",
+  "widen100",
+  "swap",
+  "exactWidth",
+  "preset1",
+  "preset2",
+  "preset3",
+  "preset4",
+  "preset5",
+  "preset6",
+  "escape",
+] as const;
+
+export type Action = (typeof ACTIONS)[number];
+
+const PRESET_ACTIONS: readonly Action[] = ["preset1", "preset2", "preset3", "preset4", "preset5", "preset6"];
+
+function isAction(value: string): value is Action {
+  return ACTIONS.some((action) => action === value);
+}
 
 export interface KeyLike {
   key: string;
@@ -61,9 +70,9 @@ export function isEditableTarget(path: EventTarget[]): boolean {
 export function buildKeyMap(keys: Record<string, string>): Map<string, Action> {
   const m = new Map<string, Action>();
   for (const [action, key] of Object.entries(keys)) {
-    if (key) m.set(key.length === 1 ? key.toLowerCase() : key, action as Action);
+    if (isAction(action) && key) m.set(key.length === 1 ? key.toLowerCase() : key, action);
   }
-  for (let i = 1; i <= 6; i++) m.set(String(i), `preset${i}` as Action);
+  for (const [i, action] of PRESET_ACTIONS.entries()) m.set(String(i + 1), action);
   m.set("Escape", "escape");
   return m;
 }

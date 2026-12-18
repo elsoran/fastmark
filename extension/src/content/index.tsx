@@ -24,6 +24,10 @@ function sheet(css: string): CSSStyleSheet | null {
   }
 }
 
+function stopEvent(e: Event): void {
+  e.stopPropagation();
+}
+
 class Overlay {
   store = new Store();
   host: HTMLElement;
@@ -80,9 +84,8 @@ class Overlay {
 
   /** Keep page handlers from seeing events that start inside Fastmark UI. */
   private isolateEvents(): void {
-    const stop = (e: Event) => e.stopPropagation();
     for (const t of ["keydown", "keyup", "keypress", "input", "focusin", "focusout", "pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "wheel", "touchstart", "touchend"]) {
-      this.root.addEventListener(t, stop);
+      this.root.addEventListener(t, stopEvent);
     }
   }
 
@@ -112,8 +115,7 @@ class Overlay {
     mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
     // showModal() doesn't always change attributes before paint; also catch focus moving into a dialog.
     const onFocus = (e: FocusEvent) => {
-      const t = e.target as Element | null;
-      if (t && t.closest?.("dialog")) this.show();
+      if (e.target instanceof Element && e.target.closest("dialog")) this.show();
     };
     document.addEventListener("focusin", onFocus, true);
     this.cleanups.push(() => mo.disconnect(), () => document.removeEventListener("focusin", onFocus, true));
@@ -195,7 +197,7 @@ class Overlay {
       }
     };
     for (const ev of ["pointerdown", "keydown", "wheel"]) addEventListener(ev, ping, { capture: true, passive: true });
-    this.cleanups.push(() => ["pointerdown", "keydown", "wheel"].forEach((ev) => removeEventListener(ev, ping, { capture: true } as EventListenerOptions)));
+    this.cleanups.push(() => ["pointerdown", "keydown", "wheel"].forEach((ev) => removeEventListener(ev, ping, { capture: true })));
   }
 
   toast(text: string): void {
@@ -279,6 +281,10 @@ class Overlay {
   }
 }
 
+function startOverlay(): void {
+  new Overlay().mount();
+}
+
 async function boot(): Promise<void> {
   if (window.__fastmark) return;
   window.__fastmark = true;
@@ -287,9 +293,8 @@ async function boot(): Promise<void> {
     window.__fastmark = false;
     return;
   }
-  const start = () => new Overlay().mount();
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
-  else start();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startOverlay, { once: true });
+  else startOverlay();
 }
 
 void boot();

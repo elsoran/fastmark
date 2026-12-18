@@ -202,6 +202,8 @@ Native messaging, length-prefixed UTF-8 JSON (`{v: 1, type, id, payload}`).
 Extension → bridge up to 64 MiB; bridge → extension capped at 1 MiB. Every
 message has a fixture in `protocol/fixtures`, verified by strict contract tests
 in both Rust (`bridge/src/host.rs`) and TypeScript (`extension/test/contract.test.ts`).
+The extension validates incoming bridge payloads, page messages and stored settings
+at runtime; malformed data is ignored or replaced with defaults.
 Logs go to stderr only.
 
 ## Security

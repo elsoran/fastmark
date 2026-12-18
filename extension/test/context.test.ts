@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { accessibleName, elementContext, looksGenerated, looksUtility, selectorFor } from "../src/content/context";
 
+const box = (el: Element, left: number, top: number, width: number, height: number) => {
+  el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} });
+};
+
 describe("selectorFor", () => {
   it("follows the selector priority and stays unique", () => {
     document.body.innerHTML = `
@@ -69,9 +73,6 @@ describe("elementContext", () => {
 });
 
 describe("usefulTarget", () => {
-  const box = (el: Element, left: number, top: number, width: number, height: number) =>
-    (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect);
-
   it("moves a click on a page-sized wrapper to the nearest element inside it", async () => {
     const { usefulTarget } = await import("../src/content/context");
     document.body.innerHTML = `<div id="wrap"><h1 id="title">T</h1><p id="far">P</p><div id="big"></div></div><div id="host"></div>`;
@@ -91,9 +92,6 @@ describe("usefulTarget", () => {
 });
 
 describe("isBackdrop", () => {
-  const box = (el: Element, left: number, top: number, width: number, height: number) =>
-    (el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect);
-
   it("treats an empty full-viewport fixed layer as a backdrop, not a target", async () => {
     const { isBackdrop } = await import("../src/content/context");
     document.body.innerHTML = `<x-mask id="mask" style="position:fixed"></x-mask><div id="shell" style="position:fixed">Text</div><div id="flow"></div><canvas id="c" style="position:fixed"></canvas>`;

@@ -1,5 +1,6 @@
 // Native messaging connection to the bridge. One port is one session.
-import { envelope, HOST_NAME, type Envelope, type MessageType, type Reply, type Requests, type SessionState } from "../shared/protocol";
+import { envelope, HOST_NAME, type Envelope, type Reply, type Requests, type SessionState } from "../shared/protocol";
+import { isEnvelope, isItem, isReply, isSessionState } from "../shared/guards";
 import type { Item } from "../shared/item";
 import type { AppStatus } from "../shared/messages";
 
@@ -48,7 +49,9 @@ export class Bridge {
       return Promise.resolve(false);
     }
     this.port = port;
-    port.onMessage.addListener((m) => this.receive(m as Envelope));
+    port.onMessage.addListener((m) => {
+      if (isEnvelope(m)) this.receive(m);
+    });
     port.onDisconnect.addListener(() => this.disconnected(port));
     this.ready = this.request("hello", hello, 15000).then((r) => {
       if (r.error) {
@@ -88,7 +91,7 @@ export class Bridge {
       }, timeoutMs);
       this.pending.set(id, { resolve, timer });
       try {
-        port.postMessage(envelope(type as MessageType, id, payload));
+        port.postMessage(envelope(type, id, payload));
       } catch (e) {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -103,17 +106,18 @@ export class Bridge {
       const p = this.pending.get(e.id)!;
       this.pending.delete(e.id);
       clearTimeout(p.timer);
-      p.resolve((e.payload ?? {}) as Reply);
+      p.resolve(isReply(e.payload) ? e.payload : {});
       return;
     }
     switch (e.type) {
       case "session.state":
-        this.session = e.payload as SessionState;
+        if (!isSessionState(e.payload)) return;
+        this.session = e.payload;
         this.events.onSession(this.session);
         if (this.session.ended) this.disconnect(this.session.reason);
         break;
       case "item.update":
-        this.events.onItem(e.payload as Item);
+        if (isItem(e.payload)) this.events.onItem(e.payload);
         break;
     }
   }

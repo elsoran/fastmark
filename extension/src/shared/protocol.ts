@@ -4,22 +4,25 @@ import type { Item } from "./item";
 export const HOST_NAME = "dev.fastmark.bridge";
 export const PROTOCOL_VERSION = 1;
 
-export type MessageType =
-  | "hello"
-  | "item.upsert"
-  | "item.delete"
-  | "item.send"
-  | "blob.put"
-  | "item.update"
-  | "thread.append"
-  | "session.state"
-  | "session.local"
-  | "session.tunnel"
-  | "app.update"
-  | "settings.sync"
-  | "site.link"
-  | "site.rotate"
-  | "keepalive";
+export const MESSAGE_TYPES = [
+  "hello",
+  "item.upsert",
+  "item.delete",
+  "item.send",
+  "blob.put",
+  "item.update",
+  "thread.append",
+  "session.state",
+  "session.local",
+  "session.tunnel",
+  "app.update",
+  "settings.sync",
+  "site.link",
+  "site.rotate",
+  "keepalive",
+] as const;
+
+export type MessageType = (typeof MESSAGE_TYPES)[number];
 
 export interface Envelope<T = unknown> {
   v: 1;

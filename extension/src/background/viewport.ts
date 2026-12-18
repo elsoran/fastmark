@@ -2,6 +2,7 @@
 // debugger emulation; the browser window is never resized. Widths wider than
 // the tab are scaled down to fit.
 import type { Action } from "../shared/keys";
+import { isBoolean, isFiniteNumber, isRecord } from "../shared/guards";
 
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 4000;
@@ -107,13 +108,46 @@ export function stateOf(tabId: number | undefined): ViewportState {
 // The service worker can be stopped between ops: keep the emulation state in
 // session storage so the next op knows the tab's own size and current target.
 const KEY = "fm.viewport";
+
+function isStoredInner(value: unknown): value is Inner {
+  return isRecord(value) && isFiniteNumber(value.width) && isFiniteNumber(value.height);
+}
+
+function isStoredEmulation(value: unknown): value is Emulation {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.width) &&
+    isFiniteNumber(value.height) &&
+    isBoolean(value.fixedHeight) &&
+    isBoolean(value.mobile) &&
+    isFiniteNumber(value.dpr) &&
+    isFiniteNumber(value.scale)
+  );
+}
+
 let loaded: Promise<void> | undefined;
 export function ready(): Promise<void> {
   loaded ??= (async () => {
     try {
-      const r = (await chrome.storage.session.get(KEY))[KEY] as { em?: [number, Emulation][]; inner?: [number, Inner][] } | undefined;
-      for (const [k, v] of r?.em ?? []) if (!emulated.has(k)) emulated.set(k, v);
-      for (const [k, v] of r?.inner ?? []) if (!tabInner.has(k)) tabInner.set(k, v);
+      const stored: unknown = (await chrome.storage.session.get(KEY))[KEY];
+      if (isRecord(stored)) {
+        const em: unknown = stored.em;
+        if (Array.isArray(em)) {
+          for (const entry of em) {
+            if (Array.isArray(entry) && entry.length === 2 && isFiniteNumber(entry[0]) && isStoredEmulation(entry[1]) && !emulated.has(entry[0])) {
+              emulated.set(entry[0], entry[1]);
+            }
+          }
+        }
+        const inner: unknown = stored.inner;
+        if (Array.isArray(inner)) {
+          for (const entry of inner) {
+            if (Array.isArray(entry) && entry.length === 2 && isFiniteNumber(entry[0]) && isStoredInner(entry[1]) && !tabInner.has(entry[0])) {
+              tabInner.set(entry[0], entry[1]);
+            }
+          }
+        }
+      }
     } catch {
       /* no session storage (tests) */
     }
@@ -133,8 +167,8 @@ export function isEmulated(tabId: number | undefined): boolean {
   return tabId !== undefined && emulated.has(tabId);
 }
 
-async function send<T = unknown>(tabId: number, method: string, params?: object): Promise<T> {
-  return (await chrome.debugger.sendCommand({ tabId }, method, params)) as T;
+async function send(tabId: number, method: string, params?: object): Promise<unknown> {
+  return chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
 /** Attach unless already attached (cached in memory for sub-50ms drag/resize). */
@@ -209,7 +243,8 @@ export async function stopEmulation(tabId: number): Promise<void> {
 
 /** A screenshot of the emulated viewport (captureVisibleTab would show the whole window). */
 export async function captureEmulated(tabId: number): Promise<string> {
-  const r = await send<{ data: string }>(tabId, "Page.captureScreenshot", { format: "png" });
+  const r = await send(tabId, "Page.captureScreenshot", { format: "png" });
+  if (!isRecord(r) || typeof r.data !== "string") throw new Error("screenshot failed");
   return `data:image/png;base64,${r.data}`;
 }
 

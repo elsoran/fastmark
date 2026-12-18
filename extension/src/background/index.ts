@@ -1,12 +1,13 @@
 // Service worker: owns the bridge connection, the item cache, arming, commands,
 // badges, notifications and clipboard. The open native port keeps it alive.
-import { Bridge, type PortLike } from "./bridge";
-import { capture, type CaptureRequest } from "./capture";
+import { Bridge } from "./bridge";
+import { capture } from "./capture";
 import { ready as viewportReady, setOnDetached, stateOf, stopEmulation, viewportOp } from "./viewport";
+import { isItem, isStringArray } from "../shared/guards";
 import type { Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot, AppStatus } from "../shared/messages";
 import type { SessionState } from "../shared/protocol";
-import { bridgeSettings, errorCaptureOn, withDefaults, type Settings } from "../shared/settings";
+import { bridgeSettings, errorCaptureOn, parseSettings, withDefaults, type Settings } from "../shared/settings";
 
 const VERSION = chrome.runtime.getManifest().version;
 
@@ -24,14 +25,18 @@ let lastArmedSite: string | null = null;
 let active = false;
 
 const settingsReady = chrome.storage.local.get("settings").then((r) => {
-  settings = withDefaults(r.settings as Partial<Settings> | undefined);
+  settings = parseSettings(r.settings);
 });
 const armedReady = chrome.storage.session.get("armed").then((r) => {
-  for (const id of (r.armed as number[] | undefined) ?? []) armed.add(id);
+  const stored: unknown = r.armed;
+  if (!Array.isArray(stored)) return;
+  for (const id of stored) {
+    if (typeof id === "number" && Number.isInteger(id)) armed.add(id);
+  }
 });
 
 const bridge = new Bridge(
-  (name) => chrome.runtime.connectNative(name) as unknown as PortLike,
+  (name) => chrome.runtime.connectNative(name),
   {
     onStatus(s, err) {
       appStatus = s;
@@ -187,6 +192,8 @@ function toggleFastmark(tab: chrome.tabs.Tab): void {
   if (existing || armed.has(tabId)) {
     panelPorts.delete(tabId);
     try {
+      // chrome.runtime.Port.postMessage takes only the message; it is not window.postMessage.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
       existing?.postMessage({ t: "close" } satisfies Broadcast);
     } catch {
       /* port closing */
@@ -281,9 +288,9 @@ async function save(req: Extract<Request, { t: "save" }>): Promise<{ item?: Item
   if (item.status === "draft" && settings.sendMode === "live") item.status = "sent";
   const r = await bridge.request("item.upsert", item);
   if (r.error) return { error: r.error };
-  const saved = r.item as Item;
-  upsertCache(saved);
-  return { item: saved };
+  if (!isItem(r.item)) return { error: "The Fastmark app returned an invalid item" };
+  upsertCache(r.item);
+  return { item: r.item };
 }
 
 async function sendDrafts(site?: string): Promise<{ sent: number; error?: string }> {
@@ -291,7 +298,7 @@ async function sendDrafts(site?: string): Promise<{ sent: number; error?: string
   const ids = itemsFor(site).filter((i) => i.status === "draft").map((i) => i.id);
   if (!ids.length) return { sent: 0 };
   const r = await bridge.request("item.send", { ids });
-  return { sent: ((r.sent as string[] | null) ?? []).length, error: r.error };
+  return { sent: isStringArray(r.sent) ? r.sent.length : 0, error: r.error };
 }
 
 async function setStatus(id: string, status: Item["status"]): Promise<{ error?: string }> {
@@ -300,7 +307,8 @@ async function setStatus(id: string, status: Item["status"]): Promise<{ error?: 
   if (!(await startSession())) return { error: "The Fastmark app is not running" };
   const r = await bridge.request("item.upsert", { ...it, status });
   if (r.error) return { error: r.error };
-  upsertCache(r.item as Item);
+  if (!isItem(r.item)) return { error: "The Fastmark app returned an invalid item" };
+  upsertCache(r.item);
   return {};
 }
 
@@ -333,7 +341,7 @@ function updateBadge(): void {
 
 function notifyQuestion(item: Item): void {
   if (!settings.notifyQuestions) return;
-  const q = [...item.thread].reverse().find((m) => m.kind === "question");
+  const q = item.thread.toReversed().find((m) => m.kind === "question");
   void chrome.notifications?.create(`q-${item.id}`, {
     type: "basic",
     iconUrl: "icons/128.png",
@@ -415,8 +423,10 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "arm" && tab) toggleFastmark(tab);
 });
 
-chrome.runtime.onMessage.addListener((msg: Request & { t: string }, sender, respond) => {
-  if ((msg.t as string) === "offscreen-copy") return false;
+type IncomingMessage = Request | { t: "offscreen-copy"; text?: unknown };
+
+chrome.runtime.onMessage.addListener((msg: IncomingMessage, sender, respond) => {
+  if (msg.t === "offscreen-copy") return false;
   handle(msg, sender).then(respond, (e) => respond({ error: String(e) }));
   return true;
 });
@@ -466,7 +476,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       // Note first, so an agent woken by the status change already sees it.
       if (msg.note?.trim()) {
         const n = await reply(msg.id, msg.note.trim());
-        if ((n as { error?: string }).error) return n;
+        if (n.error) return n;
       }
       return setStatus(msg.id, "reopened");
     }
@@ -549,7 +559,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       if (!(await startSession())) return { error: "The Fastmark app is not running" };
       return bridge.request("site.rotate", { site: msg.site });
     case "capture":
-      return capture(sender.tab, msg.req as CaptureRequest);
+      return capture(sender.tab, msg.req);
     case "zoom":
       return sender.tab?.id !== undefined ? chrome.tabs.getZoom(sender.tab.id) : 1;
     case "viewport": {
@@ -598,19 +608,21 @@ chrome.runtime.onConnect.addListener((port) => {
 // Test seam for e2e builds only (Playwright can't click the toolbar or press
 // browser-level shortcuts). Compiled out of release builds.
 if (__E2E__) {
-  (self as unknown as { fastmarkTest: unknown }).fastmarkTest = {
-    toggleArm: async (tabId: number) => {
-      const tab = await chrome.tabs.get(tabId);
-      await armedReady;
-      if (armed.has(tabId)) await disarm(tabId);
-      else await arm(tab);
+  Object.assign(globalThis, {
+    fastmarkTest: {
+      toggleArm: async (tabId: number) => {
+        const tab = await chrome.tabs.get(tabId);
+        await armedReady;
+        if (armed.has(tabId)) await disarm(tabId);
+        else await arm(tab);
+      },
+      command: async (name: string): Promise<void> => {
+        if (name === "send") await sendDrafts();
+        else if (name === "end-session") endSession();
+      },
+      session: () => bridge.session,
+      settings: (patch: Partial<Settings>) => saveSettings(patch),
+      status: () => appStatus,
     },
-    command: async (name: string) => {
-      if (name === "send") return sendDrafts();
-      if (name === "end-session") return endSession();
-    },
-    session: () => bridge.session,
-    settings: (patch: Partial<Settings>) => saveSettings(patch),
-    status: () => appStatus,
-  };
+  });
 }

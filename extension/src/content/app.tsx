@@ -30,7 +30,7 @@ const MODES: { mode: Mode; label: string; key: string; icon: string }[] = [
 export function pagePins(items: Item[], href: string): { item: Item; n: number }[] {
   return items
     .filter((i) => i.status !== "accepted" && samePage(i.url, href))
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
+    .toSorted((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
     .map((item, idx) => ({ item, n: idx + 1 }));
 }
 
@@ -60,7 +60,7 @@ function useTick(store: Store, items: Item[]): number {
   // Re-render pins on scroll/resize (rAF-throttled) and when anchored elements resize.
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (items.length === 0) return;
+    if (items.length === 0) return undefined;
     let raf = 0;
     const bump = () => {
       if (raf) return;
@@ -77,7 +77,7 @@ function useTick(store: Store, items: Item[]): number {
       if (el) ro.observe(el);
     }
     return () => {
-      removeEventListener("scroll", bump, { capture: true } as EventListenerOptions);
+      removeEventListener("scroll", bump, { capture: true });
       removeEventListener("resize", bump);
       ro.disconnect();
       cancelAnimationFrame(raf);
@@ -246,6 +246,7 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
     return res?.error ?? "Fastmark couldn't save this item";
   }
   store.set((st) => ({ items: upsert(st.items, res.item!) }));
+  return undefined;
 }
 
 export function upsert(items: Item[], it: Item): Item[] {
@@ -511,7 +512,7 @@ function ResizeHandle({ store }: { store: Store }) {
       style={{ left: `${innerWidth - 7}px` }}
       onPointerDown={(e) => {
         e.preventDefault();
-        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = { busy: false, next: null };
       }}
       onPointerMove={(e) => {

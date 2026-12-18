@@ -10,18 +10,13 @@
     "typescript/no-base-to-string": "warn",
     "typescript/no-floating-promises": "warn",
     "typescript/no-misused-spread": "warn",
-
-    // Suspicious rules that are noisy in type-aware mode or don't fit this codebase.
-    "typescript/no-unsafe-type-assertion": "off",
-    "typescript/no-unnecessary-type-assertion": "off",
-    "typescript/no-unnecessary-type-conversion": "off",
-    "typescript/consistent-return": "off",
-    "no-underscore-dangle": "off",
-    "no-shadow": "off",
-    "unicorn/consistent-function-scoping": "off",
-    "unicorn/no-array-sort": "off",
-    "unicorn/no-array-reverse": "off",
-    "unicorn/require-post-message-target-origin": "off"
+    // Page-world markers intentionally use a double underscore to avoid collisions.
+    "eslint/no-underscore-dangle": [
+      "warn",
+      {
+        "allow": ["__fastmark", "__fastmarkErrors"]
+      }
+    ]
   },
   "ignorePatterns": [
     "**/node_modules",
