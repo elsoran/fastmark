@@ -1,5 +1,4 @@
-# Exclude automation accounts from automatically generated release notes
-# (both "What's Changed" and "New Contributors").
+# Exclude dependency automation PRs from the generated "What's Changed" list.
 changelog:
   exclude:
     authors:
