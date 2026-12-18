@@ -48,7 +48,7 @@ cargo build --release --bin fastmark
 # Extension
 cd extension
 npm ci
-npm run typecheck && npm test && npm run build && npm run build:cws
+npm run lint && npm run typecheck && npm test && npm run build && npm run build:cws
 
 # End to end (needs Chrome for Testing; set CHROME to its binary)
 cd e2e

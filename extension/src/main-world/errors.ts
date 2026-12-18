@@ -76,7 +76,10 @@ if (!w[KEY]) {
     }
   };
 
+  // Extracted unbound so they can be invoked with the intercepted XHR instance.
+  // oxlint-disable-next-line typescript/unbound-method
   const open = XMLHttpRequest.prototype.open;
+  // oxlint-disable-next-line typescript/unbound-method
   const send = XMLHttpRequest.prototype.send;
   const meta = new WeakMap<XMLHttpRequest, { method: string; url: string }>();
   XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {

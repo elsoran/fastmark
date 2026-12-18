@@ -172,7 +172,7 @@ function Composer({ store }: { store: Store }) {
       ...(d.kind === "pick" ? { pick: { el: null, extra: [] } } : {}),
       ...(d.kind === "draw" ? { draw: st.draw } : {}),
     }));
-    store.track(
+    void store.track(
       saveDraft(store, d, comment).then((error) => {
         if (error) store.toast(error);
       }),
@@ -309,7 +309,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
                     <button
                       class={`btn${ci === recIdx ? " primary" : ""}`}
                       onClick={() => {
-                        rpc({ t: "reply", id: item.id, body: c });
+                        void rpc({ t: "reply", id: item.id, body: c });
                         close();
                       }}
                     >
@@ -502,7 +502,7 @@ function ResizeHandle({ store }: { store: Store }) {
     d.busy = true;
     await viewport(store, { kind: "drag", width, inner: { width: innerWidth, height: innerHeight } });
     d.busy = false;
-    push();
+    void push();
   };
   return (
     <div
@@ -517,7 +517,7 @@ function ResizeHandle({ store }: { store: Store }) {
       onPointerMove={(e) => {
         if (!drag.current) return;
         drag.current.next = Math.round(e.clientX + 4);
-        push();
+        void push();
       }}
       onPointerUp={() => {
         drag.current = null;
@@ -527,7 +527,7 @@ function ResizeHandle({ store }: { store: Store }) {
 }
 
 export async function sendAll(store: Store): Promise<void> {
-  await Promise.allSettled([...store.saving]);
+  await Promise.allSettled(store.saving);
   const r = await rpc<{ sent: number; error?: string }>({ t: "send" });
   store.toast(r?.error ?? (r?.sent ? `Sent ${r.sent} item${r.sent === 1 ? "" : "s"}` : "No drafts to send"));
 }

@@ -63,10 +63,10 @@ class Overlay {
     this.listen();
     this.store.subscribe(() => this.sync());
     listenForErrors();
-    rpc<number>({ t: "zoom" }).then((z) => setZoom(z));
-    rpc<ViewportState>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
-    rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
-    rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
+    void rpc<number>({ t: "zoom" }).then((z) => setZoom(z));
+    void rpc<ViewportState>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
+    void rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
+    void rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
   }
 
   show(): void {
@@ -251,7 +251,7 @@ class Overlay {
         setMode(action);
         break;
       case "send":
-        sendAll(this.store);
+        void sendAll(this.store);
         break;
       case "hide":
         this.store.set({ hidden: !st.hidden });
@@ -267,7 +267,7 @@ class Overlay {
         rpc({ t: "focusWidth" }).catch(() => {});
         break;
       default:
-        viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });
+        void viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });
     }
   }
 
@@ -292,4 +292,4 @@ async function boot(): Promise<void> {
   else start();
 }
 
-boot();
+void boot();

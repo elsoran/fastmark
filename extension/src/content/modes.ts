@@ -411,7 +411,7 @@ class TextEdits {
       if (this.attach(a.item)) continue;
       // The page changed this text some other way: mark the edit stale.
       const item: Item = { ...a.item, textEdit: { ...te, stale: true } };
-      rpc<{ item?: Item; error?: string }>({ t: "save", item, screenshots: [] }).then((r) => {
+      void rpc<{ item?: Item; error?: string }>({ t: "save", item, screenshots: [] }).then((r) => {
         if (r?.item) this.store.set((st) => ({ items: upsert(st.items, r.item!) }));
       });
     }

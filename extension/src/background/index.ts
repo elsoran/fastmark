@@ -97,7 +97,7 @@ function onSession(state: SessionState | null): void {
     const promptText = (lastArmedSite && state.sites?.[lastArmedSite]?.prompt) || state.prompt;
     lastPromptSession = state.sessionId;
     if (settings.copyPromptOnStart) {
-      copyText(promptText).then((ok) => {
+      void copyText(promptText).then((ok) => {
         broadcast({ t: "toast", text: ok ? "Agent prompt copied" : "Session ready" });
       });
     }
@@ -116,7 +116,7 @@ function endSession(): void {
 // Keepalive: tells the bridge whether the reviewer was active since last time.
 setInterval(() => {
   if (!bridge.connected) return;
-  bridge.request("keepalive", { active });
+  void bridge.request("keepalive", { active });
   active = false;
 }, 20000);
 
@@ -141,7 +141,7 @@ async function arm(tab: chrome.tabs.Tab): Promise<void> {
   if (tab.id === undefined) return;
   const origin = originOf(tab.url);
   if (!origin) {
-    chrome.notifications?.create({ type: "basic", iconUrl: "icons/128.png", title: "Fastmark", message: "Fastmark works on http and https pages." });
+    void chrome.notifications?.create({ type: "basic", iconUrl: "icons/128.png", title: "Fastmark", message: "Fastmark works on http and https pages." });
     return;
   }
   await settingsReady;
@@ -173,7 +173,7 @@ setOnDetached((tabId) => {
 });
 
 async function disarm(tabId: number): Promise<void> {
-  stopEmulation(tabId);
+  void stopEmulation(tabId);
   chrome.tabs.sendMessage(tabId, { t: "disarm" } satisfies Broadcast).catch(() => {});
   armed.delete(tabId);
   await persistArmed();
@@ -203,7 +203,7 @@ function toggleFastmark(tab: chrome.tabs.Tab): void {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   panelPorts.delete(tabId);
-  if (armed.delete(tabId)) persistArmed();
+  if (armed.delete(tabId)) void persistArmed();
 });
 
 // After a reload or same-tab navigation, re-arm if we still may inject.
@@ -215,7 +215,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   const origin = originOf(tab.url);
   if (!origin) {
     armed.delete(tabId);
-    persistArmed();
+    void persistArmed();
     return;
   }
   if (settings.sites[origin]?.alwaysOn) return; // registered scripts handle it
@@ -257,7 +257,7 @@ async function saveSettings(patch: Partial<Settings>): Promise<void> {
   await settingsReady;
   settings = withDefaults({ ...settings, ...patch });
   await chrome.storage.local.set({ settings });
-  if (bridge.connected) bridge.request("settings.sync", bridgeSettings(settings));
+  if (bridge.connected) void bridge.request("settings.sync", bridgeSettings(settings));
   broadcastState();
 }
 
@@ -327,14 +327,14 @@ async function reply(id: string, body: string): Promise<{ error?: string }> {
 
 function updateBadge(): void {
   const n = [...items.values()].filter((i) => i.status === "needs_input").length;
-  chrome.action.setBadgeBackgroundColor({ color: "#8b5cf6" });
-  chrome.action.setBadgeText({ text: n ? String(n) : "" });
+  void chrome.action.setBadgeBackgroundColor({ color: "#8b5cf6" });
+  void chrome.action.setBadgeText({ text: n ? String(n) : "" });
 }
 
 function notifyQuestion(item: Item): void {
   if (!settings.notifyQuestions) return;
   const q = [...item.thread].reverse().find((m) => m.kind === "question");
-  chrome.notifications?.create(`q-${item.id}`, {
+  void chrome.notifications?.create(`q-${item.id}`, {
     type: "basic",
     iconUrl: "icons/128.png",
     title: "Your agent has a question",
@@ -403,7 +403,7 @@ async function copyText(text: string): Promise<boolean> {
 // ---------- entry points ----------
 
 chrome.runtime.onInstalled.addListener((d) => {
-  if (d.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/index.html") });
+  if (d.reason === "install") void chrome.tabs.create({ url: chrome.runtime.getURL("welcome/index.html") });
 });
 
 // One toggle (toolbar icon or Alt+Shift+M): opens or closes Fastmark + Side Panel together.
@@ -442,7 +442,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
           lastArmedSite = origin;
           void ensureSiteLink(origin);
         } else {
-          startSession();
+          void startSession();
         }
       }
       return { arm: on };
@@ -578,7 +578,7 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
 // Native Side Panel connects as "panel:<tabId>" (or "panel" when opened as a standalone tab).
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === "panel" || port.name.startsWith("panel:")) {
-    startSession();
+    void startSession();
     port.postMessage({ t: "state", snapshot: snapshot() } satisfies Broadcast);
     if (port.name.startsWith("panel:")) {
       const tabId = Number(port.name.slice(6));
