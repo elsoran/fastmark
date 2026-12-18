@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+- **Local discovery (`fastmark status --json`):** added machine-readable session status (active flag, local loopback links, per-site secrets, open counts, and connection state) for local agent integrations.
+- **OpenCode V2 plugin (`plugins/opencode/`):** new `opencode-fastmark` plugin with auto-discovery, multi-site disambiguation, native screenshot attachments (`crop.png` / `viewport.png`), background live watcher, and full `fastmark_*` tool suite.
+- **Polished Welcome screen:** updated shortcut from stale `Alt+Shift+G` to `Alt+Shift+M` (`Option+Shift+M` on macOS) with a prominent toggle banner and quick-key reference grid.
+- **Tighter dev & release workflow:** separated extension build outputs (`dist/`, `dist-cws/`, `dist-dev/`, `dist-e2e/`), added `--prod` / `-Prod` mode to `scripts/dev.*` with automatic Windows registry/env restoration, added Windows signed-installer test (`install/test-install.ps1`), and wired the OpenCode plugin and Windows installer tests into CI.
+- **Reopened timeline card status:** reopened cards now display their live status pill cleanly in the Side Panel.
+
 ## 1.0.1
 
 - **One-click `Update now` button:** Side Panel update banner now triggers `fastmark update` in the background via native messaging (`app.update`).

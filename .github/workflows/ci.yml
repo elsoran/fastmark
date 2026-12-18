@@ -48,10 +48,15 @@ jobs:
         run: cargo test --all-targets
       - name: build
         run: cargo build --release --bin fastmark
-      - name: install script
+      - name: install script (Unix)
         if: runner.os != 'Windows'
         working-directory: .
         run: install/test-install.sh "bridge/target/release/fastmark"
+      - name: install script (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: .
+        run: ./install/test-install.ps1 bridge/target/release/fastmark.exe
 
   extension:
     timeout-minutes: 10
@@ -72,6 +77,25 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:cws
+
+  opencode-plugin:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugins/opencode
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: plugins/opencode/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm pack --dry-run
 
   e2e:
     needs: [bridge, extension]

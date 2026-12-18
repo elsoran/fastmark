@@ -32,8 +32,9 @@ custom tunnel, or a local-only link.
 | `extension/preview` | Live Vite HMR UI sandbox (`npm run preview:ui`). |
 | `protocol/fixtures` | One JSON file per extension ⇄ bridge message. |
 | `e2e/` | Playwright end-to-end tests with Chrome for Testing and the Rust bridge. |
-| `install/` | `install.sh`, `install.ps1`, pinned `cloudflared` version. |
-| `scripts/` | `dev.ps1` and `dev.sh` one-command local dev launchers. |
+| `install/` | `install.sh`, `install.ps1`, installer tests, pinned `cloudflared` version. |
+| `scripts/` | `dev.ps1` and `dev.sh` one-command local dev/prod-build launchers. |
+| `plugins/opencode/` | OpenCode V2 plugin (`fastmark_*` tools, local discovery, live watcher). |
 
 ## Local checks
 
@@ -59,7 +60,11 @@ npx playwright test
 ## Fast local iteration
 
 - `cd extension && npm run preview:ui` — live HMR sandbox of overlay, pins, editor, viewport bar, and panel in dark/light mode.
-- `./scripts/dev.sh` or `.\scripts\dev.ps1` — builds Rust bridge + `tunnelstub`, watches `extension/src`, registers native messaging in a temp Chrome profile with `FASTMARK_TUNNEL_STUB=1`, and opens Chrome on the test fixture page.
+- `./scripts/dev.sh` or `.\scripts\dev.ps1` — builds the debug Rust bridge + `tunnelstub`, watches `extension/src` into `extension/dist-dev`, registers native messaging in a throwaway Chrome profile with `FASTMARK_TUNNEL_STUB=1`, and opens Chrome on the test fixture page. Existing browser registration and env vars are restored on exit.
+- `./scripts/dev.sh --prod` or `.\scripts\dev.ps1 -Prod` — same throwaway Chrome flow with release builds (`cargo build --release --bins`, `extension/dist`), no watcher. Use this to test production artifacts without installing.
+- `cd plugins/opencode && npm run dev` — watch-builds the OpenCode plugin `dist/`. Point the global OpenCode `plugins` config at `file:///.../plugins/opencode`; pass plugin options `bin` and `home` to target the dev bridge (`bridge/target/debug/fastmark`, `%TEMP%/fastmark-dev/home`).
+- Extension outputs are separate: `dist/` (release unpacked), `dist-cws/` (store), `dist-dev/` (dev/watch), `dist-e2e/` (Playwright). Dev and e2e builds never overwrite release output.
+- Installer/signature tests: `install/test-install.sh <release-binary>` (Unix) and `install/test-install.ps1 <release-binary>` (Windows).
 
 ## Rules
 
