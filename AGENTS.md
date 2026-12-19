@@ -49,7 +49,7 @@ cargo build --release --bin fastmark
 # Extension
 cd extension
 npm ci
-npm run lint && npm run typecheck && npm test && npm run build && npm run build:cws
+npm run lint && npm run typecheck && npm test && npm run build && npm run build:cws && npm run build:crx
 
 # End to end (needs Chrome for Testing; set CHROME to its binary)
 cd e2e
@@ -63,7 +63,8 @@ npx playwright test
 - `./scripts/dev.sh` or `.\scripts\dev.ps1` — builds the debug Rust bridge + `tunnelstub`, watches `extension/src` into `extension/dist-dev`, registers native messaging in a throwaway Chrome profile with `FASTMARK_TUNNEL_STUB=1`, and opens Chrome on the test fixture page. Existing browser registration and env vars are restored on exit.
 - `./scripts/dev.sh --prod` or `.\scripts\dev.ps1 -Prod` — same throwaway Chrome flow with release builds (`cargo build --release --bins`, `extension/dist`), no watcher. Use this to test production artifacts without installing.
 - `cd plugins/opencode && npm run dev` — watch-builds the OpenCode plugin `dist/`. Point the global OpenCode `plugins` config at `file:///.../plugins/opencode`; pass plugin options `bin` and `home` to target the dev bridge (`bridge/target/debug/fastmark`, `%TEMP%/fastmark-dev/home`).
-- Extension outputs are separate: `dist/` (release unpacked), `dist-cws/` (store), `dist-dev/` (dev/watch), `dist-e2e/` (Playwright). Dev and e2e builds never overwrite release output.
+- Extension outputs are separate: `dist/` (release unpacked), `dist-cws/` (store), `dist-crx/` (self-hosted CRX build), `dist-crx-pkg/` (`pack:crx` signed `.crx` + `update.xml`), `dist-cws-pkg/` (`pack:cws-crx` signed store CRX for Verified CRX Uploads), `dist-dev/` (dev/watch), `dist-e2e/` (Playwright). Dev and e2e builds never overwrite release output.
+- `npm run pack:crx` and `npm run pack:cws-crx` need the CRX signing key via `CRX_PRIVATE_KEY_FILE` / `--key-file` locally or `CRX_PRIVATE_KEY` in CI; its public key is pinned in `extension/manifest-key.txt`. Never commit the private key.
 - Installer/signature tests: `install/test-install.sh <release-binary>` (Unix) and `install/test-install.ps1 <release-binary>` (Windows).
 
 ## Rules

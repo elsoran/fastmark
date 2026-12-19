@@ -1063,10 +1063,10 @@ mod tests {
 
     #[test]
     fn origin_check_works() {
-        let allowed = vec!["chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/".to_owned()];
+        let allowed = vec!["chrome-extension://blcknldghciojbeecjpdpllheeghleoi/".to_owned()];
         assert!(
             check_origin(
-                "chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/",
+                "chrome-extension://blcknldghciojbeecjpdpllheeghleoi/",
                 &allowed
             )
             .is_ok()

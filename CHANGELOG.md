@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- **OpenCode `/fastmark` slash command:** the `opencode-fastmark` plugin registers a native command that connects directly to the active Fastmark session, accepts a local origin or remote URL/handoff prompt, hands open items to the current session, and feeds live mark updates through synthetic messages.
+- **Self-hosted CRX3 builds and update feed:** added `build:crx`, `pack:crx`, a pinned RSA CRX signing key (`blcknldghciojbeecjpdpllheeghleoi`), a stable `update_url` feed, signed release `.crx` artifacts, and installer/native-messaging support for the new CRX/unpacked ID alongside the legacy unpacked and Chrome Web Store IDs.
+- **Automated Chrome Web Store publishing:** stable `v*` releases authenticate with a Google service account and upload a signed CRX3 package with the raw-CRX headers required by Verified CRX Uploads before submitting for review; prerelease tags remain development/GitHub-prerelease builds only.
+- **Release integrity:** `update.xml` and both CRX packages are included in the signed `SHA256SUMS`, CRX packaging refuses to sign with a key that does not match `manifest-key.txt`, and new packaging tests cover both self-hosted and store CRX builds.
+
 ## 1.0.2
 
 - **Local discovery (`fastmark status --json`):** added machine-readable session status (active flag, local loopback links, per-site secrets, open counts, and connection state) for local agent integrations.

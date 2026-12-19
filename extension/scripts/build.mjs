@@ -3,6 +3,7 @@
 // separate so dev/e2e builds never overwrite a release build:
 //   dist/       release unpacked build (pinned manifest key)
 //   dist-cws/   release Chrome Web Store build (--cws, omits manifest key)
+//   dist-crx/   release self-hosted CRX build (--crx, pinned key + update_url)
 //   dist-dev/   development/watch build (--dev, --watch; open shadow root)
 //   dist-e2e/   Playwright build (--e2e; open shadow root, all-urls permission)
 import { build } from "vite";
@@ -15,9 +16,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = path.join(root, "src");
 const e2e = process.argv.includes("--e2e");
 const cws = process.argv.includes("--cws");
+const crx = process.argv.includes("--crx");
 const watch = process.argv.includes("--watch");
 const dev = process.argv.includes("--dev") || e2e || watch;
-const out = path.join(root, cws ? "dist-cws" : e2e ? "dist-e2e" : dev ? "dist-dev" : "dist");
+if (cws && crx) throw new Error("--cws and --crx are separate release builds");
+const out = path.join(root, cws ? "dist-cws" : crx ? "dist-crx" : e2e ? "dist-e2e" : dev ? "dist-dev" : "dist");
+const crxUpdateUrl = process.env.FASTMARK_CRX_UPDATE_URL || "https://github.com/elsoran/fastmark/releases/latest/download/update.xml";
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 // Vite transforms the JSX with Oxc; no Babel or framework plugin needed.
 const oxc = { jsx: { runtime: "automatic", importSource: "preact" } };
@@ -86,8 +90,10 @@ async function buildOnce() {
     ...(fullVersion.includes("-") ? { version_name: fullVersion } : {}),
     description: "Mark up any live website and hand the feedback to your coding agent.",
     minimum_chrome_version: "116",
-    // Pin the extension ID for unpacked/dev installs; Chrome Web Store rejects `key`.
+    // Pin the extension ID for unpacked/dev/CRX installs; Chrome Web Store rejects `key`.
     ...(!cws ? { key: fs.readFileSync(path.join(root, "manifest-key.txt"), "utf8").trim() } : {}),
+    // Self-hosted CRX builds check this feed for updates; the store manages its own.
+    ...(crx ? { update_url: crxUpdateUrl } : {}),
     icons,
     action: { default_title: "Fastmark: open or close on this tab (Alt+Shift+M)", default_icon: icons },
     background: { service_worker: "background.js", type: "module" },
@@ -103,7 +109,7 @@ async function buildOnce() {
     manifest.host_permissions = ["<all_urls>"];
   }
   fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-  const mode = cws ? "cws" : e2e ? "e2e" : dev ? "dev" : "release";
+  const mode = cws ? "cws" : crx ? "crx" : e2e ? "e2e" : dev ? "dev" : "release";
   console.log(`built ${mode} extension → ${path.relative(process.cwd(), out)}`);
 }
 

@@ -29,6 +29,11 @@ interface ConnectArgs {
   origin?: string;
 }
 
+interface ConnectResult {
+  content: string;
+  metadata?: Record<string, unknown>;
+}
+
 interface GetArgs {
   id: string;
   detail?: "lean" | "full";
@@ -80,6 +85,14 @@ function matchSite(sites: DiscoveredSite[], originQuery: string): DiscoveredSite
   );
 }
 
+/** Parses `/fastmark [url-or-origin]`: a URL/handoff prompt connects remotely; anything else picks a local site origin. */
+export function parseConnectCommandArgs(text: string): ConnectArgs {
+  const trimmed = text.trim();
+  if (!trimmed) return {};
+  if (/https?:\/\//i.test(trimmed)) return { url: trimmed };
+  return { origin: trimmed };
+}
+
 export function createFastmarkPlugin(deps?: FastmarkPluginDeps): Plugin.Plugin {
   const fetchImpl = deps?.fetch;
 
@@ -116,6 +129,120 @@ export function createFastmarkPlugin(deps?: FastmarkPluginDeps): Plugin.Plugin {
           );
         }
         return conn.client;
+      };
+
+      const connectFastmark = async (
+        sessionID: string,
+        args: ConnectArgs,
+        signal?: AbortSignal,
+      ): Promise<ConnectResult> => {
+        let targetUrl: string | undefined;
+        let resolvedOrigin: string | undefined;
+
+        if (args.url) {
+          targetUrl = normalizeSessionUrl(args.url);
+        } else {
+          const st = await discover();
+          if (!st.active) {
+            return {
+              content:
+                "No active Fastmark review session found. Open the Fastmark extension in Chrome " +
+                "(Alt+Shift+M / Option+Shift+M), press Start session on the site, or pass a remote `url`.",
+            };
+          }
+          const sites = st.sites ?? [];
+          if (args.origin) {
+            const picked = matchSite(sites, args.origin);
+            if (!picked) {
+              const avail = sites.map((s) => `- ${s.origin} (${s.openItems} open)`).join("\n");
+              return {
+                content: `No active Fastmark site matched "${args.origin}".\nActive sites:\n${avail || "(none yet)"}`,
+              };
+            }
+            targetUrl = picked.localLink || picked.link;
+            resolvedOrigin = picked.origin;
+          } else if (sites.length === 1 && sites[0]) {
+            targetUrl = sites[0].localLink || sites[0].link;
+            resolvedOrigin = sites[0].origin;
+          } else if (sites.length > 1) {
+            const lines = [
+              "Multiple sites are active in Fastmark. Ask the user which site to connect to, then call `fastmark_connect` with `origin`:",
+            ];
+            for (const s of sites) {
+              const status = s.agentConnected ? "connected" : "waiting";
+              lines.push(`- ${s.origin} (${s.openItems} open, ${status})`);
+            }
+            return { content: lines.join("\n") };
+          } else if (st.localLink) {
+            targetUrl = st.localLink;
+          } else {
+            return {
+              content:
+                "Fastmark bridge is running, but no review session has started yet. Open Fastmark on a browser tab " +
+                "(Alt+Shift+M), press Start session, and run `fastmark_connect` again.",
+            };
+          }
+        }
+
+        // Replace any previous connection for this OpenCode session.
+        disconnectSession(sessionID);
+
+        const client = new FastmarkClient(targetUrl, {
+          origin: resolvedOrigin,
+          fetch: fetchImpl,
+        });
+
+        // Reading the index marks the browser Side Panel pill as Connected and initializes the cursor.
+        await client.readIndex(signal);
+        const openItems = await client.listItems(signal);
+        // Grab current cursor so the background watcher only fires for items/replies arriving after connect.
+        const initial = await client.wait({ timeout: 0 }, signal);
+
+        const watcher = new SessionWatcher(
+          client,
+          {
+            onUpdate: async (_update, prompt) => {
+              await ctx.session.synthetic({
+                sessionID,
+                text: prompt,
+                description: "Fastmark browser feedback",
+                metadata: { source: "opencode-fastmark" },
+              });
+            },
+            onEnded: async () => {
+              if (connections.get(sessionID)?.watcher === watcher) {
+                connections.delete(sessionID);
+              }
+            },
+          },
+          {
+            initialCursor: initial.cursor,
+            timeoutSeconds: deps?.watcherTimeoutSeconds ?? 45,
+          },
+        );
+
+        connections.set(sessionID, {
+          client,
+          watcher,
+          origin: resolvedOrigin,
+          directory,
+        });
+        watcher.start();
+
+        const where = resolvedOrigin ?? client.baseUrl;
+        const nextStep =
+          openItems.length > 0
+            ? "\n\nStart working through the open items now using `fastmark_get`, `fastmark_claim`, `fastmark_ask`, and `fastmark_resolve`."
+            : "\n\nWhen the user sends marks from Chrome, this session will automatically receive them and start working.";
+
+        return {
+          content: `Connected to Fastmark (${where}). Live watcher active.\n\n${formatItemList(openItems)}${nextStep}`,
+          metadata: {
+            origin: resolvedOrigin ?? null,
+            openItems: openItems.length,
+            watching: true,
+          },
+        };
       };
 
       const eventController = new AbortController();
@@ -159,110 +286,11 @@ export function createFastmarkPlugin(deps?: FastmarkPluginDeps): Plugin.Plugin {
             additionalProperties: false,
           },
           async execute(rawArgs, toolCtx) {
-            const args = (rawArgs ?? {}) as ConnectArgs;
-            const sessionID = String(toolCtx.sessionID);
-            let targetUrl: string | undefined;
-            let resolvedOrigin: string | undefined;
-
-            if (args.url) {
-              targetUrl = normalizeSessionUrl(args.url);
-            } else {
-              const st = await discover();
-              if (!st.active) {
-                return {
-                  content:
-                    "No active Fastmark review session found. Open the Fastmark extension in Chrome " +
-                    "(Alt+Shift+M / Option+Shift+M) to start a session, or pass a remote `url`.",
-                };
-              }
-              const sites = st.sites ?? [];
-              if (args.origin) {
-                const picked = matchSite(sites, args.origin);
-                if (!picked) {
-                  const avail = sites.map((s) => `- ${s.origin} (${s.openItems} open)`).join("\n");
-                  return {
-                    content: `No active Fastmark site matched "${args.origin}".\nActive sites:\n${avail || "(none yet)"}`,
-                  };
-                }
-                targetUrl = picked.localLink || picked.link;
-                resolvedOrigin = picked.origin;
-              } else if (sites.length === 1 && sites[0]) {
-                targetUrl = sites[0].localLink || sites[0].link;
-                resolvedOrigin = sites[0].origin;
-              } else if (sites.length > 1) {
-                const lines = [
-                  "Multiple sites are active in Fastmark. Ask the user which site to connect to, then call `fastmark_connect` with `origin`:",
-                ];
-                for (const s of sites) {
-                  const status = s.agentConnected ? "connected" : "waiting";
-                  lines.push(`- ${s.origin} (${s.openItems} open, ${status})`);
-                }
-                return { content: lines.join("\n") };
-              } else if (st.localLink) {
-                targetUrl = st.localLink;
-              } else {
-                return {
-                  content:
-                    "Fastmark bridge is running, but no site is armed yet. Open Fastmark on a browser tab " +
-                    "(Alt+Shift+M) and run `fastmark_connect` again.",
-                };
-              }
-            }
-
-            // Replace any previous connection for this OpenCode session.
-            disconnectSession(sessionID);
-
-            const client = new FastmarkClient(targetUrl, {
-              origin: resolvedOrigin,
-              fetch: fetchImpl,
-            });
-
-            // Reading the index marks the browser Side Panel pill as Connected and initializes the cursor.
-            await client.readIndex(toolCtx.signal);
-            const openItems = await client.listItems(toolCtx.signal);
-            // Grab current cursor so the background watcher only fires for items/replies arriving after connect.
-            const initial = await client.wait({ timeout: 0 }, toolCtx.signal);
-
-            const watcher = new SessionWatcher(
-              client,
-              {
-                onUpdate: async (_update, prompt) => {
-                  await ctx.session.prompt({ sessionID, text: prompt });
-                },
-                onEnded: async () => {
-                  if (connections.get(sessionID)?.watcher === watcher) {
-                    connections.delete(sessionID);
-                  }
-                },
-              },
-              {
-                initialCursor: initial.cursor,
-                timeoutSeconds: deps?.watcherTimeoutSeconds ?? 45,
-              },
+            return connectFastmark(
+              String(toolCtx.sessionID),
+              (rawArgs ?? {}) as ConnectArgs,
+              toolCtx.signal,
             );
-
-            connections.set(sessionID, {
-              client,
-              watcher,
-              origin: resolvedOrigin,
-              directory,
-            });
-            watcher.start();
-
-            const where = resolvedOrigin ?? client.baseUrl;
-            const nextStep =
-              openItems.length > 0
-                ? "\n\nStart working through the open items now using `fastmark_get`, `fastmark_claim`, `fastmark_ask`, and `fastmark_resolve`."
-                : "\n\nWhen the user sends marks from Chrome, this session will automatically receive them and start working.";
-
-            return {
-              content: `Connected to Fastmark (${where}). Live watcher active.\n\n${formatItemList(openItems)}${nextStep}`,
-              metadata: {
-                origin: resolvedOrigin ?? null,
-                openItems: openItems.length,
-                watching: true,
-              },
-            };
           },
         });
 
@@ -494,6 +522,33 @@ export function createFastmarkPlugin(deps?: FastmarkPluginDeps): Plugin.Plugin {
             const args = (rawArgs ?? {}) as ErrorsArgs;
             const client = requireClient(String(toolCtx.sessionID));
             return { content: await client.errors(args.url, toolCtx.signal) };
+          },
+        });
+      });
+
+      await ctx.command.transform((editor) => {
+        editor.add({
+          name: "fastmark",
+          description: "Connect to the active Fastmark review session",
+          async execute({ sessionID, prompt, delivery }) {
+            let content: string;
+            try {
+              const result = await connectFastmark(
+                String(sessionID),
+                parseConnectCommandArgs(prompt.text ?? ""),
+              );
+              content = result.content;
+            } catch (err: unknown) {
+              const message = err instanceof Error ? err.message : String(err);
+              content = `Fastmark connection failed: ${message}`;
+            }
+            await ctx.session.synthetic({
+              sessionID,
+              text: content,
+              description: "Fastmark connection",
+              metadata: { source: "opencode-fastmark", command: prompt.text },
+              delivery,
+            });
           },
         });
       });

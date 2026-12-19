@@ -3,6 +3,7 @@ name: release
 # Push a tag like v1.0.0 or v1.0.0-rc.1 to publish a release:
 # - Static Rust bridge binaries for macOS, Linux, and Windows (amd64 & arm64)
 # - Unpacked extension zip (with pinned key) + Chrome Web Store zip (without key)
+# - Signed self-hosted CRX3 package + update.xml feed, plus signed CWS CRX3 upload (CRX_PRIVATE_KEY secret)
 # - Signed SHA256SUMS + install scripts + pinned cloudflared version
 # - Automated Chrome Web Store API v2 upload on stable releases (when CWS_* vars/secrets exist)
 
@@ -71,7 +72,7 @@ jobs:
         working-directory: bridge
         env:
           FASTMARK_VERSION: ${{ needs.meta.outputs.version }}
-          FASTMARK_EXTENSION_ID: ${{ vars.CWS_ITEM_ID != '' && format('aflgfjllgfpgcapimgbblemfebaifbfj,{0}', vars.CWS_ITEM_ID) || 'aflgfjllgfpgcapimgbblemfebaifbfj' }}
+          FASTMARK_EXTENSION_ID: ${{ format('blcknldghciojbeecjpdpllheeghleoi,aflgfjllgfpgcapimgbblemfebaifbfj,{0}', vars.CWS_ITEM_ID || 'jdpnnhjkimhlapdjoeddhbfkjefcdnog') }}
         run: |
           cargo build --release --bin fastmark --target ${{ matrix.target }}
           mkdir -p ../dist
@@ -111,14 +112,18 @@ jobs:
             curl -fsSL --retry 3 -o "cf/$a" "$base/$a"
           done
 
-      - name: Extension zips (unpacked + Chrome Web Store)
+      - name: Extension packages (unpacked + Chrome Web Store + signed CRX)
         working-directory: extension
         env:
           FASTMARK_VERSION: ${{ env.VERSION }}
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
         run: |
           npm ci
           npm run build
           npm run build:cws
+          npm run build:crx
+          npm run pack:crx -- --out-dir ../dist
+          npm run pack:cws-crx -- --out-dir ../dist
           (cd dist && zip -qr "../../dist/fastmark-extension-$VERSION.zip" .)
           (cd dist-cws && zip -qr "../../dist/fastmark-extension-cws-$VERSION.zip" .)
 
@@ -142,7 +147,7 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           [ -n "$RELEASE_SIGNING_KEY" ] || { echo "Set the RELEASE_SIGNING_KEY secret"; exit 1; }
-          (cd dist && sha256sum fastmark_* "fastmark-extension-$VERSION.zip" "fastmark-extension-cws-$VERSION.zip" install.sh install.ps1) > SHA256SUMS
+          (cd dist && sha256sum fastmark_* "fastmark-extension-$VERSION.zip" "fastmark-extension-cws-$VERSION.zip" "fastmark-extension-$VERSION.crx" "fastmark-extension-cws-$VERSION.crx" update.xml install.sh install.ps1) > SHA256SUMS
           (cd cf && sha256sum cloudflared-*) >> SHA256SUMS
           mv SHA256SUMS dist/SHA256SUMS
           umask 077
@@ -166,7 +171,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="dist/fastmark_* dist/fastmark-extension-*.zip dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version"
+          files="dist/fastmark_* dist/fastmark-extension-*.zip dist/fastmark-extension-*.crx dist/update.xml dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber $files
           else
@@ -181,7 +186,8 @@ jobs:
           FASTMARK_VERSION: ${{ env.VERSION }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-        run: bash .github/release/publish-cws.sh "dist/fastmark-extension-cws-$VERSION.zip"
+        run: bash .github/release/publish-cws.sh "dist/fastmark-extension-cws-$VERSION.crx"

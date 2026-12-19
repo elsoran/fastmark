@@ -41,11 +41,14 @@ actions, issue-tracker export, a shared team server, or a standalone website.
   manifest for every installed Chromium browser (Windows: an `HKCU` registry
   key pointing at a manifest next to the binary). If no profile has the
   extension, the script opens its store page.
-- **Signing.** `SHA256SUMS` covers the binaries, the extension zips, the install
-  scripts and the pinned `cloudflared`, signed with `ssh-keygen -Y sign`
-  (namespace `file`, signer `fastmark-release`). The key is the
-  `RELEASE_SIGNING_KEY` secret; the public key (`RELEASE_SIGNING_PUBKEY`) is
-  written into the install scripts at release time.
+- **Signing.** `SHA256SUMS` covers the binaries, the extension zips, the signed
+  CRX and `update.xml`, the install scripts and the pinned `cloudflared`, signed
+  with `ssh-keygen -Y sign` (namespace `file`, signer `fastmark-release`). The
+  key is the `RELEASE_SIGNING_KEY` secret; the public key
+  (`RELEASE_SIGNING_PUBKEY`) is written into the install scripts at release
+  time. The CRX3 package is separately signed with the `CRX_PRIVATE_KEY` secret;
+  its public key is pinned in `extension/manifest-key.txt` and determines the
+  CRX/unpacked extension ID.
 - **Updates.** While a session runs the bridge checks GitHub's latest release at
   most once a day (cached in `update.json`; off with
   `FASTMARK_NO_UPDATE_CHECK=1`; never in dev builds) and the panel shows a
@@ -56,11 +59,24 @@ actions, issue-tracker export, a shared team server, or a standalone website.
 - **Prereleases.** Tags like `v1.0.0-rc.1` are published as GitHub prereleases.
   `fastmark update --prerelease` follows them until `--stable` (stored in
   `update-channel`); a running prerelease follows them by default.
-- **Chrome Web Store & unpacked builds.** `npm run build` produces an unpacked
-  extension with `manifest-key.txt` pinned (so `fastmark install --extension-zip`
-  updates `<data dir>/extension` in place without changing the extension ID).
-  `npm run build:cws` omits `key` for Chrome Web Store uploads, automated on
-  stable releases via `.github/release/publish-cws.sh`.
+- **Chrome Web Store, unpacked & CRX builds.** `npm run build` produces an
+  unpacked extension with `manifest-key.txt` pinned (so
+  `fastmark install --extension-zip` updates `<data dir>/extension` in place
+  without changing the extension ID). `npm run build:cws` omits `key` for
+  Chrome Web Store uploads, automated on stable releases via
+  `.github/release/publish-cws.sh` (service-account auth via
+  `CWS_SERVICE_ACCOUNT_JSON`, with OAuth refresh-token fallback; prerelease
+  tags never touch the store). `npm run pack:cws-crx` signs that store build
+  with `CRX_PRIVATE_KEY` for Chrome Web Store Verified CRX Uploads, and the
+  publisher uploads it as a CRX with the raw-upload headers.
+  `npm run build:crx` produces the
+  self-hosted build (`dist-crx/`) with the pinned key and a stable
+  `update_url` (`releases/latest/download/update.xml`); `npm run pack:crx`
+  signs it into a CRX3 package and generates `update.xml` whose codebase points
+  at the tagged release `.crx`. The packer refuses to sign if the private key
+  does not match `manifest-key.txt`. Native messaging accepts the CRX/unpacked
+  ID, plus the legacy unpacked ID and the Chrome Web Store item ID so existing
+  installs keep working.
 - **Data.** `~/.fastmark/` or `%LOCALAPPDATA%\Fastmark\`: `items/<id>.json`
   (atomic temp-file + rename, loaded into an in-memory `BTreeMap` on start) and
   `blobs/<id>-<role>.png` (screenshots). Resolved items older than the retention
@@ -235,6 +251,7 @@ These protect reviewers; don't weaken them, and add a test when touching them.
 - CI (`.github/workflows/ci.yml`) runs automatically only on release-candidate
   tags (`v*-rc.*`) and on manual dispatch (`workflow_dispatch`).
 - Releases (`.github/workflows/release.yml`) trigger on `v*` tags, compile the
-  6 platform Rust binaries, build both unpacked and Chrome Web Store extension
-  zips, sign `SHA256SUMS`, publish the GitHub release, and submit stable
-  releases to the Chrome Web Store via `.github/release/publish-cws.sh`.
+  6 platform Rust binaries, build the unpacked and Chrome Web Store extension
+  zips plus the signed self-hosted CRX and `update.xml`, sign `SHA256SUMS`,
+  publish the GitHub release, and submit stable releases to the Chrome Web
+  Store via `.github/release/publish-cws.sh`.

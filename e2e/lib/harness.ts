@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const repo = path.resolve(here, "..", "..");
 const exe = process.platform === "win32" ? ".exe" : "";
-export const EXTENSION_ID = "aflgfjllgfpgcapimgbblemfebaifbfj";
+export const EXTENSION_ID = "blcknldghciojbeecjpdpllheeghleoi";
 const HOST = "dev.fastmark.bridge";
 
 export interface Env {

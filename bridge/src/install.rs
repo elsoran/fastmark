@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn validates_extension_ids() {
-        assert!(valid_extension_id("aflgfjllgfpgcapimgbblemfebaifbfj"));
+        assert!(valid_extension_id("blcknldghciojbeecjpdpllheeghleoi"));
         assert!(!valid_extension_id("short"));
         assert!(!valid_extension_id("zflgfjllgfpgcapimgbblemfebaifbfj"));
     }

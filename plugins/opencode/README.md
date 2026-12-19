@@ -26,11 +26,21 @@ For local development from this repo, point `plugins` at the plugin directory (n
 ## Workflow
 
 1. Start a new OpenCode session.
-2. Open Fastmark on your site in Chrome (`Alt+Shift+M` / `Option+Shift+M`).
-3. Ask OpenCode to connect (`fastmark_connect`):
-   - **Local:** auto-discovers the active Fastmark bridge via `fastmark status --json` over `127.0.0.1`. If multiple sites are open, OpenCode lists them so you can pick one.
-   - **Remote / SSH:** paste your Fastmark tunnel link (or full handoff prompt) into `fastmark_connect`.
-4. Mark up the page in Chrome and hit `S` — the connected OpenCode session automatically wakes up, inspects the screenshots, claims items, asks inline clarifying questions when needed, and resolves them.
+2. Open Fastmark on your site in Chrome (`Alt+Shift+M` / `Option+Shift+M`) and press **Start session** on the site.
+3. Connect with `/fastmark` (or ask OpenCode to call `fastmark_connect`):
+   - **Local:** `/fastmark` auto-discovers the active Fastmark bridge via `fastmark status --json` over `127.0.0.1`. If multiple sites are open, OpenCode lists them; run `/fastmark <origin>` to pick one.
+   - **Remote / SSH:** paste your Fastmark tunnel link (or full handoff prompt) after `/fastmark`, or pass it to `fastmark_connect`.
+4. Mark up the page in Chrome and hit `S` - the connected OpenCode session automatically wakes up, inspects the screenshots, claims items, asks inline clarifying questions when needed, and resolves them.
+
+## Slash command
+
+The plugin registers a native `/fastmark` command that connects directly and hands any open items to the current session:
+
+```text
+/fastmark                          # auto-discover the local Fastmark session
+/fastmark localhost:3000           # pick a local site by origin/substring
+/fastmark https://…/s/<secret>/    # connect to a remote or OpenTunnel link
+```
 
 ## Tools
 

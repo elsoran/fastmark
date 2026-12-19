@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createFastmarkPlugin } from "../src/index.js";
+import { createFastmarkPlugin, parseConnectCommandArgs } from "../src/index.js";
 import { extractImagePaths, normalizeSessionUrl, parseLocalStatus, type LocalStatus } from "../src/client.js";
 
 interface RegisteredTool {
@@ -11,16 +11,28 @@ interface RegisteredTool {
   ) => Promise<{ content?: unknown; metadata?: Record<string, unknown> }>;
 }
 
+interface RegisteredCommand {
+  name: string;
+  description?: string;
+  execute: (input: {
+    sessionID: string;
+    prompt: { text: string; files?: unknown[] };
+    delivery: "steer" | "queue";
+  }) => Promise<void>;
+}
+
 function makePluginCtx() {
   const tools = new Map<string, RegisteredTool>();
+  const commands = new Map<string, RegisteredCommand>();
   const prompt = vi.fn().mockResolvedValue({});
+  const synthetic = vi.fn().mockResolvedValue({});
   const ctx = {
     location: {
       directory: "/repo",
       project: { id: "proj", directory: "/repo", canonical: "/repo" },
     },
     options: {},
-    session: { prompt },
+    session: { prompt, synthetic },
     event: {
       subscribe: (options?: { signal?: AbortSignal }) =>
         (async function* () {
@@ -32,6 +44,15 @@ function makePluginCtx() {
             options?.signal?.addEventListener("abort", () => resolve(), { once: true });
           });
         })(),
+    },
+    command: {
+      transform: async (callback: (editor: unknown) => void) => {
+        const editor = {
+          add: (c: RegisteredCommand) => commands.set(c.name, c),
+        };
+        callback(editor);
+        return { dispose: async () => {} };
+      },
     },
     tool: {
       transform: async (callback: (editor: unknown) => void) => {
@@ -48,7 +69,7 @@ function makePluginCtx() {
       },
     },
   };
-  return { ctx, tools, prompt };
+  return { ctx, tools, commands, prompt, synthetic };
 }
 
 const TINY_PNG = Buffer.from(
@@ -272,6 +293,21 @@ describe("opencode-fastmark helpers", () => {
     expect(parseLocalStatus("No review session is running.")).toBeNull();
     expect(parseLocalStatus("{not json")).toBeNull();
   });
+
+  it("parses /fastmark arguments into a remote URL or local site origin", () => {
+    expect(parseConnectCommandArgs("")).toEqual({});
+    expect(parseConnectCommandArgs("  https://demo.trycloudflare.com/s/xyz-987/  ")).toEqual({
+      url: "https://demo.trycloudflare.com/s/xyz-987/",
+    });
+    expect(
+      parseConnectCommandArgs(
+        "Connect to my Fastmark review session: https://demo.trycloudflare.com/s/xyz-987/ Read it with curl.",
+      ),
+    ).toEqual({
+      url: "Connect to my Fastmark review session: https://demo.trycloudflare.com/s/xyz-987/ Read it with curl.",
+    });
+    expect(parseConnectCommandArgs("localhost:3000")).toEqual({ origin: "localhost:3000" });
+  });
 });
 
 describe("opencode-fastmark plugin", () => {
@@ -319,6 +355,91 @@ describe("opencode-fastmark plugin", () => {
     expect(res.content).toContain("http://localhost:5173");
   });
 
+  it("registers /fastmark to connect directly and hand open items to the session", async () => {
+    const srv = await startMockFastmark();
+    cleanups.push(() => srv.close());
+
+    const status: LocalStatus = {
+      active: true,
+      localBaseUrl: srv.baseUrl,
+      sites: [
+        {
+          origin: "http://localhost:3000",
+          localLink: srv.baseUrl,
+          link: "",
+          openItems: 1,
+          agentConnected: false,
+        },
+      ],
+    };
+
+    const plugin = createFastmarkPlugin({
+      discover: async () => status,
+      watcherTimeoutSeconds: 2,
+    });
+    const { ctx, tools, commands, prompt, synthetic } = makePluginCtx();
+    const cleanup = await plugin.setup(ctx as never);
+    cleanups.push(async () => {
+      await cleanup?.();
+    });
+
+    const command = commands.get("fastmark");
+    expect(command?.description).toBe("Connect to the active Fastmark review session");
+
+    await command!.execute({
+      sessionID: "sess-cmd",
+      prompt: { text: "" },
+      delivery: "steer",
+    });
+
+    expect(prompt).not.toHaveBeenCalled();
+    expect(synthetic).toHaveBeenCalledTimes(1);
+    const call = synthetic.mock.calls[0]![0] as { sessionID: string; text: string; delivery: string };
+    expect(call.sessionID).toBe("sess-cmd");
+    expect(call.delivery).toBe("steer");
+    expect(call.text).toContain("Connected to Fastmark (http://localhost:3000)");
+    expect(call.text).toContain("item0001");
+
+    const list = await tools.get("fastmark_list")!.execute({}, makeToolCtx("sess-cmd"));
+    expect(list.content).toContain("item0001");
+    await tools.get("fastmark_disconnect")!.execute({}, makeToolCtx("sess-cmd"));
+  });
+
+  it("lets /fastmark connect directly with a remote URL argument", async () => {
+    const srv = await startMockFastmark();
+    cleanups.push(() => srv.close());
+
+    const plugin = createFastmarkPlugin({
+      discover: async () => {
+        throw new Error("discovery should not run when /fastmark has a URL");
+      },
+      watcherTimeoutSeconds: 2,
+    });
+    const { ctx, tools, commands, prompt, synthetic } = makePluginCtx();
+    const cleanup = await plugin.setup(ctx as never);
+    cleanups.push(async () => {
+      await cleanup?.();
+    });
+
+    await commands.get("fastmark")!.execute({
+      sessionID: "sess-url",
+      prompt: { text: srv.baseUrl },
+      delivery: "queue",
+    });
+
+    expect(prompt).not.toHaveBeenCalled();
+    expect(synthetic).toHaveBeenCalledTimes(1);
+    const call = synthetic.mock.calls[0]![0] as { sessionID: string; text: string; delivery: string };
+    expect(call.sessionID).toBe("sess-url");
+    expect(call.delivery).toBe("queue");
+    expect(call.text).toContain(`Connected to Fastmark (${srv.baseUrl})`);
+    expect(call.text).toContain("item0001");
+
+    const list = await tools.get("fastmark_list")!.execute({}, makeToolCtx("sess-url"));
+    expect(list.content).toContain("item0001");
+    await tools.get("fastmark_disconnect")!.execute({}, makeToolCtx("sess-url"));
+  });
+
   it("auto-connects, attaches screenshots in fastmark_get, and wakes session on live Chrome marks", async () => {
     const srv = await startMockFastmark();
     cleanups.push(() => srv.close());
@@ -341,7 +462,7 @@ describe("opencode-fastmark plugin", () => {
       discover: async () => status,
       watcherTimeoutSeconds: 2,
     });
-    const { ctx, tools, prompt } = makePluginCtx();
+    const { ctx, tools, prompt, synthetic } = makePluginCtx();
     const cleanup = await plugin.setup(ctx as never);
     cleanups.push(async () => {
       await cleanup?.();
@@ -393,11 +514,12 @@ describe("opencode-fastmark plugin", () => {
 
     await vi.waitFor(
       () => {
-        expect(prompt).toHaveBeenCalledTimes(1);
+        expect(synthetic).toHaveBeenCalledTimes(1);
       },
       { timeout: 2_000 },
     );
-    const callArg = prompt.mock.calls[0]![0];
+    expect(prompt).not.toHaveBeenCalled();
+    const callArg = synthetic.mock.calls[0]![0];
     expect(callArg.sessionID).toBe("sess-live");
     expect(callArg.text).toContain("item0002");
     expect(callArg.text).toContain("Change heading copy");

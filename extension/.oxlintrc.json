@@ -22,6 +22,9 @@
     "**/node_modules",
     "**/dist",
     "**/dist-cws",
+    "**/dist-crx",
+    "**/dist-crx-pkg",
+    "**/dist-cws-pkg",
     "**/dist-dev",
     "**/dist-e2e",
     "**/*.d.ts"

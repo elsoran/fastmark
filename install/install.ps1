@@ -10,7 +10,8 @@ $Repo = if ($env:FASTMARK_REPO) { $env:FASTMARK_REPO } else { 'elsoran/fastmark'
 # The release this script came from (the release workflow fills in the tag).
 $Base = if ($env:FASTMARK_RELEASE_BASE) { $env:FASTMARK_RELEASE_BASE } else { "https://github.com/$Repo/releases/download/__RELEASE_TAG__" }
 $StoreId = 'jdpnnhjkimhlapdjoeddhbfkjefcdnog'
-$ExtensionId = if ($env:FASTMARK_EXTENSION_ID) { $env:FASTMARK_EXTENSION_ID } else { "aflgfjllgfpgcapimgbblemfebaifbfj,$StoreId" }
+# CRX/unpacked ID, legacy unpacked ID (pre-CRX key), and Chrome Web Store item ID.
+$ExtensionId = if ($env:FASTMARK_EXTENSION_ID) { $env:FASTMARK_EXTENSION_ID } else { "blcknldghciojbeecjpdpllheeghleoi,aflgfjllgfpgcapimgbblemfebaifbfj,$StoreId" }
 $StoreUrl = "https://chromewebstore.google.com/detail/$StoreId"
 $Home_ = if ($env:FASTMARK_HOME) { $env:FASTMARK_HOME } else { Join-Path $env:LOCALAPPDATA 'Fastmark' }
 $Signer = 'fastmark-release'

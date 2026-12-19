@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const TEST_EXT_ID: &str = "aflgfjllgfpgcapimgbblemfebaifbfj,jdpnnhjkimhlapdjoeddhbfkjefcdnog";
+const TEST_EXT_ID: &str = "blcknldghciojbeecjpdpllheeghleoi,jdpnnhjkimhlapdjoeddhbfkjefcdnog";
 
 #[cfg(windows)]
 const WIN_REG_KEYS: &[&str] = &[

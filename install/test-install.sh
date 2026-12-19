@@ -52,7 +52,7 @@ case "$os" in
   *) m="$work/home-ok/.config/google-chrome/NativeMessagingHosts/dev.fastmark.bridge.json" ;;
 esac
 [ -f "$m" ] || fail "manifest not written" ok
-grep -q "chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/" "$m" || fail "manifest origin" ok
+grep -q "chrome-extension://blcknldghciojbeecjpdpllheeghleoi/" "$m" || fail "manifest origin" ok
 [ -x "$work/home-ok/.fastmark/bin/cloudflared" ] || fail "cloudflared not installed" ok
 grep -q "^fastmark-release ssh-ed25519 " "$work/home-ok/.fastmark/bin/allowed_signers" || fail "release key not recorded" ok
 [ -f "$work/home-ok/.fastmark/extension/manifest.json" ] || fail "extension not unpacked" ok

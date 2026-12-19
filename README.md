@@ -55,6 +55,8 @@ The installer verifies the Ed25519 release signature and SHA-256 checksums, inst
 
 - **Chrome Web Store:** install directly from the listing.
 - **Unpacked / prereleases:** open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select `~/.fastmark/extension` (Windows: `%LOCALAPPDATA%\Fastmark\extension`).
+- **Self-hosted CRX / policy-managed deployments:** every release attaches a signed `fastmark-extension-<version>.crx` and its `update.xml` feed. The stable feed is `https://github.com/elsoran/fastmark/releases/latest/download/update.xml`; the extension checks it automatically when installed from the CRX.
+- **Chrome Web Store Verified CRX Uploads:** stable releases also attach `fastmark-extension-cws-<version>.crx`, signed with the pinned CRX key and uploaded with the CWS raw-CRX headers.
 
 The Welcome page switches to **Ready** automatically once the bridge answers.
 
@@ -64,7 +66,7 @@ The Welcome page switches to **Ready** automatically once the bridge answers.
 
 1. Open any page and click the Fastmark toolbar icon, or press `Alt+Shift+M` (`Option+Shift+M` on macOS). The native Side Panel (timeline threads, session controls, and compact viewport bar) and bottom tool pill open together, a persistent session starts, and a unique site-scoped agent prompt is copied:
    `Connect to my Fastmark review session: https://….trycloudflare.com/s/…/ Read it with curl, follow the instructions there, and wait for my feedback.`
-2. Paste it into your coding agent — mid-chat, zero config, zero restart — or call `fastmark_connect` in OpenCode. The Side Panel header pill turns green (**Connected**) once the agent attaches.
+2. Paste it into your coding agent - mid-chat, zero config, zero restart - or run `/fastmark` (or call `fastmark_connect`) in OpenCode. The Side Panel header pill turns green (**Connected**) once the agent attaches.
 3. Mark up the page (`C` comment, `P` pick, `D` draw, `T` text, `W` viewport width) and press `S` to send drafts — or toggle **Live** in the Side Panel to send each mark as you save it.
 4. Pins and numbered Side Panel threads update in real time: working, a question (`?`) you answer inline with the recommended option highlighted, or resolved with the agent's summary. Click **Accept** to archive, **Reopen** to send back with a note, or delete any unresolved mark.
 
@@ -72,7 +74,7 @@ Sessions reuse one warm tunnel across sites (each site origin gets its own isola
 
 ### OpenCode plugin (`opencode-fastmark`)
 
-For OpenCode V2 users, [`plugins/opencode`](plugins/opencode/README.md) adds zero-copy-paste local discovery (`fastmark status --json`), native screenshot attachments (`crop.png` / `viewport.png`), and a background watcher that wakes your session as soon as new marks arrive:
+For OpenCode V2 users, [`plugins/opencode`](plugins/opencode/README.md) adds a native `/fastmark` slash command, zero-copy-paste local discovery (`fastmark status --json`), native screenshot attachments (`crop.png` / `viewport.png`), and a background watcher that wakes your session as soon as new marks arrive:
 
 ```json
 {
@@ -161,7 +163,7 @@ cd plugins/opencode && npm ci && npm run dev
 
 # 5. Full local verification
 cd bridge && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --all-targets && cargo build --release --bin fastmark
-cd extension && npm run lint && npm run typecheck && npm test && npm run build && npm run build:cws
+cd extension && npm run lint && npm run typecheck && npm test && npm run build && npm run build:cws && npm run build:crx
 cd e2e && npm ci && npx playwright test    # uses dist-e2e; set CHROME to Chrome for Testing
 install/test-install.sh bridge/target/release/fastmark        # signed-install test (Linux/macOS)
 .\install\test-install.ps1 bridge\target\release\fastmark.exe # signed-install test (Windows)
@@ -174,17 +176,23 @@ Both dev launchers use a throwaway Chrome profile and temporarily register `dev.
 | --- | --- | --- |
 | `extension/dist/` | `npm run build` | Production unpacked build with pinned key (releases zip & `fastmark install --extension-zip`) |
 | `extension/dist-cws/` | `npm run build:cws` | Production Chrome Web Store build without key |
+| `extension/dist-crx/` | `npm run build:crx` | Self-hosted CRX build with pinned key and `update_url` |
+| `extension/dist-crx-pkg/` | `npm run pack:crx` | Signed `.crx` + `update.xml` for self-hosted releases |
+| `extension/dist-cws-pkg/` | `npm run pack:cws-crx` | Signed store `.crx` for Chrome Web Store Verified CRX Uploads |
 | `extension/dist-dev/` | `npm run build:dev` / `npm run dev` | Development build, open shadow root |
 | `extension/dist-e2e/` | `npm run build:e2e` | Playwright build, open shadow root and all-urls permission |
+
+To build a CRX locally, point `pack:crx` at the CRX signing key without committing it:
+`npm run build:crx && CRX_PRIVATE_KEY_FILE=/path/to/key.pem npm run pack:crx` (PowerShell: `npm run build:crx; $env:CRX_PRIVATE_KEY_FILE = 'C:\path\to\key.pem'; npm run pack:crx`).
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for system internals and [protocol/README.md](protocol/README.md) for the extension ⇄ bridge message fixtures.
 
 ### Releases and Chrome Web Store
 
-Push a tag like `v1.0.2-rc.1` (prerelease + CI run) or `v1.0.2` (stable release + automated Chrome Web Store upload via `.github/release/publish-cws.sh`). Repository variables and secrets:
+Push a tag like `v1.1.0-rc.1` (prerelease + CI run) or `v1.1.0` (stable release + automated Chrome Web Store upload via `.github/release/publish-cws.sh`). Repository variables and secrets:
 
-- **Signing:** `RELEASE_SIGNING_KEY` secret + `RELEASE_SIGNING_PUBKEY` variable (Ed25519 SSH key).
-- **Chrome Web Store API v2 (optional for stable tags):** `CWS_PUBLISHER_ID` and `CWS_ITEM_ID` variables; `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN` secrets.
+- **Signing:** `RELEASE_SIGNING_KEY` secret + `RELEASE_SIGNING_PUBKEY` variable (Ed25519 SSH key); `CRX_PRIVATE_KEY` secret (PEM RSA key matching `extension/manifest-key.txt`, used to sign the self-hosted CRX3 package and `update.xml`).
+- **Chrome Web Store API v2 (optional for stable tags):** `CWS_PUBLISHER_ID` and `CWS_ITEM_ID` variables; `CWS_SERVICE_ACCOUNT_JSON` secret (service account key JSON, preferred — add the service account email under the Developer Dashboard **Account** section) or OAuth `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN` secrets.
 
 ## License
 

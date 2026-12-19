@@ -137,7 +137,7 @@ try {
   $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
   Assert ($manifest.name -eq 'dev.fastmark.bridge' -and $manifest.type -eq 'stdio') 'native host manifest fields wrong' 'ok'
   Assert ([IO.Path]::GetFullPath($manifest.path) -ieq [IO.Path]::GetFullPath((Join-Path $ok.Home 'fastmark.exe'))) 'native host manifest path wrong' 'ok'
-  Assert ($manifest.allowed_origins -contains 'chrome-extension://aflgfjllgfpgcapimgbblemfebaifbfj/') 'manifest origin wrong' 'ok'
+  Assert ($manifest.allowed_origins -contains 'chrome-extension://blcknldghciojbeecjpdpllheeghleoi/') 'manifest origin wrong' 'ok'
   $q = & reg query $regPath /ve 2>$null
   $m = [regex]::Match(($q -join "`n"), 'REG_SZ\s+(.+)')
   Assert ($m.Success -and ([IO.Path]::GetFullPath($m.Groups[1].Value.Trim()) -ieq [IO.Path]::GetFullPath($manifestPath))) 'registry does not point at the manifest' 'ok'
