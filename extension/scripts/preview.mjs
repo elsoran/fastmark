@@ -1,5 +1,5 @@
 // Live HMR UI sandbox for iterating on Fastmark's overlay, panel, editor,
-// viewport bar, and status states in any browser without reloading the extension.
+// and status states in any browser without reloading the extension.
 import { createServer } from "vite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

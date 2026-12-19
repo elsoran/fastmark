@@ -198,7 +198,7 @@ input.field, textarea.field, select.field {
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 input.field::placeholder, textarea.field::placeholder { color: var(--faint); }
-textarea.field { resize: none; min-height: 58px; field-sizing: content; max-height: 220px; overflow-y: auto; }
+textarea.field { resize: none; min-height: 58px; overflow-y: hidden; }
 .field:focus { border-color: var(--accent-focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-focus) 25%, transparent); }
 
 /* Status tokens */

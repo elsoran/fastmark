@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Agent } from "../lib/agent";
-import { arm, launch, openPanel, openSite, overlay, session, waitForLink, type Env } from "../lib/harness";
+import { arm, startSession, launch, openPanel, openSite, overlay, session, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.beforeEach(async () => {
@@ -13,10 +13,11 @@ test.afterEach(async () => {
 test("comment, send, and a full agent round trip", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const root = overlay(page);
   await expect(root.getByRole("toolbar", { name: "Fastmark" })).toBeVisible();
 
-  // Opening the extension starts a session with a link and prompt.
+  // Starting the session creates a link and prompt.
   const link = await waitForLink(env);
   const s = await session(env);
   expect(s!.prompt).toBe(`Connect to my Fastmark review session: ${link} Read it with curl, follow the instructions there, and wait for my feedback.`);
@@ -99,6 +100,7 @@ test("comment, send, and a full agent round trip", async () => {
 test("reopen sends the item back with a note", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const agent = new Agent(link);
   const root = overlay(page);
@@ -124,6 +126,136 @@ test("reopen sends the item back with a note", async () => {
   expect([...w.items.map((i) => i.id), ...w.replies.map((r) => r.id)]).toContain(id);
   await expect.poll(async () => (await agent.index()).text).toContain(`${id} · comment · / · Make the title bigger (reopened)`);
   expect((await agent.get(`items/${id}`)).text).toContain("reviewer: Still too small on mobile");
+});
+
+test("marking does not trigger page capture pointerdown/mousedown menu-close handlers", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  const root = overlay(page);
+  await page.evaluate(() => {
+    const menu = document.createElement("div");
+    menu.id = "open-menu";
+    menu.textContent = "Open menu item";
+    menu.style.cssText = "position:fixed;left:300px;top:100px;width:220px;height:80px;background:#fff;border:1px solid #ccc";
+    document.body.append(menu);
+    (window as unknown as { menuCloses: number }).menuCloses = 0;
+    for (const t of ["pointerdown", "mousedown"]) {
+      document.addEventListener(
+        t,
+        (e) => {
+          const m = document.getElementById("open-menu");
+          if (m && e.target instanceof Node && !m.contains(e.target)) {
+            (window as unknown as { menuCloses: number }).menuCloses += 1;
+          }
+        },
+        true,
+      );
+    }
+  });
+  await page.keyboard.press("c");
+  await page.mouse.click(320, 120);
+  const composer = root.getByRole("dialog", { name: "New comment" });
+  await expect(composer).toBeVisible();
+  await composer.locator("textarea").click();
+  await composer.locator("textarea").fill("Keep the page menu open while marking");
+  await composer.locator("textarea").press("Enter");
+  await expect(root.locator(".pin")).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { menuCloses: number }).menuCloses)).toBe(0);
+  await page.keyboard.press("Escape");
+});
+
+test("shortcut letters type normally in the comment editor even after clicking the field", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  const root = overlay(page);
+  await page.keyboard.press("c");
+  await page.mouse.click(300, 60);
+  const composer = root.getByRole("dialog", { name: "New comment" });
+  const field = composer.locator("textarea");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("ht cpdt s m ? ` ");
+  await field.click();
+  await page.keyboard.type("ht");
+  await expect(field).toHaveValue("ht cpdt s m ? ` ht");
+  await field.press("Escape");
+});
+
+test("submitting a mark does not flash the toolbar during screenshot capture", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  const root = overlay(page);
+  await page.evaluate(() => {
+    const shadow = document.querySelector("fastmark-root")!.shadowRoot!;
+    const toolbar = shadow.querySelector(".toolbar")!;
+    (window as unknown as { toolbarHides: number }).toolbarHides = 0;
+    new MutationObserver(() => {
+      if (toolbar instanceof HTMLElement && toolbar.style.visibility === "hidden") {
+        (window as unknown as { toolbarHides: number }).toolbarHides += 1;
+      }
+    }).observe(toolbar, { attributes: true, attributeFilter: ["style"] });
+  });
+  await page.keyboard.press("c");
+  await page.mouse.click(300, 60);
+  const composer = root.getByRole("dialog", { name: "New comment" });
+  await composer.locator("textarea").fill("No toolbar flash while saving");
+  await composer.locator("textarea").press("Enter");
+  await expect(root.locator(".pin")).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { toolbarHides: number }).toolbarHides)).toBe(0);
+  await page.keyboard.press("Escape");
+});
+
+test("comment box stays fully inside the viewport at window edges even as it grows", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  const root = overlay(page);
+  const vp = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+  await page.keyboard.press("c");
+  await page.mouse.click(vp.w - 10, vp.h - 10);
+  const composer = root.getByRole("dialog", { name: "New comment" });
+  await expect(composer).toBeVisible();
+  const checkInside = async () => {
+    const box = (await composer.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(19);
+    expect(box.y).toBeGreaterThanOrEqual(19);
+    expect(box.x + box.width).toBeLessThanOrEqual(vp.w - 19);
+    expect(box.y + box.height).toBeLessThanOrEqual(vp.h - 19);
+  };
+  await checkInside();
+  const initial = (await composer.boundingBox())!;
+  const field = composer.locator("textarea");
+  await field.fill(Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n"));
+  await checkInside();
+  const grown = (await composer.boundingBox())!;
+  expect(grown.height).toBeGreaterThan(initial.height + 100);
+  expect(
+    await field.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && getComputedStyle(el).overflowY !== "auto"),
+  ).toBe(true);
+  await field.press("Escape");
+});
+
+test("focusing a mark editor keeps open page menus/modals from seeing focusout", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  const root = overlay(page);
+  await page.evaluate(() => {
+    const menu = document.createElement("div");
+    menu.id = "open-menu";
+    menu.textContent = "Open menu";
+    menu.style.cssText = "position:fixed;left:320px;top:90px;padding:8px 12px;background:#fff;border:1px solid #ccc";
+    document.body.append(menu);
+    (window as unknown as { menuCloses: number }).menuCloses = 0;
+    document.addEventListener("focusout", () => {
+      (window as unknown as { menuCloses: number }).menuCloses += 1;
+    });
+  });
+  await page.keyboard.press("c");
+  await page.mouse.click(300, 60);
+  const composer = root.getByRole("dialog", { name: "New comment" });
+  await expect(composer).toBeVisible();
+  await expect(composer.locator("textarea")).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { menuCloses: number }).menuCloses)).toBe(0);
+  await composer.locator("textarea").fill("Keep the menu open");
+  await composer.locator("textarea").press("Escape");
 });
 
 test("toolbar stays above a modal dialog", async () => {

@@ -62,7 +62,7 @@ describe("Bridge", () => {
     port.emit({ v: 1, type: "hello", id: "r1", payload: { ok: true } });
     expect(await ready).toBe(true);
     expect(b.connected).toBe(true);
-    port.emit({ v: 1, type: "session.state", payload: { sessionId: "s", link: "https://x/s/y/", prompt: "p", tunnel: "up", localOnly: false, agentConnected: false, ended: false } });
+    port.emit({ v: 1, type: "session.state", payload: { sessionId: "s", started: true, link: "https://x/s/y/", prompt: "p", tunnel: "up", localOnly: false, agentConnected: false, ended: false } });
     expect(b.session?.link).toBe("https://x/s/y/");
     port.emit({ v: 1, type: "item.update", payload: item });
     expect(events.items).toEqual([item]);
@@ -86,7 +86,7 @@ describe("Bridge", () => {
     const ready = b.connect(hello);
     port.emit({ v: 1, type: "hello", id: "r1", payload: { ok: true } });
     await ready;
-    port.emit({ v: 1, type: "session.state", payload: { sessionId: "s", link: "L", prompt: "p", tunnel: "up", localOnly: false, agentConnected: false, ended: false } });
+    port.emit({ v: 1, type: "session.state", payload: { sessionId: "s", started: true, link: "L", prompt: "p", tunnel: "up", localOnly: false, agentConnected: false, ended: false } });
     port.drop();
     expect(b.session).toMatchObject({ ended: true, link: "", deadLinks: ["L"] });
     expect(b.connected).toBe(false);

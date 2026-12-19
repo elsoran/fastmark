@@ -1,8 +1,7 @@
 // Messages between the content script, panel, welcome page and service worker.
 import type { Item, Point, Rect } from "./item";
 import type { SessionState } from "./protocol";
-import type { Settings } from "./settings";
-import type { ViewportOp, ViewportState } from "../background/viewport";
+import type { PanelMode, Settings } from "./settings";
 
 export type AppStatus = "unknown" | "connecting" | "ready" | "missing" | "error";
 
@@ -11,6 +10,8 @@ export interface Snapshot {
   appError?: string;
   session: SessionState | null;
   settings: Settings;
+  /** Version of a Chrome Web Store extension update waiting for a restart. */
+  extensionUpdate?: string;
 }
 
 /** Content / pages → service worker. */
@@ -25,10 +26,13 @@ export type Request =
   | { t: "reopen"; id: string; note?: string }
   | { t: "discard"; id: string }
   | { t: "activity" }
+  | { t: "startSession"; site: string }
   | { t: "endSession" }
+  | { t: "setPanelMode"; tabId: number; mode: PanelMode }
   | { t: "useLocalLink" }
-  | { t: "switchTunnel"; mode: "cloudflare" | "ssh" | "custom"; command?: string; url?: string }
+  | { t: "switchTunnel"; mode: "opentunnel" | "custom"; command?: string; url?: string }
   | { t: "updateApp" }
+  | { t: "restartExtension" }
   | { t: "setSettings"; patch: Partial<Settings> }
   | { t: "alwaysOn"; origin: string; on: boolean }
   | { t: "armTab"; tabId: number }
@@ -36,9 +40,6 @@ export type Request =
   | { t: "disarmSelf" }
   | { t: "capture"; req: { rect: Rect; viewportWidth: number; redact: Rect[]; mark?: Point; includeViewport?: boolean } }
   | { t: "zoom" }
-  | { t: "viewport"; tabId?: number; op: ViewportOp }
-  | { t: "viewportState"; tabId?: number }
-  | { t: "focusWidth" }
   | { t: "toast"; text: string }
   | { t: "focusItem"; tabId: number; id: string }
   | { t: "copyPrompt"; site?: string }
@@ -55,7 +56,5 @@ export type Broadcast =
   | { t: "toast"; text: string }
   | { t: "disarm" }
   | { t: "focusItem"; id: string }
-  | { t: "focusWidth" }
   | { t: "command"; command: "send" }
-  | { t: "viewport"; tabId?: number; state: ViewportState }
   | { t: "close" };

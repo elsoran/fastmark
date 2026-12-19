@@ -1,4 +1,4 @@
-//! Local stand-in for `cloudflared` in end-to-end tests: prints the local target
+//! Local stand-in tunnel for dev/e2e: prints the local target
 //! as the "public" URL (accepted only when `FASTMARK_TUNNEL_STUB=1`) and runs
 //! until terminated.
 
@@ -19,7 +19,7 @@ async fn main() {
             continue;
         }
         if args[i] == "--version" {
-            println!("cloudflared version stub");
+            println!("tunnelstub");
             return;
         }
         i += 1;

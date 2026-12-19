@@ -4,7 +4,7 @@ name: release
 # - Static Rust bridge binaries for macOS, Linux, and Windows (amd64 & arm64)
 # - Unpacked extension zip (with pinned key) + Chrome Web Store zip (without key)
 # - Signed self-hosted CRX3 package + update.xml feed, plus signed CWS CRX3 upload (CRX_PRIVATE_KEY secret)
-# - Signed SHA256SUMS + install scripts + pinned cloudflared version
+# - Signed SHA256SUMS + install scripts
 # - Automated Chrome Web Store API v2 upload on stable releases (when CWS_* vars/secrets exist)
 
 on:
@@ -102,16 +102,6 @@ jobs:
           merge-multiple: true
       - run: chmod +x dist/fastmark_linux_* dist/fastmark_darwin_*
 
-      - name: Pinned cloudflared
-        run: |
-          cfver="$(tr -d ' \r\n' < install/cloudflared-version)"
-          cp install/cloudflared-version dist/cloudflared-version
-          base="https://github.com/cloudflare/cloudflared/releases/download/$cfver"
-          mkdir -p cf
-          for a in cloudflared-darwin-amd64.tgz cloudflared-darwin-arm64.tgz cloudflared-linux-amd64 cloudflared-linux-arm64 cloudflared-windows-amd64.exe; do
-            curl -fsSL --retry 3 -o "cf/$a" "$base/$a"
-          done
-
       - name: Extension packages (unpacked + Chrome Web Store + signed CRX)
         working-directory: extension
         env:
@@ -148,7 +138,6 @@ jobs:
         run: |
           [ -n "$RELEASE_SIGNING_KEY" ] || { echo "Set the RELEASE_SIGNING_KEY secret"; exit 1; }
           (cd dist && sha256sum fastmark_* "fastmark-extension-$VERSION.zip" "fastmark-extension-cws-$VERSION.zip" "fastmark-extension-$VERSION.crx" "fastmark-extension-cws-$VERSION.crx" update.xml install.sh install.ps1) > SHA256SUMS
-          (cd cf && sha256sum cloudflared-*) >> SHA256SUMS
           mv SHA256SUMS dist/SHA256SUMS
           umask 077
           printf '%s\n' "$RELEASE_SIGNING_KEY" | tr -d '\r' > "$RUNNER_TEMP/release_key"
@@ -161,7 +150,7 @@ jobs:
       - name: Verify installer against this release
         run: |
           mkdir -p "$RUNNER_TEMP/home/.config/google-chrome"
-          FASTMARK_RELEASE_BASE="file://$PWD/dist" FASTMARK_CLOUDFLARED_BASE="file://$PWD/cf" \
+          FASTMARK_RELEASE_BASE="file://$PWD/dist" \
           FASTMARK_HOME="$RUNNER_TEMP/home" FASTMARK_NO_OPEN=1 HOME="$RUNNER_TEMP/home" \
             sh dist/install.sh
           "$RUNNER_TEMP/home/bin/fastmark" version | grep -q "$VERSION"
@@ -171,7 +160,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="dist/fastmark_* dist/fastmark-extension-*.zip dist/fastmark-extension-*.crx dist/update.xml dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sig dist/cloudflared-version"
+          files="dist/fastmark_* dist/fastmark-extension-*.zip dist/fastmark-extension-*.crx dist/update.xml dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/SHA256SUMS.sig"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber $files
           else

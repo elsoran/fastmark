@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "type": "session.state",
+  "payload": {
+    "sessionId": "9f2c1a7b3d4e5f60",
+    "started": false,
+    "link": "",
+    "prompt": "",
+    "tunnel": "provisioning",
+    "localOnly": false,
+    "agentConnected": false,
+    "ended": false
+  }
+}

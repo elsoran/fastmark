@@ -1,71 +1,27 @@
-//! Runs a Cloudflare quick tunnel (`cloudflared`) for the session, probes its
-//! reachability without poisoning the OS DNS cache, and restarts with backoff.
+//! Tunnel supervisors for a session: an embedded OpenTunnel link (the managed
+//! default) and user-supplied Custom commands, plus the public readiness probe.
 
+use opentunnel::{
+    Client, ClientOptions, Route, Routes, State as OpenTunnelState, Status as OpenTunnelStatus,
+    Storage, Tunnel as OpenTunnel,
+};
 use std::future::Future;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::net::UdpSocket;
 use tokio::process::Command;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
-/// Extracts a `https://<label>.trycloudflare.com` quick-tunnel URL from a line.
-pub fn find_quick_url(line: &str) -> Option<String> {
-    let mut rest = line;
-    while let Some(pos) = rest.find("https://") {
-        let cand = &rest[pos..];
-        let after = &cand["https://".len()..];
-        let end = after
-            .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.'))
-            .unwrap_or(after.len());
-        let host = &after[..end];
-        if let Some(sub) = host.strip_suffix(".trycloudflare.com")
-            && !sub.is_empty()
-            && sub
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        {
-            return Some(format!("https://{host}"));
-        }
-        rest = &cand["https://".len()..];
-    }
-    None
-}
+/// Profile name OpenTunnel uses inside Fastmark's private storage directory.
+pub const OPEN_TUNNEL_PROFILE: &str = "fastmark";
 
-/// Matches a `localhost.run` SSH tunnel URL (`https://<id>.lhr.life` or `*.app.lhr.life`).
-pub fn find_lhr_url(line: &str) -> Option<String> {
-    let mut rest = line;
-    while let Some(pos) = rest.find("https://") {
-        let cand = &rest[pos..];
-        let after = &cand["https://".len()..];
-        let end = after
-            .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.'))
-            .unwrap_or(after.len());
-        let host = &after[..end];
-        if let Some(sub) = host.strip_suffix(".lhr.life")
-            && !sub.is_empty()
-            && !sub.starts_with('.')
-            && !sub.ends_with('.')
-            && sub
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
-        {
-            return Some(format!("https://{host}"));
-        }
-        rest = &cand["https://".len()..];
-    }
-    None
-}
-
-/// Extracts any public tunnel HTTPS URL from a custom command's output, skipping
-/// common documentation/marketing domains.
+/// Extracts any public HTTPS tunnel URL from a custom command's output, skipping
+/// common documentation/marketing domains. Cloudflare quick tunnels, localhost.run
+/// and other user-run tunnels are all valid Custom targets.
 pub fn find_custom_url(line: &str) -> Option<String> {
-    if let Some(u) = find_quick_url(line).or_else(|| find_lhr_url(line)) {
-        return Some(u);
-    }
     let mut rest = line;
     while let Some(pos) = rest.find("https://") {
         let cand = &rest[pos..];
@@ -92,11 +48,8 @@ pub fn find_custom_url(line: &str) -> Option<String> {
     None
 }
 
-/// Matches either a Cloudflare quick-tunnel URL or a loopback URL (test stub only).
+/// Matches a loopback URL printed by the test-only local stub.
 pub fn find_stub_url(line: &str) -> Option<String> {
-    if let Some(u) = find_quick_url(line) {
-        return Some(u);
-    }
     let mut rest = line;
     while let Some(pos) = rest.find("http://127.0.0.1:") {
         let cand = &rest[pos..];
@@ -117,6 +70,10 @@ pub struct TunnelState {
     pub url: String,
     pub up: bool,
     pub err: String,
+    /// One-time OpenTunnel identity/certificate setup is in progress.
+    pub provisioning: bool,
+    /// A tunnel attempt is starting but has not attached yet.
+    pub starting: bool,
 }
 
 pub type ProbeFn =
@@ -125,18 +82,22 @@ pub type MatcherFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum TunnelKind {
-    /// Default Cloudflare anonymous quick tunnel (`cloudflared tunnel --url ...`).
+    /// Embedded OpenTunnel client with a persistent per-install identity.
     #[default]
-    CloudflareQuick,
-    /// Built-in OpenSSH reverse tunnel via `nokey@localhost.run` (zero install, zero 429).
-    SshLocalhostRun,
+    OpenTunnel,
     /// User-supplied shell command template (`{port}`, `{target}`) with optional fixed HTTPS URL.
     Custom { command: String, fixed_url: String },
+    /// Test-only local stand-in (`FASTMARK_TUNNEL_STUB=1`); never selectable from settings.
+    Stub,
 }
 
 pub struct Manager {
+    /// Executable for Custom/Stub tunnels. Unused by OpenTunnel.
     pub binary: String,
+    /// Local target URL (`http://127.0.0.1:<port>`).
     pub target: String,
+    /// Directory holding the persistent OpenTunnel profile.
+    pub open_tunnel_home: PathBuf,
     pub kind: TunnelKind,
     pub matcher: MatcherFn,
     pub probe: Option<ProbeFn>,
@@ -149,12 +110,13 @@ pub struct Manager {
 }
 
 impl Manager {
-    pub fn new(binary: String, target: String) -> Self {
+    pub fn new(binary: String, target: String, open_tunnel_home: PathBuf) -> Self {
         Self {
             binary,
             target,
-            kind: TunnelKind::CloudflareQuick,
-            matcher: Arc::new(find_quick_url),
+            open_tunnel_home,
+            kind: TunnelKind::OpenTunnel,
+            matcher: Arc::new(find_custom_url),
             probe: None,
             on_change: None,
             start_timeout: Duration::from_secs(90),
@@ -166,15 +128,11 @@ impl Manager {
     }
 
     pub fn with_kind(mut self, kind: TunnelKind) -> Self {
-        match &kind {
-            TunnelKind::CloudflareQuick => {}
-            TunnelKind::SshLocalhostRun => {
-                self.matcher = Arc::new(find_lhr_url);
-            }
-            TunnelKind::Custom { .. } => {
-                self.matcher = Arc::new(find_custom_url);
-            }
-        }
+        self.matcher = match &kind {
+            TunnelKind::OpenTunnel => Arc::new(find_custom_url),
+            TunnelKind::Custom { .. } => Arc::new(find_custom_url),
+            TunnelKind::Stub => Arc::new(find_stub_url),
+        };
         self.kind = kind;
         self
     }
@@ -190,49 +148,317 @@ impl Manager {
         self.state.lock().unwrap().clone()
     }
 
-    /// Runs the tunnel supervisor until `stop` becomes `true` or consecutive
-    /// quick failures reach `max_failures`.
-    pub async fn run(&self, mut stop: watch::Receiver<bool>) {
-        let mut backoff = self.min_backoff;
-        let mut failures = 0usize;
+    /// Runs the selected tunnel until stopped. OpenTunnel manages its own
+    /// reconnect loop; Custom/Stub children are restarted with backoff.
+    pub async fn run(&self, stop: watch::Receiver<bool>) {
+        match &self.kind {
+            TunnelKind::OpenTunnel => self.run_open_tunnel(stop).await,
+            TunnelKind::Custom { .. } | TunnelKind::Stub => self.run_child(stop).await,
+        }
+    }
 
-        while !*stop.borrow() {
-            let started = Instant::now();
-            let err = self.once(stop.clone()).await;
+    fn fail(&self, message: String) {
+        self.set(TunnelState {
+            err: message,
+            ..Default::default()
+        });
+    }
+
+    /// A failure the supervisor will not retry. The "gave up: " marker tells
+    /// the Side Panel to show it as a failed link rather than "Reconnecting…".
+    fn fail_terminal(&self, message: String) {
+        self.fail(format!("gave up: {message}"));
+    }
+
+    async fn run_open_tunnel(&self, mut stop: watch::Receiver<bool>) {
+        let client = open_tunnel_client(&self.open_tunnel_home);
+        let target = self
+            .target
+            .strip_prefix("http://")
+            .unwrap_or(&self.target)
+            .trim_end_matches('/')
+            .to_owned();
+        let mut backoff = self.min_backoff;
+        let mut repairs = 0u8;
+
+        loop {
             if *stop.borrow() {
-                break;
-            }
-            if started.elapsed() > Duration::from_secs(60) {
-                backoff = self.min_backoff;
-                failures = 0;
-            }
-            failures += 1;
-            let msg = err.unwrap_or_else(|| "tunnel stopped".to_owned());
-            if msg.contains("429") && backoff < Duration::from_secs(60) {
-                backoff = Duration::from_secs(60);
-            }
-            if failures >= self.max_failures {
-                self.set(TunnelState {
-                    url: String::new(),
-                    up: false,
-                    err: format!(
-                        "gave up after {failures} tries ({msg}); end the session and start a new one to try again"
-                    ),
-                });
                 return;
             }
-            self.set(TunnelState {
-                url: String::new(),
-                up: false,
-                err: msg,
-            });
-            tokio::select! {
-                _ = tokio::time::sleep(backoff) => {}
-                _ = stop.changed() => {}
+
+            let existing = match client.get(OPEN_TUNNEL_PROFILE) {
+                Ok(identity) => identity,
+                Err(e) => {
+                    self.fail_terminal(format!(
+                        "OpenTunnel identity at {} is unreadable: {e}",
+                        self.open_tunnel_home.display()
+                    ));
+                    return;
+                }
+            };
+
+            // A stored identity is the fast path: connect immediately. The
+            // upstream client refreshes renewed certificates in the background,
+            // so later sessions do not wait for an API round-trip or issuance.
+            let identity = match existing {
+                Some(identity) => identity,
+                None => match self.ensure_identity(&client, &mut stop).await {
+                    Setup::Ready(identity) => identity,
+                    Setup::Stopped => return,
+                    Setup::Failed(e) => {
+                        self.fail_terminal(format!(
+                            "OpenTunnel setup failed: {e}. Use Local or Custom, or try again."
+                        ));
+                        return;
+                    }
+                },
+            };
+
+            if !valid_hostname(&identity.hostname) {
+                self.fail_terminal(
+                    "OpenTunnel identity has an invalid hostname; refusing to publish it"
+                        .to_owned(),
+                );
+                return;
             }
-            backoff = (backoff * 2).min(self.max_backoff);
+
+            let route = match random_route() {
+                Ok(route) => route,
+                Err(e) => {
+                    self.fail_terminal(format!("OpenTunnel route: {e}"));
+                    return;
+                }
+            };
+            let mut routes = Routes::new();
+            routes.insert(route.clone(), Route::new(target.clone()));
+            let tunnel = match client.connect(OPEN_TUNNEL_PROFILE, routes) {
+                Ok(tunnel) => tunnel,
+                Err(e) => {
+                    self.fail_terminal(format!("OpenTunnel could not start: {e}"));
+                    return;
+                }
+            };
+            let url = format!("https://{route}.{}", identity.hostname);
+            let started = Instant::now();
+            let end = self.monitor(tunnel, url, &mut stop).await;
+            match end {
+                End::Stopped => return,
+                End::Retry => {
+                    if started.elapsed() > Duration::from_secs(60) {
+                        backoff = self.min_backoff;
+                    }
+                    if wait_or_stop(&mut stop, backoff).await {
+                        return;
+                    }
+                    backoff = (backoff * 2).min(self.max_backoff);
+                }
+                End::Fatal(error) => {
+                    if error.contains("cert_not_ready") && repairs < 3 {
+                        repairs += 1;
+                        eprintln!(
+                            "fastmark: OpenTunnel certificate not ready; refreshing identity"
+                        );
+                        match self.ensure_identity(&client, &mut stop).await {
+                            Setup::Ready(_) => {
+                                backoff = self.min_backoff;
+                                continue;
+                            }
+                            Setup::Stopped => return,
+                            Setup::Failed(e) => {
+                                self.fail_terminal(format!(
+                                    "OpenTunnel certificate setup failed: {e}"
+                                ));
+                                return;
+                            }
+                        }
+                    }
+                    if error.contains("bad_token") && repairs < 3 {
+                        repairs += 1;
+                        eprintln!(
+                            "fastmark: OpenTunnel rejected the stored identity; creating a new one"
+                        );
+                        let _ = client.storage().remove(OPEN_TUNNEL_PROFILE);
+                        match self.ensure_identity(&client, &mut stop).await {
+                            Setup::Ready(_) => {
+                                backoff = self.min_backoff;
+                                continue;
+                            }
+                            Setup::Stopped => return,
+                            Setup::Failed(e) => {
+                                self.fail_terminal(format!("OpenTunnel setup failed: {e}"));
+                                return;
+                            }
+                        }
+                    }
+                    let detail = if error.is_empty() {
+                        "OpenTunnel stopped".to_owned()
+                    } else {
+                        format!("OpenTunnel stopped: {error}")
+                    };
+                    self.fail_terminal(format!(
+                        "{detail}. Switch to Local or Custom, or try again in a new session."
+                    ));
+                    return;
+                }
+            }
         }
-        self.set(TunnelState::default());
+    }
+
+    /// Ensures a stored OpenTunnel identity, showing the one-time provisioning
+    /// state while creation or certificate issuance runs. Dropping this future
+    /// on stop is safe: the upstream client saves a pending identity first and
+    /// resumes it on the next attempt.
+    async fn ensure_identity(&self, client: &Client, stop: &mut watch::Receiver<bool>) -> Setup {
+        if *stop.borrow() {
+            return Setup::Stopped;
+        }
+        self.set(TunnelState {
+            provisioning: true,
+            ..Default::default()
+        });
+        let ensure = client.ensure(OPEN_TUNNEL_PROFILE);
+        tokio::pin!(ensure);
+        let result = tokio::select! {
+            res = &mut ensure => res,
+            _ = stop.changed() => return Setup::Stopped,
+        };
+        match result {
+            Ok(identity) => {
+                self.set(TunnelState {
+                    starting: true,
+                    ..Default::default()
+                });
+                Setup::Ready(identity)
+            }
+            Err(e) => Setup::Failed(e.to_string()),
+        }
+    }
+
+    /// Keeps the link published only while OpenTunnel is attached and the
+    /// Fastmark probe succeeds. Reconnects are handled by the upstream client.
+    async fn monitor(
+        &self,
+        tunnel: OpenTunnel,
+        url: String,
+        stop: &mut watch::Receiver<bool>,
+    ) -> End {
+        let mut status = tunnel.status_watch();
+        let (probe_tx, mut probe_rx) = mpsc::unbounded_channel::<(u64, Result<(), String>)>();
+        let mut mon = Monitor {
+            generation: 0,
+            attached: false,
+            up: false,
+            probe_task: None,
+            probe_tx,
+        };
+        let probe = self.probe.clone();
+        let timeout = self.start_timeout;
+
+        let initial = { status.borrow_and_update().clone() };
+        let fatal = initial.last_error.clone().unwrap_or_default();
+        if !self.handle_status(&initial, &mut mon, &url, &probe, timeout) {
+            mon.abort_probe();
+            let _ = tunnel.close().await;
+            return End::Fatal(fatal);
+        }
+
+        loop {
+            tokio::select! {
+                _ = stop.changed() => {
+                    if *stop.borrow() {
+                        mon.abort_probe();
+                        let _ = tunnel.close().await;
+                        return End::Stopped;
+                    }
+                }
+                changed = status.changed() => {
+                    if changed.is_err() {
+                        mon.abort_probe();
+                        let _ = tunnel.close().await;
+                        return End::Fatal("tunnel closed unexpectedly".to_owned());
+                    }
+                    let st = { status.borrow_and_update().clone() };
+                    let fatal = st.last_error.clone().unwrap_or_default();
+                    let keep_going = self.handle_status(&st, &mut mon, &url, &probe, timeout);
+                    if !keep_going {
+                        mon.abort_probe();
+                        let _ = tunnel.close().await;
+                        return End::Fatal(fatal);
+                    }
+                }
+                Some((generation, result)) = probe_rx.recv() => {
+                    if generation == mon.generation && mon.attached {
+                        match result {
+                            Ok(()) => {
+                                mon.up = true;
+                                self.set(TunnelState {
+                                    url: url.clone(),
+                                    up: true,
+                                    ..Default::default()
+                                });
+                            }
+                            Err(e) => {
+                                self.fail(format!("OpenTunnel link not reachable: {e}"));
+                                mon.abort_probe();
+                                let _ = tunnel.close().await;
+                                return End::Retry;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Applies one upstream status update. Returns false when the tunnel
+    /// stopped and cannot continue on its own.
+    fn handle_status(
+        &self,
+        st: &OpenTunnelStatus,
+        mon: &mut Monitor,
+        url: &str,
+        probe: &Option<ProbeFn>,
+        timeout: Duration,
+    ) -> bool {
+        match st.state {
+            OpenTunnelState::Connected => {
+                if mon.attached {
+                    return true;
+                }
+                mon.abort_probe();
+                mon.attached = true;
+                mon.up = false;
+                let generation = mon.generation;
+                match probe {
+                    Some(probe) => {
+                        let probe = probe.clone();
+                        let url = url.to_owned();
+                        let tx = mon.probe_tx.clone();
+                        mon.probe_task = Some(tokio::spawn(async move {
+                            run_probe(probe, url, timeout, generation, tx).await;
+                        }));
+                    }
+                    None => {
+                        let _ = mon.probe_tx.send((generation, Ok(())));
+                    }
+                }
+                true
+            }
+            OpenTunnelState::Reconnecting => {
+                mon.lose();
+                self.fail(
+                    st.last_error
+                        .clone()
+                        .unwrap_or_else(|| "connection lost; reconnecting".to_owned()),
+                );
+                true
+            }
+            OpenTunnelState::Stopped => {
+                mon.lose();
+                false
+            }
+            OpenTunnelState::WaitingRoutes | OpenTunnelState::Connecting => true,
+        }
     }
 
     fn target_port(&self) -> &str {
@@ -241,45 +467,6 @@ impl Manager {
 
     fn build_command(&self) -> Command {
         match &self.kind {
-            TunnelKind::CloudflareQuick => {
-                let mut cmd = Command::new(&self.binary);
-                cmd.args([
-                    "tunnel",
-                    "--no-autoupdate",
-                    "--protocol",
-                    "http2",
-                    "--url",
-                    &self.target,
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped());
-                cmd
-            }
-            TunnelKind::SshLocalhostRun => {
-                let null_hosts = if cfg!(windows) { "NUL" } else { "/dev/null" };
-                let forward = format!("80:127.0.0.1:{}", self.target_port());
-                let mut cmd = Command::new("ssh");
-                cmd.args([
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    "-o",
-                    &format!("UserKnownHostsFile={null_hosts}"),
-                    "-o",
-                    "ServerAliveInterval=30",
-                    "-o",
-                    "ServerAliveCountMax=3",
-                    "-o",
-                    "ExitOnForwardFailure=yes",
-                    "-T",
-                    "-R",
-                    &forward,
-                    "nokey@localhost.run",
-                ])
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-                cmd
-            }
             TunnelKind::Custom { command, .. } => {
                 let expanded = command
                     .replace("{target}", &self.target)
@@ -298,7 +485,58 @@ impl Manager {
                     .stderr(Stdio::piped());
                 cmd
             }
+            TunnelKind::Stub => {
+                let mut cmd = Command::new(&self.binary);
+                cmd.args(["--url", &self.target])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                cmd
+            }
+            TunnelKind::OpenTunnel => unreachable!("OpenTunnel is not a child process"),
         }
+    }
+
+    async fn run_child(&self, mut stop: watch::Receiver<bool>) {
+        let mut backoff = self.min_backoff;
+        let mut failures = 0usize;
+
+        while !*stop.borrow() {
+            let started = Instant::now();
+            let err = self.once(stop.clone()).await;
+            if *stop.borrow() {
+                break;
+            }
+            if started.elapsed() > Duration::from_secs(60) {
+                backoff = self.min_backoff;
+                failures = 0;
+            }
+            failures += 1;
+            let msg = err.unwrap_or_else(|| "tunnel stopped".to_owned());
+            if failures >= self.max_failures {
+                self.set(TunnelState {
+                    url: String::new(),
+                    up: false,
+                    err: format!(
+                        "gave up after {failures} tries ({msg}); end the session and start a new one to try again"
+                    ),
+                    ..Default::default()
+                });
+                return;
+            }
+            self.set(TunnelState {
+                url: String::new(),
+                up: false,
+                err: msg,
+                ..Default::default()
+            });
+            tokio::select! {
+                _ = tokio::time::sleep(backoff) => {}
+                _ = stop.changed() => {}
+            }
+            backoff = (backoff * 2).min(self.max_backoff);
+        }
+        self.set(TunnelState::default());
     }
 
     async fn once(&self, mut stop: watch::Receiver<bool>) -> Option<String> {
@@ -335,15 +573,12 @@ impl Manager {
         };
 
         let (url_tx, mut url_rx) = tokio::sync::oneshot::channel::<String>();
-        let (ready_tx, mut ready_rx) = tokio::sync::oneshot::channel::<()>();
         let url_tx = Arc::new(Mutex::new(Some(url_tx)));
-        let ready_tx = Arc::new(Mutex::new(Some(ready_tx)));
         let last_err = Arc::new(Mutex::new(String::new()));
 
         let spawn_reader = |pipe: Option<Box<dyn tokio::io::AsyncRead + Unpin + Send>>| {
             let Some(pipe) = pipe else { return };
             let utx = url_tx.clone();
-            let rtx = ready_tx.clone();
             let err_ref = last_err.clone();
             let matcher = self.matcher.clone();
             tokio::spawn(async move {
@@ -354,13 +589,7 @@ impl Manager {
                     {
                         let _ = sender.send(u);
                     }
-                    if line.contains("Registered tunnel connection")
-                        && let Some(sender) = rtx.lock().unwrap().take()
-                    {
-                        let _ = sender.send(());
-                    }
-                    if line.contains("429")
-                        || line.contains(" ERR ")
+                    if line.contains(" ERR ")
                         || line.contains("provisioning failed")
                         || line.contains("Permission denied")
                         || line.contains("Connection refused")
@@ -386,9 +615,6 @@ impl Manager {
 
         let format_exit = |status: std::io::Result<std::process::ExitStatus>| -> String {
             let detail = last_err.lock().unwrap().clone();
-            if detail.contains("429") {
-                return "Cloudflare rate-limited quick tunnels (429). Use local link or SSH tunnel instead.".to_owned();
-            }
             if !detail.is_empty() {
                 return format!("tunnel exited: {detail}");
             }
@@ -428,45 +654,13 @@ impl Manager {
             }
         };
 
-        // Wait for cloudflared to register its edge connection before probing DNS,
-        // so we don't race Cloudflare's DNS propagation on fresh quick tunnels.
-        if url.ends_with(".trycloudflare.com") {
-            let reg_cap = tokio::time::sleep(Duration::from_secs(10));
-            tokio::pin!(reg_cap);
-            tokio::select! {
-                _ = &mut ready_rx => {}
-                _ = &mut reg_cap => {}
-                status = child.wait() => {
-                    return Some(format_exit(status));
-                }
-                _ = &mut deadline => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
-                    return Some(format!("tunnel {url} timed out waiting for edge registration"));
-                }
-                _ = stop.changed() => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
-                    return None;
-                }
-            }
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_millis(500)) => {}
-                _ = stop.changed() => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
-                    return None;
-                }
-            }
-        }
-
         if let Some(probe) = &self.probe {
             loop {
                 let probe_fut = tokio::time::timeout(Duration::from_secs(5), probe(url.clone()));
                 let probe_res = tokio::select! {
                     r = probe_fut => r,
                     status = child.wait() => {
-                        return Some(format!("cloudflared exited: {status:?}"));
+                        return Some(format!("tunnel exited: {status:?}"));
                     }
                     _ = &mut deadline => {
                         let _ = child.kill().await;
@@ -474,9 +668,12 @@ impl Manager {
                         return Some(format!("tunnel {url} not reachable: timed out"));
                     }
                     _ = stop.changed() => {
-                        let _ = child.kill().await;
-                        let _ = child.wait().await;
-                        return None;
+                        if *stop.borrow() {
+                            let _ = child.kill().await;
+                            let _ = child.wait().await;
+                            return None;
+                        }
+                        return Some("stopped".to_owned());
                     }
                 };
                 match probe_res {
@@ -485,7 +682,7 @@ impl Manager {
                         tokio::select! {
                             _ = tokio::time::sleep(Duration::from_millis(750)) => {}
                             status = child.wait() => {
-                                return Some(format!("cloudflared exited: {status:?}"));
+                                return Some(format!("tunnel exited: {status:?}"));
                             }
                             _ = &mut deadline => {
                                 let _ = child.kill().await;
@@ -493,9 +690,12 @@ impl Manager {
                                 return Some(format!("tunnel {url} not reachable: {e}"));
                             }
                             _ = stop.changed() => {
-                                let _ = child.kill().await;
-                                let _ = child.wait().await;
-                                return None;
+                                if *stop.borrow() {
+                                    let _ = child.kill().await;
+                                    let _ = child.wait().await;
+                                    return None;
+                                }
+                                return Some("stopped".to_owned());
                             }
                         }
                     }
@@ -508,9 +708,12 @@ impl Manager {
                                 return Some(format!("tunnel {url} not reachable: probe timeout"));
                             }
                             _ = stop.changed() => {
-                                let _ = child.kill().await;
-                                let _ = child.wait().await;
-                                return None;
+                                if *stop.borrow() {
+                                    let _ = child.kill().await;
+                                    let _ = child.wait().await;
+                                    return None;
+                                }
+                                return Some("stopped".to_owned());
                             }
                         }
                     }
@@ -521,36 +724,147 @@ impl Manager {
         self.set(TunnelState {
             url,
             up: true,
-            err: String::new(),
+            ..Default::default()
         });
 
         tokio::select! {
-            status = child.wait() => Some(format!("cloudflared exited: {status:?}")),
+            status = child.wait() => Some(format!("tunnel exited: {status:?}")),
             _ = stop.changed() => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
-                None
+                if *stop.borrow() {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    None
+                } else {
+                    Some("stopped".to_owned())
+                }
             }
         }
     }
 }
 
-/// Checks the new public quick-tunnel URL without touching the OS DNS cache
-/// or poisoning recursive resolvers' negative (NXDOMAIN) caches: queries
-/// `trycloudflare.com`'s authoritative nameserver directly first, and connects
-/// to that IP with TLS SNI set to the tunnel host.
-pub async fn dns_safe_probe(base: &str, secret: &str, probe_token: &str) -> Result<(), String> {
-    let host = base
-        .strip_prefix("https://")
-        .ok_or_else(|| format!("unexpected tunnel url {base}"))?;
-    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(4));
-    if host.ends_with(".trycloudflare.com") {
-        let ip = resolve_without_poisoning(host).await?;
-        builder = builder.resolve(host, SocketAddr::new(ip, 443));
-    } else if let Ok(ip) = resolve_without_poisoning(host).await {
-        builder = builder.resolve(host, SocketAddr::new(ip, 443));
+enum Setup {
+    Ready(opentunnel::Identity),
+    Stopped,
+    Failed(String),
+}
+
+enum End {
+    Stopped,
+    Retry,
+    Fatal(String),
+}
+
+struct Monitor {
+    generation: u64,
+    attached: bool,
+    up: bool,
+    probe_task: Option<tokio::task::JoinHandle<()>>,
+    probe_tx: mpsc::UnboundedSender<(u64, Result<(), String>)>,
+}
+
+impl Monitor {
+    fn abort_probe(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        if let Some(task) = self.probe_task.take() {
+            task.abort();
+        }
     }
-    let client = builder.build().map_err(|e| format!("client: {e}"))?;
+
+    fn lose(&mut self) {
+        self.attached = false;
+        self.up = false;
+        self.abort_probe();
+    }
+}
+
+/// Reads the stored OpenTunnel identity for diagnostics (`fastmark doctor`)
+/// without making any network request.
+pub fn stored_identity(home: &Path) -> Result<Option<opentunnel::Identity>, String> {
+    open_tunnel_client(home)
+        .get(OPEN_TUNNEL_PROFILE)
+        .map_err(|e| e.to_string())
+}
+
+fn open_tunnel_client(home: &Path) -> Client {
+    let api = std::env::var("OPENTUNNEL_API")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .and_then(|v| v.parse::<url::Url>().ok());
+    Client::new(ClientOptions {
+        api,
+        storage: Some(Storage::at(home)),
+        ca_cert: None,
+    })
+}
+
+/// The OpenTunnel API returns `<id>.opentunnel.xyz`, but the hostname is read
+/// from local storage at publish time, so validate it before building a link.
+fn valid_hostname(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.contains('.')
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+fn random_route() -> Result<String, String> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(hex::encode(bytes))
+}
+
+async fn wait_or_stop(stop: &mut watch::Receiver<bool>, delay: Duration) -> bool {
+    if *stop.borrow() {
+        return true;
+    }
+    tokio::select! {
+        _ = tokio::time::sleep(delay) => *stop.borrow(),
+        _ = stop.changed() => *stop.borrow(),
+    }
+}
+
+async fn run_probe(
+    probe: ProbeFn,
+    url: String,
+    timeout: Duration,
+    generation: u64,
+    tx: mpsc::UnboundedSender<(u64, Result<(), String>)>,
+) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let last_err = match tokio::time::timeout(Duration::from_secs(5), probe(url.clone())).await
+        {
+            Ok(Ok(())) => {
+                let _ = tx.send((generation, Ok(())));
+                return;
+            }
+            Ok(Err(e)) => e,
+            Err(_) => "probe timed out".to_owned(),
+        };
+        if tokio::time::Instant::now() >= deadline {
+            let _ = tx.send((generation, Err(last_err)));
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(750)).await;
+    }
+}
+
+/// Checks the public link end-to-end through the tunnel. The OpenTunnel
+/// hostname is persistent (wildcard DNS is already live), so a normal trusted
+/// HTTPS request is enough; the probe header keeps this read from counting as
+/// "Agent connected".
+pub async fn probe_link(base: &str, secret: &str, probe_token: &str) -> Result<(), String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .build()
+        .map_err(|e| format!("client: {e}"))?;
     let url = format!("{base}/s/{secret}/");
     let resp = client
         .get(&url)
@@ -564,217 +878,8 @@ pub async fn dns_safe_probe(base: &str, secret: &str, probe_token: &str) -> Resu
     Ok(())
 }
 
-enum DnsErr {
-    /// Server replied, but the record is not published yet (e.g. NXDOMAIN).
-    NoRecord,
-    /// Network or UDP timeout (e.g. outbound UDP/53 blocked by firewall).
-    Unreachable,
-}
-
-/// Authoritative NS anycast IP for `trycloudflare.com` (`kevin.ns.cloudflare.com`).
-/// Authoritative nameservers never negatively cache NXDOMAIN, avoiding the 60s
-/// SOA negative-cache trap on recursive resolvers like `1.1.1.1`.
-const TRYCF_NS_FALLBACK: IpAddr = IpAddr::V4(Ipv4Addr::new(108, 162, 193, 191));
-static TRYCF_NS_IP: OnceLock<IpAddr> = OnceLock::new();
-
-async fn trycf_ns_ip() -> IpAddr {
-    if let Some(&ip) = TRYCF_NS_IP.get() {
-        return ip;
-    }
-    if let Ok(ip) = discover_trycf_ns().await {
-        let _ = TRYCF_NS_IP.set(ip);
-        return ip;
-    }
-    TRYCF_NS_FALLBACK
-}
-
-async fn discover_trycf_ns() -> Result<IpAddr, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let ns_resp: serde_json::Value = client
-        .get("https://1.1.1.1/dns-query?name=trycloudflare.com&type=NS")
-        .header("Accept", "application/dns-json")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
-    let ns_host = ns_resp
-        .get("Answer")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter(|a| a.get("type").and_then(|v| v.as_u64()) == Some(2))
-                .find_map(|a| a.get("data").and_then(|v| v.as_str()))
-        })
-        .map(|s| s.trim_end_matches('.'))
-        .ok_or_else(|| "no NS".to_owned())?;
-    doh_query(&format!("https://1.1.1.1/dns-query?name={ns_host}&type=A")).await
-}
-
-/// Resolves a quick-tunnel host without touching the OS DNS cache or poisoning
-/// `1.1.1.1`'s 60s NXDOMAIN cache. Falls back to DoH only when outbound UDP/53
-/// itself is unreachable (blocked by firewall).
-async fn resolve_without_poisoning(host: &str) -> Result<IpAddr, String> {
-    let ns = if host.ends_with(".trycloudflare.com") {
-        SocketAddr::new(trycf_ns_ip().await, 53)
-    } else {
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 53)
-    };
-    let rd = !host.ends_with(".trycloudflare.com");
-    match dns_query_udp(ns, host, 1, rd).await {
-        Ok(ip) => Ok(ip),
-        // Authoritative NS confirmed the record is not live yet: do NOT touch
-        // recursive resolvers (1.1.1.1 / 8.8.8.8) or we'd poison their 60s cache.
-        Err(DnsErr::NoRecord) => Err("dns propagating".into()),
-        // Outbound UDP/53 is blocked or timed out: use DoH over HTTPS/443.
-        Err(DnsErr::Unreachable) => {
-            if let Ok(ip) =
-                doh_query(&format!("https://dns.google/resolve?name={host}&type=A")).await
-            {
-                return Ok(ip);
-            }
-            doh_query(&format!("https://1.1.1.1/dns-query?name={host}&type=A")).await
-        }
-    }
-}
-
-async fn doh_query(url: &str) -> Result<IpAddr, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(3))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp: serde_json::Value = client
-        .get(url)
-        .header("Accept", "application/dns-json")
-        .send()
-        .await
-        .map_err(|e| format!("doh: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("doh json: {e}"))?;
-    if let Some(answers) = resp.get("Answer").and_then(|v| v.as_array()) {
-        for a in answers {
-            if a.get("type").and_then(|v| v.as_u64()) == Some(1)
-                && let Some(data) = a.get("data").and_then(|v| v.as_str())
-                && let Ok(ip) = data.parse::<IpAddr>()
-            {
-                return Ok(ip);
-            }
-        }
-    }
-    Err("doh: no answer".into())
-}
-
-async fn dns_query_udp(
-    server: SocketAddr,
-    host: &str,
-    qtype: u16,
-    recursion_desired: bool,
-) -> Result<IpAddr, DnsErr> {
-    let mut txid = [0u8; 2];
-    let _ = getrandom::fill(&mut txid);
-    let mut pkt = Vec::with_capacity(64);
-    pkt.extend_from_slice(&[
-        txid[0],
-        txid[1],
-        if recursion_desired { 0x01 } else { 0x00 },
-        0x00,
-        0x00,
-        0x01, // QDCOUNT=1
-        0x00,
-        0x00, // ANCOUNT=0
-        0x00,
-        0x00, // NSCOUNT=0
-        0x00,
-        0x00, // ARCOUNT=0
-    ]);
-    for label in host.split('.') {
-        if label.is_empty() || label.len() > 63 {
-            return Err(DnsErr::Unreachable);
-        }
-        pkt.push(label.len() as u8);
-        pkt.extend_from_slice(label.as_bytes());
-    }
-    pkt.push(0);
-    pkt.extend_from_slice(&qtype.to_be_bytes());
-    pkt.extend_from_slice(&1u16.to_be_bytes()); // QCLASS=IN
-
-    let sock = UdpSocket::bind("0.0.0.0:0")
-        .await
-        .map_err(|_| DnsErr::Unreachable)?;
-    sock.send_to(&pkt, server)
-        .await
-        .map_err(|_| DnsErr::Unreachable)?;
-
-    let mut buf = [0u8; 512];
-    let (n, _) = tokio::time::timeout(Duration::from_millis(1500), sock.recv_from(&mut buf))
-        .await
-        .map_err(|_| DnsErr::Unreachable)?
-        .map_err(|_| DnsErr::Unreachable)?;
-    parse_dns_answer(&buf[..n], txid, qtype).ok_or(DnsErr::NoRecord)
-}
-
-fn skip_dns_name(pkt: &[u8], mut off: usize) -> Option<usize> {
-    loop {
-        let len = *pkt.get(off)? as usize;
-        if len == 0 {
-            return Some(off + 1);
-        }
-        if len & 0xC0 == 0xC0 {
-            return Some(off + 2);
-        }
-        off = off.checked_add(1 + len)?;
-    }
-}
-
-fn parse_dns_answer(pkt: &[u8], txid: [u8; 2], want_type: u16) -> Option<IpAddr> {
-    if pkt.len() < 12 || pkt[0] != txid[0] || pkt[1] != txid[1] {
-        return None;
-    }
-    let qdcount = u16::from_be_bytes([pkt[4], pkt[5]]);
-    let ancount = u16::from_be_bytes([pkt[6], pkt[7]]);
-    let mut off = 12usize;
-    for _ in 0..qdcount {
-        off = skip_dns_name(pkt, off)?;
-        off = off.checked_add(4)?;
-    }
-    for _ in 0..ancount {
-        off = skip_dns_name(pkt, off)?;
-        if off + 10 > pkt.len() {
-            return None;
-        }
-        let rtype = u16::from_be_bytes([pkt[off], pkt[off + 1]]);
-        let rdlen = u16::from_be_bytes([pkt[off + 8], pkt[off + 9]]) as usize;
-        off += 10;
-        if off + rdlen > pkt.len() {
-            return None;
-        }
-        if rtype == want_type {
-            if want_type == 1 && rdlen == 4 {
-                return Some(IpAddr::V4(Ipv4Addr::new(
-                    pkt[off],
-                    pkt[off + 1],
-                    pkt[off + 2],
-                    pkt[off + 3],
-                )));
-            }
-            if want_type == 28 && rdlen == 16 {
-                let mut b = [0u8; 16];
-                b.copy_from_slice(&pkt[off..off + 16]);
-                return Some(IpAddr::V6(Ipv6Addr::from(b)));
-            }
-        }
-        off += rdlen;
-    }
-    None
-}
-
-/// Ensures child `cloudflared.exe` processes die immediately when `fastmark.exe`
-/// exits or is terminated on Windows (matching `PR_SET_PDEATHSIG` on Linux).
+/// Ensures child tunnel processes die immediately when `fastmark.exe` exits or
+/// is terminated on Windows (matching `PR_SET_PDEATHSIG` on Linux).
 #[cfg(windows)]
 mod win_job {
     use std::ffi::c_void;
@@ -870,23 +975,12 @@ mod tests {
     #[test]
     fn url_matchers() {
         assert_eq!(
-            find_quick_url("INF |  https://quiet-river-1234.trycloudflare.com  |"),
-            Some("https://quiet-river-1234.trycloudflare.com".into())
-        );
-        assert_eq!(find_quick_url("INF | http://127.0.0.1:4321 |"), None);
-        assert_eq!(
-            find_lhr_url(
-                "a0333cec26fa41.app.lhr.life tunneled with tls termination, https://a0333cec26fa41.app.lhr.life"
-            ),
-            Some("https://a0333cec26fa41.app.lhr.life".into())
-        );
-        assert_eq!(
-            find_lhr_url("To set up custom domains go to https://admin.localhost.run/"),
-            None
-        );
-        assert_eq!(
             find_custom_url("Forwarding https://abc-123.ngrok-free.app -> http://127.0.0.1:8080"),
             Some("https://abc-123.ngrok-free.app".into())
+        );
+        assert_eq!(
+            find_custom_url("INF |  https://quiet-river-1234.trycloudflare.com  |"),
+            Some("https://quiet-river-1234.trycloudflare.com".into())
         );
         assert_eq!(
             find_custom_url("See https://developers.cloudflare.com/cloudflare-one/"),
@@ -896,6 +990,23 @@ mod tests {
             find_stub_url("INF |  http://127.0.0.1:4321  |"),
             Some("http://127.0.0.1:4321".into())
         );
+    }
+
+    #[test]
+    fn hostname_validation_rejects_link_injection() {
+        assert!(valid_hostname("vqte2h3sbgns.opentunnel.xyz"));
+        assert!(!valid_hostname(""));
+        assert!(!valid_hostname("localhost"));
+        assert!(!valid_hostname("evil.example/path"));
+        assert!(!valid_hostname("-bad.example"));
+        assert!(!valid_hostname("UPPER.example"));
+    }
+
+    #[test]
+    fn random_route_is_a_valid_dns_label() {
+        let route = random_route().unwrap();
+        assert_eq!(route.len(), 16);
+        assert!(route.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 
     #[cfg(windows)]

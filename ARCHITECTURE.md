@@ -12,19 +12,23 @@ comments, selectors, text changes and browser errors; they can ask questions in
 each item's thread and resolve items with a summary that shows on the page.
 
 - **Extension** (Chrome MV3; also Edge, Brave and other Chromium browsers):
-  modes, overlay UI (Preact, closed shadow root), screenshots, viewport sizes,
-  error capture, and the native Side Panel (threads, session, viewport bar).
-- **Bridge** (`fastmark`, one static pure-Rust binary ~2.7 MB, zero C deps, no
+  modes, overlay UI (Preact, closed shadow root), screenshots, error capture,
+  and the review panel (native docked Side Panel or popout window: threads,
+  session controls).
+- **Bridge** (`fastmark`, one static pure-Rust binary ~4.2 MB, zero C deps, no
   runtime, no database): the native messaging host the extension starts. It
   persists items as atomic JSON files with an in-memory `BTreeMap` index, serves
   the agent API (plain HTTP and MCP) on `127.0.0.1`, and publishes it through
-  the chosen connection mode (below).
+  the chosen connection mode (below). It embeds the MIT-licensed `opentunnel`
+  Rust client crate for the default OpenTunnel mode.
 
-Work happens in **review sessions**. Opening the extension starts one: the
-bridge opens a tunnel (unless Local) and gives each site its own **handoff
-link**, to give to any agent (same computer, over SSH, or in a cloud sandbox).
-When the session ends, the links, the tunnel and the bridge all stop. Nothing
-runs between sessions.
+Work happens in **review sessions**. Opening the extension connects the bridge
+and opens the chosen tunnel (unless Local), but does not start a review session
+on any site yet. The reviewer presses **Start session** in the panel on one
+site; the bridge marks the session started, shows that site's **handoff link**
+(copied as the agent prompt), and agents on the same computer, over SSH, or in
+a cloud sandbox can attach. When the session ends, the links stop working, the
+tunnel stops, and the bridge exits. Nothing runs between sessions.
 
 Non-goals for now: Firefox and Safari, an always-on server, agent-driven page
 actions, issue-tracker export, a shared team server, or a standalone website.
@@ -35,27 +39,41 @@ actions, issue-tracker export, a shared team server, or a standalone website.
   `connectNative("dev.fastmark.bridge")`. If the host is missing it shows the
   one-line install command for the OS and checks again every 2 seconds, using
   `hello` with `check: true` so the bridge answers and exits without opening a
-  tunnel. The script downloads the binary and a pinned `cloudflared`, verifies
-  them against the signed `SHA256SUMS`, installs per user (`~/.fastmark/bin/`,
+  tunnel. The script downloads only the `fastmark` binary, verifies it against
+  the signed `SHA256SUMS`, installs per user (`~/.fastmark/bin/`,
   `%LOCALAPPDATA%\Fastmark\`) and runs `fastmark install`, which writes the host
   manifest for every installed Chromium browser (Windows: an `HKCU` registry
   key pointing at a manifest next to the binary). If no profile has the
   extension, the script opens its store page.
-- **Signing.** `SHA256SUMS` covers the binaries, the extension zips, the signed
-  CRX and `update.xml`, the install scripts and the pinned `cloudflared`, signed
-  with `ssh-keygen -Y sign` (namespace `file`, signer `fastmark-release`). The
-  key is the `RELEASE_SIGNING_KEY` secret; the public key
-  (`RELEASE_SIGNING_PUBKEY`) is written into the install scripts at release
-  time. The CRX3 package is separately signed with the `CRX_PRIVATE_KEY` secret;
-  its public key is pinned in `extension/manifest-key.txt` and determines the
-  CRX/unpacked extension ID.
+- **Signing.** `SHA256SUMS` covers the `fastmark` binaries, the extension
+  zips, the self-hosted CRX and `update.xml`, and the install scripts (there is
+  no bundled tunnel executable), signed with `ssh-keygen -Y sign` (namespace
+  `file`, signer `fastmark-release`). The key is the `RELEASE_SIGNING_KEY`
+  secret; the public key (`RELEASE_SIGNING_PUBKEY`) is written into the install
+  scripts at release time. The CRX3 packages are separately signed with the
+  `CRX_PRIVATE_KEY` secret; its public key is pinned in
+  `extension/manifest-key.txt` and determines the CRX/unpacked extension ID.
 - **Updates.** While a session runs the bridge checks GitHub's latest release at
   most once a day (cached in `update.json`; off with
-  `FASTMARK_NO_UPDATE_CHECK=1`; never in dev builds) and the panel shows a
-  notice. `fastmark update` verifies the new release's signature with the key
-  the installer recorded (`allowed_signers` next to the binary), then runs that
-  release's install script. On Windows the running `fastmark.exe` is renamed to
-  `.old` first and removed on a later start.
+  `FASTMARK_NO_UPDATE_CHECK=1`; never in dev builds) against **both** the bridge
+  version and the extension version reported in `hello`, and the panel shows an
+  always-visible update banner. `fastmark update` verifies the new release's
+  signature with the key the installer recorded (`allowed_signers` next to the
+  binary), then runs that release's install script. On Windows the running
+  `fastmark.exe` is renamed to `.old` first and removed on a later start.
+- **Local change detection and Restart Fastmark.** Each extension build writes
+  `<extension dir>/build.json` with a unique build ID (also compiled into the
+  background worker) and sends it as `hello.buildId`. The bridge compares the
+  on-disk build ID and its own executable metadata (`len` + `mtime`) against the
+  loaded values every 2 seconds, setting `extensionUpdate` / `bridgeUpdate` in
+  `session.state` when changed. Chrome Web Store builds also listen for
+  `chrome.runtime.onUpdateAvailable` (exposed as `Snapshot.extensionUpdate`).
+  The Side Panel's update banner offers **Restart Fastmark**, which calls
+  `chrome.runtime.reload()`; the old native port closes, the bridge exits, and
+  the reloaded extension connects to the new bridge build on the next session.
+  Restarting ends the active session; unresolved items persist in the store.
+  `scripts/dev.*` sets `FASTMARK_EXTENSION_DIR` to the watched `extension/dist`
+  directory so local rebuilds are detected automatically.
 - **Prereleases.** Tags like `v1.0.0-rc.1` are published as GitHub prereleases.
   `fastmark update --prerelease` follows them until `--stable` (stored in
   `update-channel`); a running prerelease follows them by default.
@@ -79,52 +97,87 @@ actions, issue-tracker export, a shared team server, or a standalone website.
   installs keep working.
 - **Data.** `~/.fastmark/` or `%LOCALAPPDATA%\Fastmark\`: `items/<id>.json`
   (atomic temp-file + rename, loaded into an in-memory `BTreeMap` on start) and
-  `blobs/<id>-<role>.png` (screenshots). Resolved items older than the retention
-  setting are purged on start. Nothing is written to the reviewer's repository.
-  `fastmark uninstall` removes everything.
+  `blobs/<id>-<role>.png` (screenshots). Also `opentunnel/fastmark/`: the
+  locally generated OpenTunnel identity (`token`, P-256 private key,
+  certificate, chain, `tunnel.json`; `pending.json` while provisioning), created
+  lazily on first OpenTunnel use and reused across sessions. These files are
+  credentials and must not be copied or shared. Resolved items older than the
+  retention setting are purged on start. Nothing is written to the reviewer's
+  repository. `fastmark uninstall` removes everything, including this identity.
 
 ## Session lifecycle
 
 1. The toolbar button or `Alt+Shift+M` opens or closes Fastmark on the tab (the
-   native Side Panel and the bottom tool pill together). The extension connects
-   to the bridge; the open native messaging port keeps the service worker alive.
-2. The bridge listens on a random loopback port and opens the tunnel for the
-   selected connection mode (see **Connection modes**). The link is shown only
-   after a readiness probe succeeds. For Cloudflare quick tunnels the probe
-   waits for the edge registration, then asks the zone's authoritative
-   nameserver over UDP (never a recursive resolver, so a negative answer can't
-   be cached; DoH only when UDP/53 is blocked) and connects to that IP over
-   `rustls` with SNI set to the tunnel hostname and a per-session
-   `X-Fastmark-Probe` header so it doesn't count as "Agent connected".
-3. **One tunnel, one secret per site.** The tunnel is shared by every site in
-   the session. Each site origin gets its own 32-byte secret (`site.link`), so
+   review panel and the bottom tool pill together). The review panel opens as
+   the native docked Side Panel or as a popout window, according to the saved
+   `panelMode` setting (`sidebar` by default; the Menu's **Open in window** /
+   **Dock to sidebar** switches modes and moves the panel). The extension
+   connects to the bridge; the open native messaging port keeps the service
+   worker alive.
+2. The bridge listens on a random loopback port and opens or attaches the
+   tunnel for the selected connection mode (see **Connection modes**). This
+   happens before any review session starts: `session.state` has `started:
+   false`, an empty link/prompt, and no site links. For OpenTunnel, the identity
+   and certificate are provisioned once per installation, lazily on first use,
+   which can take from seconds to a few minutes. While provisioning, the
+   panel's Start session card explains the one-time setup and offers **Use
+   local link**. Switching to Local or ending the session cancels provisioning;
+   once certificate issuance has begun, the pending identity is kept and
+   resumed on the next attempt. Later sessions reuse the stored identity, attach
+   a fresh route and reconnect in about a second.
+3. Pressing **Start session** on a site sends `session.start {site}`. The bridge
+   sets `started: true`, mints that site's secret, and once the tunnel base is
+   available exposes the root and per-site links/prompts. The link is shown
+   only after the upstream bridge attaches and Fastmark's end-to-end readiness
+   probe succeeds; the probe carries a per-session `X-Fastmark-Probe` header so
+   it doesn't count as "Agent connected". The extension copies the **agent
+   prompt** for the active site once per started session:
+   `Connect to my Fastmark review session: https://<route>.<id>.opentunnel.xyz/s/<secret>/ Read it with curl, follow the instructions there, and wait for my feedback.`
+4. **One tunnel, one secret per site.** The tunnel is shared by every site in
+   the session. Each session uses the same stored OpenTunnel identity but a
+   fresh random 16-hex-character route label, so its public base is
+   `https://<route>.<id>.opentunnel.xyz`; links append `/s/<per-site 32-byte
+   secret>/`. Each site origin gets its own 32-byte secret (`site.link`), so
    the link for one site only exposes that site's items, screenshots, errors,
    `wait` events and MCP calls; **New link** (`site.rotate`) revokes just that
-   site's secret. The extension copies the **agent prompt** for the active site:
-   `Connect to my Fastmark review session: https://<random>.trycloudflare.com/s/<secret>/ Read it with curl, follow the instructions there, and wait for my feedback.`
-4. The session ends, and the links stop working, when the browser quits or the
+   site's secret. `site.link` and `site.rotate` require a started session.
+5. The session ends, and the links stop working, when the browser quits or the
    extension is disabled (stdin EOF), after the idle timeout with no reviewer
-   activity (default 60 min, 2–480; agent polling doesn't count), or on End
+   activity (default 60 min, 2-480; agent polling doesn't count), or on End
    session / `fastmark quit`. While any item is claimed or needs input the idle
    limit is extended by 2 hours from the last reviewer activity. Unresolved
    items carry over to the next session.
-5. **Tunnel use.** Quick tunnels are Cloudflare's free testing service: no
-   uptime guarantee, 200 requests in flight, no SSE, and anonymous
-   provisioning is rate limited (`429`, backed off 60 s+). Fastmark keeps one
-   tunnel per session and none between sessions. If it drops, restarts back off
-   from 2 s to 2 min and stop after 8 failures in a row. `cloudflared` is bound
-   to the bridge's lifetime (`PR_SET_PDEATHSIG` on Linux, a kill-on-close Job
-   Object on Windows, `kill_on_drop` everywhere).
-6. **Connection modes** (Settings, switchable live):
+6. **Tunnel use.** OpenTunnel is a blind TLS relay hosted at
+   https://opentunnel.xyz with no SLA. The bridge generates and keeps the P-256
+   private key, obtains a certificate for a persistent `<id>.opentunnel.xyz`
+   hostname (the wildcard certificate covers route subdomains), terminates TLS
+   locally, and forwards traffic to `127.0.0.1:<port>`. The relay cannot read
+   HTTP plaintext or the Fastmark site secret; it still sees connection
+   metadata (route hostname, visitor IP, timing, volume) and can deny service.
+   The embedded MIT-licensed `opentunnel` Rust client crate handles WebSocket
+   bridge reconnect with backoff (250 ms–30 s), certificate renewal checks, up
+   to 256 concurrent connections per bridge and 128 routes per attachment. The
+   tunnel hostname appears in certificate transparency logs; route names do
+   not. Each session reuses the stored identity with a fresh route label and
+   stops claiming the route when the bridge closes. No child process, login
+   service or background daemon is used, and nothing runs between sessions; the
+   only remaining supervised child process is a Custom tunnel command.
+7. **Connection modes** (Settings: Local / OpenTunnel / Custom, switchable
+   live; default remains a remote mode, now OpenTunnel; legacy saved
+   Cloudflare/SSH settings migrate to OpenTunnel):
    - **Local:** no tunnel; `http://127.0.0.1:<port>/s/<secret>/` for agents on
      the same computer. Private and instant.
-   - **Remote:** zero-friction temporary HTTPS link: Cloudflare quick tunnel, or
-     SSH via `localhost.run` (built-in `ssh`, no account). Traffic transits the
-     provider. When a tunnel is starting or down, the session card offers
-     **Use local link** and **Try SSH tunnel**.
+   - **OpenTunnel (default):** HTTPS link via the OpenTunnel blind TLS relay
+     (https://opentunnel.xyz), using the persistent per-installation
+     `<id>.opentunnel.xyz` identity and a fresh random 16-hex route label per
+     session. The link is shown only after the upstream bridge attaches and the
+     end-to-end probe succeeds. While provisioning on first use (seconds to a
+     few minutes), the panel explains the one-time setup; whenever a tunnel is
+     provisioning, starting or down, the Start session card offers **Use local
+     link**.
    - **Custom:** a user-supplied command (`{port}`, `{target}` placeholders) and
-     optional fixed public URL, for Tailscale, a Cloudflare Named Tunnel, ngrok,
-     or any private network.
+     optional fixed public URL, for Tailscale, a Cloudflare Named Tunnel, SSH,
+     ngrok, or any private network.
 
 ## Agent interface
 
@@ -144,7 +197,10 @@ a per-session address would mean editing config every time. Any agent with
 target's rect, document and scroll size, computed styles, trimmed outerHTML and
 all six ancestors (lean shows two). `crop.png` is the default image (before and
 after for text edits); `viewport.png`, a password-redacted full-viewport shot,
-is also linked and is attached to MCP `get_feedback` only with `full`. Long
+is also linked and is attached to MCP `get_feedback` only with `full`. Captures
+hide only Fastmark overlay elements overlapping the crop rect, so the rest of
+the UI (toolbar, pins, editor) stays visible and does not flash after saving a
+mark. Long
 edge ≤ 1600 px, errors deduplicated and capped at 5. Every item except drafts
 stays readable, resolved and accepted included.
 
@@ -176,9 +232,10 @@ a running local session over `127.0.0.1` without pasting a tunnel URL.
 
 ### Arming and permissions
 Arming uses `activeTab`; disarmed tabs get nothing injected. The toolbar button
-and `Alt+Shift+M` toggle Fastmark and the Side Panel together. "Always on for
-this site" asks for `<all_urls>`, because `captureVisibleTab` needs `activeTab`
-or `<all_urls>` and a host permission for the origin isn't enough once the page
+and `Alt+Shift+M` toggle Fastmark and its review panel together (native Side
+Panel or popout window, per the saved `panelMode` setting). "Always on for this
+site" asks for `<all_urls>`, because `captureVisibleTab` needs `activeTab` or
+`<all_urls>` and a host permission for the origin isn't enough once the page
 navigates. Turning off the last Always-on site gives the permission back. E2E
 builds use `<all_urls>` in place of the toolbar click.
 
@@ -191,20 +248,35 @@ builds use `<all_urls>` in place of the toolbar click.
 | `D` | Draw | `F` freehand, `R` rectangle, `A` arrow, `Z` undo, `Enter` to comment. Saved drawings track the element under their centre and hide once resolved. |
 | `T` | Text | Hover any visible text node, click to edit live in the editor; `\` toggles original/edited text. Re-applied across re-renders until accepted. |
 
-### Viewport
-A compact bar at the top of the Side Panel (so page emulation never shrinks
-it) offers Mobile (375), Tablet (768) and Desktop (1280) presets, a custom width
-field and Reset (`W` focuses the field; `1`–`6` and `[ ] { }` step widths),
-backed by `Emulation.setDeviceMetricsOverride` and `Page.captureScreenshot` via
-the `debugger` permission.
+### Review panel and threads
+The review UI can be the browser's native Side Panel (`chrome.sidePanel`, the
+default) or a popout browser window (`chrome.windows.create({type:"popup"})`);
+both run the same `sidepanel/index.html` page and share state through the
+service worker. The Menu's **Open in window** / **Dock to sidebar** switches
+modes, moves the panel, and persists `panelMode` (`sidebar` or `popout`). The
+width is the user's to drag/resize manually; the old viewport-emulation bar,
+drag handle, width presets/shortcuts and `debugger` permission are removed, and
+marks record the actual browser viewport. The panel shows the session pill
+(Not started, Opening, Copy link, Connected), a Start session card until a site
+session starts, numbered threads that focus their mark on click, the agent's
+questions with the recommended choice highlighted, Accept / Reopen, **Accept
+all** on the Resolved tab to archive all resolved marks for the site, delete for
+unresolved marks, and the Menu (This site, Shortcuts, Settings, panel mode,
+End session, Close Fastmark). Switching to a tab where Fastmark is not armed
+auto-closes the native Side Panel instead of leaving an empty panel on that
+tab; the previous armed tab stays armed (with its port-disconnect disarm
+suppressed) so reopening its panel does not lose the overlay. First install or
+a missing bridge shows a full-panel setup screen.
 
-### Side Panel and threads
-The review UI is the browser's native Side Panel (`chrome.sidePanel`; width is
-the user's to drag). It shows the session pill (Opening, Copy link, Connected),
-numbered threads that focus their mark on click, the agent's questions with
-the recommended choice highlighted, Accept / Reopen, delete for unresolved
-marks, and the Menu (This site, Shortcuts, Settings). First install or a
-missing bridge shows a full-panel setup screen.
+Focus transitions into Fastmark's shadow-root editor/pins are stopped at window
+capture so page handlers that close an open menu or modal on `focusout`/`blur`
+do not see them while marking. Pointer presses inside Fastmark UI are also
+stopped at window capture (draw mode's full-screen pen layer is exempt) so
+page document/window capture outside-click dismissers (`pointerdown`/`mousedown`)
+do not close open menus or modals; `click` still reaches Fastmark's handlers.
+Chrome-level dismissal when browser UI itself takes focus away from the tab
+(for example native browser menus or switching windows) remains up to the
+browser.
 
 ### Visual style
 Modeled after Anomaly Co's architectural design language (`extension/src/ui/theme.css.ts`):
@@ -235,8 +307,19 @@ These protect reviewers; don't weaken them, and add a test when touching them.
 - The bridge binds `127.0.0.1` on a random port. Every route needs the secret
   (constant-time compare); anything else is 404. Wrong secrets share a token
   bucket (burst 20, one per 3 s), then 429; right secrets are never limited.
-- A new tunnel every session; each site has its own secret, revocable with
-  **New link**; old links fail even if a later tunnel reuses the hostname.
+- OpenTunnel uses a persistent per-installation identity (private key and
+  certificate under `<data dir>/opentunnel/fastmark/`, which are credentials and
+  must not be copied or shared) with a fresh random 16-hex route label every
+  session; each site has its own secret, revocable with **New link**; old links
+  fail even if a later session reuses the hostname. A route name is not
+  authentication: Fastmark's per-site secret, `Origin` rejection and readiness
+  probe remain the security boundary, and the bridge never treats a loopback
+  peer as local/trusted.
+- The OpenTunnel relay is a blind TLS relay: TLS terminates at the bridge, so
+  the relay cannot read HTTP plaintext or the Fastmark site secret, but it sees
+  connection metadata (route hostname, visitor IP, timing, volume) and can
+  deny service; the hosted service has no SLA. The tunnel hostname appears in
+  certificate transparency logs; per-session route names do not.
 - Any request with an `Origin` header is rejected (403, checked after the secret).
 - Page-derived text in item details is fenced in `<page>…</page>` and cannot
   close the fence.
@@ -252,6 +335,7 @@ These protect reviewers; don't weaken them, and add a test when touching them.
   tags (`v*-rc.*`) and on manual dispatch (`workflow_dispatch`).
 - Releases (`.github/workflows/release.yml`) trigger on `v*` tags, compile the
   6 platform Rust binaries, build the unpacked and Chrome Web Store extension
-  zips plus the signed self-hosted CRX and `update.xml`, sign `SHA256SUMS`,
-  publish the GitHub release, and submit stable releases to the Chrome Web
-  Store via `.github/release/publish-cws.sh`.
+  zips plus the signed self-hosted CRX and `update.xml` and the signed CWS
+  upload CRX for Verified CRX Uploads, sign `SHA256SUMS`, publish the GitHub
+  release, and submit stable releases to the Chrome Web Store via
+  `.github/release/publish-cws.sh`.

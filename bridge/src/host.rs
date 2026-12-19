@@ -5,7 +5,7 @@ use crate::item::{self, Item, Status};
 use crate::nm::{Envelope, NmError, Reader, Writer};
 use crate::session::{Session, Settings, new_secret};
 use crate::store::{Filter, OPEN_STATUSES, Store};
-use crate::tunnel::{self, Manager, MatcherFn, ProbeFn, TunnelKind, TunnelState};
+use crate::tunnel::{self, Manager, ProbeFn, TunnelKind, TunnelState};
 use crate::update::Release;
 use axum::Router;
 use axum::extract::State as AxumState;
@@ -31,20 +31,24 @@ use tokio::sync::{mpsc, watch};
 pub const END_GRACE: Duration = Duration::from_millis(750);
 
 pub type UpdateCheckFn =
-    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<Release>> + Send>> + Send + Sync>;
+    Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = Option<Release>> + Send>> + Send + Sync>;
 pub type TriggerUpdateFn = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 
 pub struct Config {
     pub home: PathBuf,
-    pub cloudflared: String,
+    /// Test-only local stub executable (`FASTMARK_TUNNEL_STUB=1`).
+    pub tunnel_stub_bin: Option<String>,
     pub allowed_origins: Vec<String>,
     pub origin: String,
     pub version: String,
-    pub tunnel_matcher: Option<MatcherFn>,
     pub probe_override: Option<ProbeFn>,
     pub idle_tick: Duration,
     pub check_update: Option<UpdateCheckFn>,
     pub trigger_update: Option<TriggerUpdateFn>,
+    /// On-disk bridge executable, watched for changes while running.
+    pub self_path: Option<PathBuf>,
+    /// Unpacked extension directory whose `build.json` is watched for changes.
+    pub extension_dir: Option<PathBuf>,
     pub end_grace: Duration,
 }
 
@@ -52,15 +56,16 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             home: PathBuf::new(),
-            cloudflared: String::new(),
+            tunnel_stub_bin: None,
             allowed_origins: Vec::new(),
             origin: String::new(),
             version: crate::VERSION.to_owned(),
-            tunnel_matcher: None,
             probe_override: None,
             idle_tick: Duration::from_secs(15),
             check_update: None,
             trigger_update: None,
+            self_path: None,
+            extension_dir: None,
             end_grace: END_GRACE,
         }
     }
@@ -78,6 +83,7 @@ pub struct SiteSession {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct State {
     pub session_id: String,
+    pub started: bool,
     pub link: String,
     pub prompt: String,
     pub tunnel: String,
@@ -92,6 +98,10 @@ pub struct State {
     pub reason: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<Release>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub extension_update: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bridge_update: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sites: BTreeMap<String, SiteSession>,
 }
@@ -103,14 +113,66 @@ pub fn prompt(link: &str) -> String {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HelloPayload {
     #[serde(default)]
     pub version: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub build_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<Settings>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub check: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileMeta {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn file_meta(path: &Path) -> Option<FileMeta> {
+    let m = fs::metadata(path).ok()?;
+    Some(FileMeta {
+        len: m.len(),
+        modified: m.modified().ok(),
+    })
+}
+
+fn disk_extension_build(dir: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct BuildInfo {
+        id: String,
+    }
+    let raw = fs::read(dir.join("build.json")).ok()?;
+    serde_json::from_slice::<BuildInfo>(&raw).ok().map(|b| b.id)
+}
+
+fn check_local_updates<W: Write + Send + 'static>(
+    sh: &SharedHost<W>,
+    loaded_build_id: &str,
+    extension_dir: Option<&Path>,
+    self_path: Option<&Path>,
+    initial_meta: Option<&FileMeta>,
+) {
+    let extension_update = !loaded_build_id.is_empty()
+        && extension_dir
+            .and_then(disk_extension_build)
+            .is_some_and(|id| !id.is_empty() && id != loaded_build_id);
+    let bridge_update = match (self_path, initial_meta) {
+        (Some(path), Some(initial)) => file_meta(path).is_some_and(|current| current != *initial),
+        _ => false,
+    };
+    let (prev_ext, prev_bridge) = {
+        let st = sh.state.lock().unwrap();
+        (st.extension_update, st.bridge_update)
+    };
+    if extension_update != prev_ext || bridge_update != prev_bridge {
+        sh.set_state(|s| {
+            s.extension_update = extension_update;
+            s.bridge_update = bridge_update;
+        });
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -173,12 +235,11 @@ enum TunnelAction {
 
 fn tunnel_kind_from(s: &Settings) -> TunnelKind {
     match s.tunnel_mode.as_str() {
-        "ssh" => TunnelKind::SshLocalhostRun,
         "custom" if !s.tunnel_command.is_empty() => TunnelKind::Custom {
             command: s.tunnel_command.clone(),
             fixed_url: s.tunnel_url.clone(),
         },
-        _ => TunnelKind::CloudflareQuick,
+        _ => TunnelKind::OpenTunnel,
     }
 }
 
@@ -234,8 +295,7 @@ impl<W: Write + Send + 'static> SharedHost<W> {
         }
     }
 
-    fn site_map(&self, sess: &Session) -> BTreeMap<String, SiteSession> {
-        let base = self.tunnel_base.lock().unwrap().clone();
+    fn site_map_with(&self, sess: &Session, base: &str) -> BTreeMap<String, SiteSession> {
         let mut out = BTreeMap::new();
         for (site, secret, agent_connected) in sess.site_entries() {
             let (link, p) = if base.is_empty() {
@@ -255,6 +315,15 @@ impl<W: Write + Send + 'static> SharedHost<W> {
             );
         }
         out
+    }
+
+    /// Site links are exposed only after the reviewer explicitly starts a session.
+    fn site_map(&self, sess: &Session) -> BTreeMap<String, SiteSession> {
+        if !self.state.lock().unwrap().started {
+            return BTreeMap::new();
+        }
+        let base = self.tunnel_base.lock().unwrap().clone();
+        self.site_map_with(sess, &base)
     }
 
     fn sync_sites(&self, sess: &Session) {
@@ -314,6 +383,11 @@ where
         .as_deref()
         .and_then(|raw| serde_json::from_str(raw.get()).ok())
         .unwrap_or_default();
+    let extension_version = hello.version.clone();
+    let loaded_build_id = hello.build_id.clone();
+    let initial_bridge_meta = cfg.self_path.as_deref().and_then(file_meta);
+    let local_extension_dir = cfg.extension_dir.clone();
+    let local_self_path = cfg.self_path.clone();
 
     let writer = Writer::new(output);
     if hello.check {
@@ -343,6 +417,14 @@ where
         store: store.clone(),
         end_tx: end_tx.clone(),
     });
+
+    check_local_updates(
+        &shared,
+        &loaded_build_id,
+        local_extension_dir.as_deref(),
+        local_self_path.as_deref(),
+        initial_bridge_meta.as_ref(),
+    );
 
     let sess = Arc::new(Session::new(store.clone(), new_secret()));
     sess.set_settings(settings.clone());
@@ -459,18 +541,22 @@ where
                 s.sites = sites;
             });
             let (stop_tx, stop_rx) = watch::channel(false);
-            let is_cf = kind == TunnelKind::CloudflareQuick;
-            let mut mgr = Manager::new(cfg.cloudflared.clone(), local_base.clone()).with_kind(kind);
-            if is_cf && let Some(m) = cfg.tunnel_matcher.clone() {
-                mgr.matcher = m;
-            }
+            // Test-only seam: dev/e2e replace every tunnel with the local stub
+            // so they never need network access or an OpenTunnel identity.
+            let (kind, binary) = match &cfg.tunnel_stub_bin {
+                Some(stub) => (TunnelKind::Stub, stub.clone()),
+                None => (kind, String::new()),
+            };
+            let open_tunnel_home = cfg.home.join("opentunnel");
+            let mut mgr =
+                Manager::new(binary, local_base.clone(), open_tunnel_home).with_kind(kind);
             let secret = sess.secret.clone();
             let ptok = probe_token.clone();
             mgr.probe = Some(cfg.probe_override.clone().unwrap_or_else(|| {
                 Arc::new(move |base: String| {
                     let secret = secret.clone();
                     let ptok = ptok.clone();
-                    Box::pin(async move { tunnel::dns_safe_probe(&base, &secret, &ptok).await })
+                    Box::pin(async move { tunnel::probe_link(&base, &secret, &ptok).await })
                 })
             }));
             let sh = shared.clone();
@@ -485,16 +571,29 @@ where
                     *sh.tunnel_base.lock().unwrap() = ts.url.clone();
                     let sites = sh.site_map(&sess_ref);
                     sh.set_state(|s| {
-                        s.link = format!("{}/s/{}/", ts.url, secret_for_cb);
-                        s.prompt = prompt(&s.link);
                         s.tunnel = "up".to_owned();
                         s.tunnel_error.clear();
-                        s.sites = sites;
+                        if s.started {
+                            s.link = format!("{}/s/{}/", ts.url, secret_for_cb);
+                            s.prompt = prompt(&s.link);
+                            s.sites = sites;
+                        } else {
+                            s.link.clear();
+                            s.prompt.clear();
+                            s.sites.clear();
+                        }
                     });
                     return;
                 }
                 sh.tunnel_base.lock().unwrap().clear();
                 let sites = sh.site_map(&sess_ref);
+                let phase = if ts.provisioning {
+                    "provisioning"
+                } else if ts.starting {
+                    "starting"
+                } else {
+                    "down"
+                };
                 sh.set_state(|s| {
                     if !s.link.is_empty() {
                         let old = std::mem::take(&mut s.link);
@@ -506,7 +605,7 @@ where
                         }
                     }
                     s.prompt.clear();
-                    s.tunnel = "down".to_owned();
+                    s.tunnel = phase.to_owned();
                     s.tunnel_error = ts.err;
                     s.sites = sites;
                 });
@@ -525,12 +624,18 @@ where
         let sites = shared.site_map(&sess);
         shared.set_state(|s| {
             s.session_id = session_id.clone();
-            s.link = local_link.clone();
-            s.prompt = prompt(&local_link);
             s.tunnel = "off".to_owned();
             s.tunnel_error.clear();
             s.local_only = true;
-            s.sites = sites;
+            if s.started {
+                s.link = local_link.clone();
+                s.prompt = prompt(&local_link);
+                s.sites = sites;
+            } else {
+                s.link.clear();
+                s.prompt.clear();
+                s.sites.clear();
+            }
         });
     };
 
@@ -546,8 +651,9 @@ where
 
     if let Some(check_fn) = cfg.check_update {
         let sh = shared.clone();
+        let ext_version = extension_version.clone();
         tokio::spawn(async move {
-            if let Some(rel) = check_fn().await {
+            if let Some(rel) = check_fn(ext_version).await {
                 *sh.update.lock().unwrap() = Some(rel);
                 sh.set_state(|_| {});
             }
@@ -583,9 +689,20 @@ where
 
     let mut tick = tokio::time::interval(cfg.idle_tick);
     tick.tick().await; // consume immediate first tick
+    let mut local_tick = tokio::time::interval(Duration::from_secs(2));
+    local_tick.tick().await;
 
     let reason = loop {
         tokio::select! {
+            _ = local_tick.tick() => {
+                check_local_updates(
+                    &shared,
+                    &loaded_build_id,
+                    local_extension_dir.as_deref(),
+                    local_self_path.as_deref(),
+                    initial_bridge_meta.as_ref(),
+                );
+            }
             maybe = msg_rx.recv() => match maybe {
                 Some(Ok(env)) => handle_message(&shared, &sess, &store, &tunnel_act_tx, &env),
                 Some(Err(NmError::BadVersion(_) | NmError::TooLarge(_))) => {
@@ -678,6 +795,33 @@ fn handle_message<W: Write + Send + 'static>(
                 Err(e) => sh.reply_err(env, &e),
             }
         }
+        "session.start" => {
+            sess.activity();
+            let p: SitePayload = serde_json::from_str(raw).unwrap_or_default();
+            let site = p.site.trim();
+            if site.is_empty() {
+                sh.reply_err(env, "site is required");
+                return;
+            }
+            sess.secret_for_site(site);
+            let base = sh.tunnel_base.lock().unwrap().clone();
+            let (link, pr, sites) = if base.is_empty() {
+                (String::new(), String::new(), BTreeMap::new())
+            } else {
+                let link = format!("{base}/s/{}/", sess.secret);
+                let pr = prompt(&link);
+                let sites = sh.site_map_with(sess, &base);
+                (link, pr, sites)
+            };
+            let entry = sites.get(site).cloned().unwrap_or_default();
+            sh.set_state(|s| {
+                s.started = true;
+                s.link = link;
+                s.prompt = pr;
+                s.sites = sites;
+            });
+            sh.reply_ok(env, &serde_json::json!({ "ok": true, "site": entry }));
+        }
         "session.local" => {
             sess.activity();
             let _ = tunnel_tx.send(TunnelAction::SwitchLocal);
@@ -687,12 +831,11 @@ fn handle_message<W: Write + Send + 'static>(
             sess.activity();
             let p: TunnelSwitchPayload = serde_json::from_str(raw).unwrap_or_default();
             let kind = match p.mode.trim() {
-                "ssh" => TunnelKind::SshLocalhostRun,
+                "opentunnel" | "cloudflare" | "ssh" => TunnelKind::OpenTunnel,
                 "custom" if !p.command.trim().is_empty() => TunnelKind::Custom {
                     command: p.command.trim().to_owned(),
                     fixed_url: p.url.trim().trim_end_matches('/').to_owned(),
                 },
-                "cloudflare" => TunnelKind::CloudflareQuick,
                 _ => tunnel_kind_from(&sess.settings()),
             };
             let _ = tunnel_tx.send(TunnelAction::SwitchTunnel(kind));
@@ -739,6 +882,10 @@ fn handle_message<W: Write + Send + 'static>(
                 sh.reply_err(env, "site is required");
                 return;
             }
+            if !sh.state.lock().unwrap().started {
+                sh.reply_err(env, "start a session on a site first");
+                return;
+            }
             sess.secret_for_site(site);
             let sites = sh.site_map(sess);
             let entry = sites.get(site).cloned().unwrap_or_default();
@@ -751,6 +898,10 @@ fn handle_message<W: Write + Send + 'static>(
             let site = p.site.trim();
             if site.is_empty() {
                 sh.reply_err(env, "site is required");
+                return;
+            }
+            if !sh.state.lock().unwrap().started {
+                sh.reply_err(env, "start a session on a site first");
                 return;
             }
             let old_link = sh
@@ -891,28 +1042,31 @@ async fn ctl_status<W: Write + Send + 'static>(
     for it in &open_list {
         *open_by_site.entry(it.site.clone()).or_insert(0) += 1;
     }
-    let sites: Vec<serde_json::Value> = ctl
-        .sess
-        .site_entries()
-        .into_iter()
-        .map(|(origin, secret, agent_connected)| {
-            let link = state
-                .sites
-                .get(&origin)
-                .map(|s| s.link.clone())
-                .unwrap_or_default();
-            let open_items = open_by_site.get(&origin).copied().unwrap_or(0);
-            serde_json::json!({
-                "origin": origin,
-                "localLink": format!("{}/s/{secret}/", ctl.local_base),
-                "link": link,
-                "openItems": open_items,
-                "agentConnected": agent_connected,
+    let sites: Vec<serde_json::Value> = if state.started {
+        ctl.sess
+            .site_entries()
+            .into_iter()
+            .map(|(origin, secret, agent_connected)| {
+                let link = state
+                    .sites
+                    .get(&origin)
+                    .map(|s| s.link.clone())
+                    .unwrap_or_default();
+                let open_items = open_by_site.get(&origin).copied().unwrap_or(0);
+                serde_json::json!({
+                    "origin": origin,
+                    "localLink": format!("{}/s/{secret}/", ctl.local_base),
+                    "link": link,
+                    "openItems": open_items,
+                    "agentConnected": agent_connected,
+                })
             })
-        })
-        .collect();
+            .collect()
+    } else {
+        Vec::new()
+    };
     let body = serde_json::json!({
-        "active": true,
+        "active": state.started,
         "state": state,
         "openItems": open_list.len(),
         "pid": std::process::id(),
@@ -982,6 +1136,11 @@ mod tests {
                             .unwrap_or_else(|e| panic!("{key}: {e}"));
                         serde_json::to_value(v).unwrap()
                     }
+                    "ext-to-bridge/session.start" => {
+                        let v: SitePayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
                     "ext-to-bridge/item.upsert" | "bridge-to-ext/item.update" => {
                         let v: Item = serde_json::from_str(payload_str)
                             .unwrap_or_else(|e| panic!("{key}: {e}"));
@@ -1013,7 +1172,9 @@ mod tests {
                             .unwrap_or_else(|e| panic!("{key}: {e}"));
                         serde_json::to_value(v).unwrap()
                     }
-                    "bridge-to-ext/session.state" | "bridge-to-ext/session.state.ended" => {
+                    "bridge-to-ext/session.state"
+                    | "bridge-to-ext/session.state.provisioning"
+                    | "bridge-to-ext/session.state.ended" => {
                         let v: State = serde_json::from_str(payload_str)
                             .unwrap_or_else(|e| panic!("{key}: {e}"));
                         serde_json::to_value(v).unwrap()
@@ -1037,6 +1198,7 @@ mod tests {
             "blob.put",
             "item.update",
             "thread.append",
+            "session.start",
             "session.state",
             "settings.sync",
             "keepalive",
@@ -1059,6 +1221,31 @@ mod tests {
             }
             _ => a == b,
         }
+    }
+
+    #[test]
+    fn connection_modes_select_opentunnel_or_custom() {
+        let kind = |mode: &str, command: &str| {
+            tunnel_kind_from(&Settings {
+                tunnel_mode: mode.to_owned(),
+                tunnel_command: command.to_owned(),
+                tunnel_url: "https://fixed.example".to_owned(),
+                ..Default::default()
+            })
+        };
+        assert_eq!(kind("", ""), TunnelKind::OpenTunnel);
+        assert_eq!(kind("opentunnel", ""), TunnelKind::OpenTunnel);
+        assert_eq!(kind("cloudflare", ""), TunnelKind::OpenTunnel);
+        assert_eq!(kind("ssh", ""), TunnelKind::OpenTunnel);
+        assert_eq!(
+            kind("custom", "tool --port {port}"),
+            TunnelKind::Custom {
+                command: "tool --port {port}".to_owned(),
+                fixed_url: "https://fixed.example".to_owned(),
+            }
+        );
+        // Custom without a command falls back to the managed tunnel.
+        assert_eq!(kind("custom", ""), TunnelKind::OpenTunnel);
     }
 
     #[test]
@@ -1112,6 +1299,7 @@ mod tests {
             store: store.clone(),
             end_tx,
         });
+        shared.set_state(|s| s.started = true);
         shared.sync_sites(&sess);
 
         let router = control_router(

@@ -3,13 +3,14 @@
   "type": "session.state",
   "payload": {
     "sessionId": "9f2c1a7b3d4e5f60",
-    "link": "https://quiet-river-1234.trycloudflare.com/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/",
-    "prompt": "Connect to my Fastmark review session: https://quiet-river-1234.trycloudflare.com/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/ Read it with curl, follow the instructions there, and wait for my feedback.",
+    "started": true,
+    "link": "https://a1b2c3d4e5f60718.k7m2p9q4x8zn.opentunnel.xyz/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/",
+    "prompt": "Connect to my Fastmark review session: https://a1b2c3d4e5f60718.k7m2p9q4x8zn.opentunnel.xyz/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/ Read it with curl, follow the instructions there, and wait for my feedback.",
     "tunnel": "up",
     "localOnly": false,
     "agentConnected": true,
     "deadLinks": [
-      "https://old-name-5678.trycloudflare.com/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/"
+      "https://f9e8d7c6b5a49382.k7m2p9q4x8zn.opentunnel.xyz/s/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd/"
     ],
     "ended": false,
     "update": {

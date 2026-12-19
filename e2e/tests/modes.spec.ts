@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Agent } from "../lib/agent";
-import { arm, launch, openSite, overlay, waitForLink, type Env } from "../lib/harness";
+import { arm, startSession, launch, openSite, overlay, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.beforeEach(async () => {
@@ -23,6 +23,7 @@ async function sendAndRead(page: import("@playwright/test").Page, link: string):
 test("pick: hover, arrow keys to the parent, Shift+click to add, click to lock", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   await page.keyboard.press("p");
@@ -57,6 +58,7 @@ test("pick: hover, arrow keys to the parent, Shift+click to add, click to lock",
 test("draw: strokes, undo, a comment on the drawing, hidden once resolved", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   await page.keyboard.press("d");
@@ -103,6 +105,7 @@ test("draw: strokes, undo, a comment on the drawing, hidden once resolved", asyn
 test("text: pick any text, live edit with before/after images, re-applied after a re-render, toggled with backslash", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   await page.keyboard.press("t");

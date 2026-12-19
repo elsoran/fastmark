@@ -10,25 +10,10 @@ export const ACTIONS = [
   "hide",
   "help",
   "passthrough",
-  "viewportRestore",
-  "narrow10",
-  "widen10",
-  "narrow100",
-  "widen100",
-  "swap",
-  "exactWidth",
-  "preset1",
-  "preset2",
-  "preset3",
-  "preset4",
-  "preset5",
-  "preset6",
   "escape",
 ] as const;
 
 export type Action = (typeof ACTIONS)[number];
-
-const PRESET_ACTIONS: readonly Action[] = ["preset1", "preset2", "preset3", "preset4", "preset5", "preset6"];
 
 function isAction(value: string): value is Action {
   return ACTIONS.some((action) => action === value);
@@ -66,13 +51,12 @@ export function isEditableTarget(path: EventTarget[]): boolean {
   return false;
 }
 
-/** Build char → action from the remappable key map plus fixed preset digits. */
+/** Build char → action from the remappable key map. */
 export function buildKeyMap(keys: Record<string, string>): Map<string, Action> {
   const m = new Map<string, Action>();
   for (const [action, key] of Object.entries(keys)) {
     if (isAction(action) && key) m.set(key.length === 1 ? key.toLowerCase() : key, action);
   }
-  for (const [i, action] of PRESET_ACTIONS.entries()) m.set(String(i + 1), action);
   m.set("Escape", "escape");
   return m;
 }

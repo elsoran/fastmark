@@ -6,6 +6,7 @@
     "idleMinutes": 10,
     "allowQuestions": true,
     "localOnly": false,
-    "retentionDays": 30
+    "retentionDays": 30,
+    "tunnelMode": "opentunnel"
   }
 }

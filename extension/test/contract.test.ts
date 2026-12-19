@@ -19,9 +19,10 @@ const ANCHOR = keys<Anchor>()(["selector", "offsetPct", "docPoint", "textQuote"]
 const SHOT = keys<Screenshot>()(["role", "blob", "width", "height"] as const);
 const ERR = keys<CapturedError>()(["type", "message", "source", "status", "at"] as const);
 const MSG = keys<ThreadMessage>()(["author", "agent", "body", "kind", "choices", "at"] as const);
-const SESSION = keys<SessionState>()(["sessionId", "link", "prompt", "tunnel", "tunnelError", "localOnly", "agentConnected", "deadLinks", "ended", "reason", "update", "sites"] as const);
+const SESSION = keys<SessionState>()(["sessionId", "started", "link", "prompt", "tunnel", "tunnelError", "localOnly", "agentConnected", "deadLinks", "ended", "reason", "update", "extensionUpdate", "bridgeUpdate", "sites"] as const);
 const SETTINGS = keys<BridgeSettings>()(["idleMinutes", "allowQuestions", "localOnly", "retentionDays", "tunnelMode", "tunnelCommand", "tunnelUrl"] as const);
-const HELLO = keys<Requests["hello"]>()(["version", "settings", "check"] as const);
+const HELLO = keys<Requests["hello"]>()(["version", "buildId", "settings", "check"] as const);
+const START = keys<Requests["session.start"]>()(["site"] as const);
 const SEND = keys<Requests["item.send"]>()(["ids"] as const);
 const BLOB = keys<Requests["blob.put"]>()(["name", "data"] as const);
 const THREAD = keys<Requests["thread.append"]>()(["id", "body"] as const);
@@ -67,6 +68,7 @@ describe("protocol fixtures", () => {
       only(hello, HELLO, "hello");
       expect(hello.check).toBe(true);
     },
+    "ext-to-bridge/session.start.json": (p) => only(record(p, "session.start"), START, "session.start"),
     "ext-to-bridge/item.upsert.json": checkItem,
     "ext-to-bridge/item.send.json": (p) => only(record(p, "item.send"), SEND, "item.send"),
     "ext-to-bridge/blob.put.json": (p) => only(record(p, "blob.put"), BLOB, "blob.put"),
@@ -75,6 +77,11 @@ describe("protocol fixtures", () => {
     "ext-to-bridge/keepalive.json": (p) => only(record(p, "keepalive"), KEEPALIVE, "keepalive"),
     "bridge-to-ext/item.update.json": checkItem,
     "bridge-to-ext/session.state.json": (p) => only(record(p, "session.state"), SESSION, "session.state"),
+    "bridge-to-ext/session.state.provisioning.json": (p) => {
+      const state = record(p, "session.state");
+      only(state, SESSION, "session.state");
+      expect(state.tunnel).toBe("provisioning");
+    },
     "bridge-to-ext/session.state.ended.json": (p) => only(record(p, "session.state"), SESSION, "session.state"),
     "bridge-to-ext/hello.reply.json": (p) => expect(record(p, "hello.reply").ok).toBe(true),
     "bridge-to-ext/error.reply.json": (p) => expect(typeof record(p, "error.reply").error).toBe("string"),
@@ -83,6 +90,7 @@ describe("protocol fixtures", () => {
     "ext-to-bridge/item.upsert.json": isItem,
     "bridge-to-ext/item.update.json": isItem,
     "bridge-to-ext/session.state.json": isSessionState,
+    "bridge-to-ext/session.state.provisioning.json": isSessionState,
     "bridge-to-ext/session.state.ended.json": isSessionState,
     "bridge-to-ext/hello.reply.json": isReply,
     "bridge-to-ext/error.reply.json": isReply,

@@ -7,6 +7,4 @@ export const HELP: [string, string][] = [
   ["T", "Text: click any text to edit inline (\\ previews original)"],
   ["M / Esc", "Back to Mouse mode / cancel"],
   ["S", "Send drafts to your agent"],
-  ["W", "Focus custom viewport width"],
-  ["1–3, 0", "Mobile / Tablet / Desktop width, or reset"],
 ];

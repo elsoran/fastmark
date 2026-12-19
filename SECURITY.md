@@ -16,10 +16,25 @@ Only the latest release gets security fixes.
 
 ## Scope notes
 
-- A review session publishes a temporary link through a Cloudflare quick tunnel.
-  Anyone who has the link can read that session's items, screenshots and
-  captured errors until the session ends. Treat the link like a password.
-- The "Local only" setting skips the tunnel for sites whose screenshots must not
-  leave the machine.
+- A review session publishes a link through the selected connection mode:
+  OpenTunnel (the default), Local, or Custom. Anyone who has a site's link can
+  read that session's site items, screenshots and captured errors until the
+  session ends. Treat the link like a password.
+- OpenTunnel is a blind TLS relay (https://opentunnel.xyz): the bridge keeps the
+  P-256 private key and terminates TLS locally, so the relay cannot read HTTP
+  plaintext or the Fastmark site secret. It still sees connection metadata
+  (route hostname, visitor IP, timing, volume) and can deny service; the hosted
+  service has no SLA. The persistent tunnel hostname appears in certificate
+  transparency logs; per-session route names do not. A route name is not
+  authentication: the per-site secret, `Origin` header rejection and readiness
+  probe remain the security boundary, and the bridge never treats a loopback
+  peer as local/trusted.
+- The OpenTunnel identity files under `<data dir>/opentunnel/fastmark/` (token,
+  P-256 private key, certificate, chain, `tunnel.json`, plus `pending.json`
+  while provisioning) are locally generated credentials. Keep them in the user
+  data directory and do not copy or share them. `fastmark uninstall` removes the
+  data directory including this identity.
+- The **Local** connection mode skips the tunnel for sites whose screenshots
+  must not leave the machine.
 - Release files are listed in `SHA256SUMS`, which is signed with the release SSH
-  key; the install scripts verify it.
+  key; the install scripts verify it and download only the `fastmark` binary.

@@ -51,8 +51,9 @@ impl Settings {
         if self.retention_days < 1 {
             self.retention_days = 30;
         }
+        // OpenTunnel is the managed default; legacy "cloudflare"/"ssh" values
+        // migrate to it. Custom is the only other mode.
         self.tunnel_mode = match self.tunnel_mode.trim() {
-            "ssh" => "ssh".to_owned(),
             "custom" => "custom".to_owned(),
             _ => String::new(),
         };
@@ -643,6 +644,23 @@ mod tests {
         let s = new_secret();
         assert_eq!(s.len(), 43);
         assert_eq!(URL_SAFE_NO_PAD.decode(&s).unwrap().len(), 32);
+    }
+
+    #[test]
+    fn tunnel_modes_migrate_to_opentunnel_or_custom() {
+        let mode = |raw: &str| {
+            Settings {
+                tunnel_mode: raw.to_owned(),
+                ..Default::default()
+            }
+            .clamp()
+            .tunnel_mode
+        };
+        assert_eq!(mode("cloudflare"), "");
+        assert_eq!(mode("ssh"), "");
+        assert_eq!(mode("opentunnel"), "");
+        assert_eq!(mode(""), "");
+        assert_eq!(mode("custom"), "custom");
     }
 
     #[test]

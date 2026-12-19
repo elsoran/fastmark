@@ -4,7 +4,8 @@ import type { BridgeSettings } from "./protocol";
 
 export type SendMode = "batch" | "live";
 export type Appearance = "auto" | "light" | "dark";
-export type TunnelMode = "cloudflare" | "ssh" | "custom";
+export type TunnelMode = "opentunnel" | "custom";
+export type PanelMode = "sidebar" | "popout";
 
 export interface SiteSettings {
   alwaysOn?: boolean;
@@ -25,7 +26,7 @@ export interface Settings {
   tunnelUrl: string;
   screenshots: boolean;
   appearance: Appearance;
-  presets: number[];
+  panelMode: PanelMode;
   retentionDays: number;
   keys: Record<string, string>;
   sites: Record<string, SiteSettings>;
@@ -41,13 +42,6 @@ export const DEFAULT_KEYS: Record<string, string> = {
   hide: "h",
   help: "?",
   passthrough: "`",
-  viewportRestore: "0",
-  narrow10: "[",
-  widen10: "]",
-  narrow100: "{",
-  widen100: "}",
-  swap: "o",
-  exactWidth: "w",
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -57,12 +51,12 @@ export const DEFAULT_SETTINGS: Settings = {
   sendMode: "batch",
   copyPromptOnStart: true,
   localOnly: false,
-  tunnelMode: "cloudflare",
+  tunnelMode: "opentunnel",
   tunnelCommand: "",
   tunnelUrl: "",
   screenshots: true,
   appearance: "auto",
-  presets: [375, 430, 768, 1024, 1280, 1440],
+  panelMode: "sidebar",
   retentionDays: 30,
   keys: DEFAULT_KEYS,
   sites: {},
@@ -70,7 +64,13 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const SEND_MODES: readonly SendMode[] = ["batch", "live"];
 const APPEARANCES: readonly Appearance[] = ["auto", "light", "dark"];
-const TUNNEL_MODES: readonly TunnelMode[] = ["cloudflare", "ssh", "custom"];
+const PANEL_MODES: readonly PanelMode[] = ["sidebar", "popout"];
+/** Legacy stored values "cloudflare" and "ssh" silently migrate to the managed OpenTunnel mode. */
+function parseTunnelMode(value: unknown): TunnelMode | undefined {
+  if (value === "custom") return "custom";
+  if (value === "opentunnel" || value === "cloudflare" || value === "ssh") return "opentunnel";
+  return undefined;
+}
 
 function isSiteSettings(value: unknown): value is SiteSettings {
   return (
@@ -90,10 +90,6 @@ function isKeyMap(value: unknown): value is Record<string, string> {
   return isRecord(value) && Object.values(value).every(isString);
 }
 
-function isPresetList(value: unknown): value is number[] {
-  return Array.isArray(value) && value.length === 6 && value.every(isFiniteNumber);
-}
-
 /** Validate settings loaded from storage, keeping valid fields and filling the rest with defaults. */
 export function parseSettings(raw: unknown): Settings {
   const s = isRecord(raw) ? raw : {};
@@ -104,12 +100,12 @@ export function parseSettings(raw: unknown): Settings {
     ...(isOneOf(s.sendMode, SEND_MODES) ? { sendMode: s.sendMode } : {}),
     ...(isBoolean(s.copyPromptOnStart) ? { copyPromptOnStart: s.copyPromptOnStart } : {}),
     ...(isBoolean(s.localOnly) ? { localOnly: s.localOnly } : {}),
-    ...(isOneOf(s.tunnelMode, TUNNEL_MODES) ? { tunnelMode: s.tunnelMode } : {}),
+    ...(parseTunnelMode(s.tunnelMode) ? { tunnelMode: parseTunnelMode(s.tunnelMode) } : {}),
     ...(isString(s.tunnelCommand) ? { tunnelCommand: s.tunnelCommand } : {}),
     ...(isString(s.tunnelUrl) ? { tunnelUrl: s.tunnelUrl } : {}),
     ...(isBoolean(s.screenshots) ? { screenshots: s.screenshots } : {}),
     ...(isOneOf(s.appearance, APPEARANCES) ? { appearance: s.appearance } : {}),
-    ...(isPresetList(s.presets) ? { presets: s.presets } : {}),
+    ...(isOneOf(s.panelMode, PANEL_MODES) ? { panelMode: s.panelMode } : {}),
     ...(isFiniteNumber(s.retentionDays) ? { retentionDays: s.retentionDays } : {}),
     ...(isKeyMap(s.keys) ? { keys: s.keys } : {}),
     ...(isSiteSettingsMap(s.sites) ? { sites: s.sites } : {}),
@@ -122,7 +118,6 @@ export function withDefaults(s: Partial<Settings> | undefined): Settings {
     ...s,
     keys: { ...DEFAULT_KEYS, ...s?.keys },
     sites: { ...s?.sites },
-    presets: s?.presets?.length === 6 ? s.presets : DEFAULT_SETTINGS.presets,
   };
 }
 
@@ -132,8 +127,8 @@ export function bridgeSettings(s: Settings): BridgeSettings {
     allowQuestions: s.allowQuestions,
     localOnly: s.localOnly,
     retentionDays: s.retentionDays,
+    tunnelMode: s.tunnelMode === "custom" ? "custom" : "opentunnel",
   };
-  if (s.tunnelMode && s.tunnelMode !== "cloudflare") out.tunnelMode = s.tunnelMode;
   if (s.tunnelCommand?.trim()) out.tunnelCommand = s.tunnelCommand.trim();
   if (s.tunnelUrl?.trim()) out.tunnelUrl = s.tunnelUrl.trim();
   return out;

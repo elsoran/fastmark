@@ -100,8 +100,8 @@ export const overlayCSS = /* css */ `
 /* Precision popover / editor dialog */
 .popover {
   position: fixed;
-  width: 328px;
-  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  width: min(328px, calc(100vw - 40px));
   padding: 12px;
   border-radius: var(--r-xl);
   background: var(--bg-layer-1);
@@ -113,7 +113,7 @@ export const overlayCSS = /* css */ `
   animation: fm-pop var(--dur) var(--ease);
 }
 @keyframes fm-pop {
-  from { opacity: 0; transform: translateY(3px) scale(0.985); }
+  from { opacity: 0; transform: scale(0.985); }
   to { opacity: 1; transform: none; }
 }
 .popover .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -213,19 +213,6 @@ export const overlayCSS = /* css */ `
   pointer-events: auto;
   font-size: 12.5px;
 }
-
-.vp-handle {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  width: 7px;
-  pointer-events: auto;
-  cursor: ew-resize;
-  background: linear-gradient(to right, transparent 2px, color-mix(in srgb, var(--accent) 45%, transparent) 2px 5px, transparent 5px);
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease);
-}
-.vp-handle:hover, .vp-handle:active { opacity: 1; }
 
 .hover-box {
   position: fixed;

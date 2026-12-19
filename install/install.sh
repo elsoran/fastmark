@@ -1,8 +1,8 @@
 #!/bin/sh
 # Fastmark app installer for macOS and Linux.
 #   curl -fsSL https://github.com/elsoran/fastmark/releases/latest/download/install.sh | sh
-# Downloads the bridge and a pinned cloudflared, verifies both against the
-# signed checksum file, installs them in ~/.fastmark/bin and registers the
+# Downloads the bridge (with OpenTunnel embedded), verifies it against the
+# signed checksum file, installs it in ~/.fastmark/bin and registers the
 # native messaging host for every installed Chromium browser.
 set -eu
 
@@ -45,7 +45,6 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 say "Downloading Fastmark for $os/$arch..."
 fetch "$BASE/SHA256SUMS" "$tmp/SHA256SUMS"
 fetch "$BASE/SHA256SUMS.sig" "$tmp/SHA256SUMS.sig"
-fetch "$BASE/cloudflared-version" "$tmp/cloudflared-version"
 
 if [ "${FASTMARK_SKIP_SIGNATURE:-}" = "1" ]; then
   say "warning: signature check skipped (FASTMARK_SKIP_SIGNATURE=1)"
@@ -70,20 +69,6 @@ bin="fastmark_${os}_${arch}"
 fetch "$BASE/$bin" "$tmp/fastmark"
 verify "$bin" "$tmp/fastmark"
 
-cfver="$(tr -d ' \r\n' < "$tmp/cloudflared-version")"
-case "$os" in
-  darwin) cfasset="cloudflared-darwin-$arch.tgz" ;;
-  linux) cfasset="cloudflared-linux-$arch" ;;
-esac
-CF_BASE="${FASTMARK_CLOUDFLARED_BASE:-https://github.com/cloudflare/cloudflared/releases/download/$cfver}"
-fetch "$CF_BASE/$cfasset" "$tmp/$cfasset"
-verify "$cfasset" "$tmp/$cfasset"
-if [ "$os" = darwin ]; then
-  tar -xzf "$tmp/$cfasset" -C "$tmp" cloudflared
-else
-  mv "$tmp/$cfasset" "$tmp/cloudflared"
-fi
-
 # The extension, for loading unpacked: the app unpacks it into a fixed folder.
 extzip="$(awk '{ n = $2; sub(/^\*/, "", n) } n ~ /^fastmark-extension-[0-9].*\.zip$/ { print n; exit }' "$tmp/SHA256SUMS")"
 extarg=""
@@ -94,9 +79,8 @@ if [ -n "$extzip" ]; then
 fi
 
 mkdir -p "$DEST"
-chmod 755 "$tmp/fastmark" "$tmp/cloudflared"
+chmod 755 "$tmp/fastmark"
 mv -f "$tmp/fastmark" "$DEST/fastmark"
-mv -f "$tmp/cloudflared" "$DEST/cloudflared"
 # fastmark update checks new releases against this key.
 printf '%s %s\n' "$SIGNER" "$PUBKEY" > "$DEST/allowed_signers"
 say "Installed to $DEST"

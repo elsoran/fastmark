@@ -3,6 +3,7 @@
   "type": "session.state",
   "payload": {
     "sessionId": "9f2c1a7b3d4e5f60",
+    "started": true,
     "link": "",
     "prompt": "",
     "tunnel": "off",

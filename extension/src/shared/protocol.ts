@@ -13,6 +13,7 @@ export const MESSAGE_TYPES = [
   "item.update",
   "thread.append",
   "session.state",
+  "session.start",
   "session.local",
   "session.tunnel",
   "app.update",
@@ -36,7 +37,7 @@ export interface BridgeSettings {
   allowQuestions: boolean;
   localOnly: boolean;
   retentionDays: number;
-  tunnelMode?: "cloudflare" | "ssh" | "custom";
+  tunnelMode?: "opentunnel" | "custom";
   tunnelCommand?: string;
   tunnelUrl?: string;
 }
@@ -49,9 +50,11 @@ export interface SiteSession {
 
 export interface SessionState {
   sessionId: string;
+  /** Whether the reviewer has explicitly started a review session on a site. */
+  started: boolean;
   link: string;
   prompt: string;
-  tunnel: "starting" | "up" | "down" | "off";
+  tunnel: "provisioning" | "starting" | "up" | "down" | "off";
   tunnelError?: string;
   localOnly: boolean;
   agentConnected: boolean;
@@ -60,19 +63,24 @@ export interface SessionState {
   reason?: string;
   /** A newer release, when one is out (checked at most once a day). */
   update?: { version: string; url: string };
+  /** Extension files on disk differ from the loaded build (restart to apply). */
+  extensionUpdate?: boolean;
+  /** Bridge binary on disk changed while running (restart to apply). */
+  bridgeUpdate?: boolean;
   /** Per-site unique secret links sharing the active tunnel. */
   sites?: Record<string, SiteSession>;
 }
 
 export interface Requests {
   /** `check: true` only asks whether the app is installed: the bridge replies and exits without a session. */
-  hello: { version: string; settings?: BridgeSettings; check?: boolean };
+  hello: { version: string; buildId?: string; settings?: BridgeSettings; check?: boolean };
   "item.upsert": Item;
   "item.delete": { id: string };
   "item.send": { ids: string[] };
   "blob.put": { name: string; data: string };
   "thread.append": { id: string; body: string };
   "settings.sync": BridgeSettings;
+  "session.start": { site: string };
   "session.local": Record<string, never>;
   "session.tunnel": { mode?: string; command?: string; url?: string };
   "app.update": Record<string, never>;

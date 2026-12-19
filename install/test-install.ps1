@@ -1,6 +1,6 @@
 # Tests install.ps1 against a local fake release: happy path, then tampered
-# binary, tampered checksums, foreign signature, tampered cloudflared and
-# tampered extension zip must all be rejected.
+# binary, tampered checksums, foreign signature, and tampered extension zip
+# must all be rejected.
 # Usage: install/test-install.ps1 <path-to-fastmark-binary>
 param(
   [Parameter(Mandatory = $true)][string]$Binary
@@ -15,9 +15,8 @@ $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
 }
 $work = Join-Path ([IO.Path]::GetTempPath()) ("fastmark-install-test-" + [Guid]::NewGuid().ToString('N'))
 $rel = Join-Path $work 'release'
-$cf = Join-Path $work 'cf'
 $extSrc = Join-Path $work 'ext-src'
-New-Item -ItemType Directory -Force -Path $rel, $cf, $extSrc | Out-Null
+New-Item -ItemType Directory -Force -Path $rel, $extSrc | Out-Null
 
 # `fastmark install` registers Chrome via HKCU on Windows; snapshot and restore it.
 $regPath = 'HKCU\Software\Google\Chrome\NativeMessagingHosts\dev.fastmark.bridge'
@@ -50,12 +49,11 @@ function Invoke-Installer($label) {
   New-Item -ItemType Directory -Force -Path (Join-Path $localApp 'Google\Chrome\User Data\Default') | Out-Null
   New-Item -ItemType Directory -Force -Path $homeDir | Out-Null
   $outFile = Join-Path $work "out-$label.txt"
-  $names = @('FASTMARK_RELEASE_BASE', 'FASTMARK_CLOUDFLARED_BASE', 'FASTMARK_HOME', 'FASTMARK_NO_OPEN', 'LOCALAPPDATA')
+  $names = @('FASTMARK_RELEASE_BASE', 'FASTMARK_HOME', 'FASTMARK_NO_OPEN', 'LOCALAPPDATA')
   $saved = @{}
   foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
   try {
     $env:FASTMARK_RELEASE_BASE = $rel
-    $env:FASTMARK_CLOUDFLARED_BASE = $cf
     $env:FASTMARK_HOME = Join-Path $homeDir 'Fastmark'
     $env:FASTMARK_NO_OPEN = '1'
     $env:LOCALAPPDATA = $localApp
@@ -75,13 +73,6 @@ try {
   $goodBin = Join-Path $work 'good-bin'
   Copy-Item -LiteralPath $bin -Destination $goodBin
 
-  # Fake cloudflared: install.ps1 verifies and moves it, it is not executed.
-  $cfAsset = 'cloudflared-windows-amd64.exe'
-  $cfPath = Join-Path $cf $cfAsset
-  [IO.File]::WriteAllText($cfPath, 'fake cloudflared')
-  $goodCf = Join-Path $work 'good-cf'
-  Copy-Item -LiteralPath $cfPath -Destination $goodCf
-  [IO.File]::WriteAllText((Join-Path $rel 'cloudflared-version'), '2026.12.0')
 
   [IO.File]::WriteAllText((Join-Path $extSrc 'manifest.json'), '{"manifest_version":3,"name":"Fastmark","version":"0.0.1"}')
   [IO.File]::WriteAllText((Join-Path $extSrc 'background.js'), '// test')
@@ -100,7 +91,7 @@ try {
   $sigPath = Join-Path $rel 'SHA256SUMS.sig'
   function Update-Sums {
     $lines = @()
-    foreach ($pair in @(@($asset, $assetPath), @($cfAsset, $cfPath), @($extZipName, $extZipPath))) {
+    foreach ($pair in @(@($asset, $assetPath), @($extZipName, $extZipPath))) {
       $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $pair[1]).Hash.ToLower()
       $lines += "$hash  $($pair[0])"
     }
@@ -128,7 +119,6 @@ try {
   Assert ($out -match 'Install the Fastmark extension to finish setup\.') 'store prompt missing' 'ok'
   Assert ($out -match 'To load it unpacked') 'unpacked hint missing' 'ok'
   Assert (Test-Path -LiteralPath (Join-Path $ok.Home 'fastmark.exe')) 'fastmark.exe not installed' 'ok'
-  Assert (Test-Path -LiteralPath (Join-Path $ok.Home 'cloudflared.exe')) 'cloudflared.exe not installed' 'ok'
   Assert (Test-Path -LiteralPath (Join-Path $ok.Home 'extension\manifest.json')) 'extension not unpacked' 'ok'
   $signers = Get-Content -LiteralPath (Join-Path $ok.Home 'allowed_signers') -Raw
   Assert ($signers -match '^fastmark-release ssh-ed25519 ') 'release key not recorded' 'ok'
@@ -176,13 +166,6 @@ try {
   Copy-Item -LiteralPath $goodSig -Destination $sigPath -Force
   Write-Host 'ok: foreign signature rejected'
 
-  # Tampered cloudflared.
-  Add-Byte $cfPath
-  $r = Invoke-Installer 'badcf'
-  Assert ($r.Code -ne 0) 'tampered cloudflared accepted' 'badcf'
-  Assert ((Get-Content -LiteralPath $r.Out -Raw) -match "checksum mismatch for $cfAsset") 'wrong error for cloudflared' 'badcf'
-  Copy-Item -LiteralPath $goodCf -Destination $cfPath -Force
-  Write-Host 'ok: tampered cloudflared rejected'
 
   # Tampered extension zip.
   Add-Byte $extZipPath

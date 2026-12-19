@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Agent } from "../lib/agent";
-import { arm, launch, overlay, waitForLink, type Env } from "../lib/harness";
+import { arm, startSession, launch, overlay, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.afterEach(async () => {
@@ -31,6 +31,7 @@ test("non-localhost armed tabs record browser errors without an interrupting pro
   await page.goto(site + "/");
   await page.bringToFront();
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   await expect(root.getByRole("dialog", { name: "Error capture" })).toHaveCount(0);

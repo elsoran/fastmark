@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Agent } from "../lib/agent";
-import { arm, launch, overlay, waitForLink, type Env } from "../lib/harness";
+import { arm, startSession, launch, overlay, waitForLink, type Env } from "../lib/harness";
 
 // A real public page (definition of done 2). Skipped where the network is closed.
 const URL_ = process.env.E2E_PUBLIC_URL ?? "https://example.com/";
@@ -17,6 +17,7 @@ test("comment on a real public page", async () => {
   const page = env.ctx.pages().find((p) => p.url() === "about:blank") ?? (await env.ctx.newPage());
   await page.goto(URL_);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   await page.keyboard.press("c");

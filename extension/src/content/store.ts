@@ -1,4 +1,3 @@
-import type { ViewportState } from "../background/viewport";
 // Tiny observable store for the overlay.
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Item, Rect, Stroke, StrokeTool } from "../shared/item";
@@ -38,8 +37,6 @@ export interface OverlayState {
   /** Pick mode: hovered element and Shift+click additions. */
   pick: { el: Element | null; extra: Element[] };
   draw: DrawState;
-  /** Viewport emulation state for this tab. */
-  vp: ViewportState;
   /** Text mode: show original text instead of edits (\\ toggles). */
   showOriginal: boolean;
   openItem: string | null;
@@ -70,7 +67,6 @@ export class Store {
     pick: { el: null, extra: [] },
     draw: { tool: "pen", strokes: [], current: null },
     showOriginal: false,
-    vp: { emulated: false, mobile: false },
     openItem: null,
     hidden: false,
     help: false,

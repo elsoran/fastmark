@@ -4,8 +4,7 @@ import { themeCSS } from "../ui/theme.css";
 import { buildKeyMap, isEditableTarget, keyEventPath, resolveKey, type Action } from "../shared/keys";
 import type { Broadcast, Snapshot } from "../shared/messages";
 import type { Item } from "../shared/item";
-import { App, sendAll, upsert, viewport } from "./app";
-import type { ViewportState } from "../background/viewport";
+import { App, sendAll, upsert } from "./app";
 import { overlayCSS } from "./overlay.css";
 import { rpc } from "./rpc";
 import { Store, type Mode } from "./store";
@@ -68,7 +67,6 @@ class Overlay {
     this.store.subscribe(() => this.sync());
     listenForErrors();
     void rpc<number>({ t: "zoom" }).then((z) => setZoom(z));
-    void rpc<ViewportState>({ t: "viewportState" }).then((vp) => vp && this.store.set({ vp }));
     void rpc<Snapshot>({ t: "snapshot" }).then((s) => s && this.apply(s));
     void rpc<Item[]>({ t: "items", site: location.origin }).then((items) => items && this.store.set({ items }));
   }
@@ -87,6 +85,37 @@ class Overlay {
     for (const t of ["keydown", "keyup", "keypress", "input", "focusin", "focusout", "pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "wheel", "touchstart", "touchend"]) {
       this.root.addEventListener(t, stopEvent);
     }
+    // Focusing an editor moves focus from the page into Fastmark's shadow root.
+    // Stop those focus transitions at window capture so a page's open menu/modal
+    // (which often closes on focusout) never sees them.
+    const relatedToUs = (rt: EventTarget | null): boolean =>
+      rt instanceof Node && (rt === this.host || this.host.contains(rt) || this.root.contains(rt));
+    const focusGuard = (event: Event) => {
+      const target = event.target;
+      const related = event instanceof FocusEvent ? event.relatedTarget : null;
+      const fromOrToUs =
+        target === this.host ||
+        (target instanceof Node && (target === this.root || this.root.contains(target))) ||
+        relatedToUs(related);
+      if (fromOrToUs) event.stopImmediatePropagation();
+    };
+    for (const t of ["focusin", "focusout", "focus", "blur"]) addEventListener(t, focusGuard, true);
+    // Pointer presses inside Fastmark UI must not reach page document/window
+    // capture listeners (menu/modal "click outside" handlers). Stopping them at
+    // window capture keeps our click/input handlers working; drawing is exempt
+    // because it needs the full pointer sequence.
+    const pointerGuard = (event: Event) => {
+      if (!(event instanceof MouseEvent) || !event.composedPath().includes(this.host)) return;
+      const inner = this.root.elementFromPoint(event.clientX, event.clientY);
+      if (inner?.closest(".draw-live.active")) return;
+      if (event.type === "pointerdown" && inner?.closest(".capture")) event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    for (const t of ["pointerdown", "mousedown"]) addEventListener(t, pointerGuard, true);
+    this.cleanups.push(() => {
+      for (const t of ["focusin", "focusout", "focus", "blur"]) removeEventListener(t, focusGuard, true);
+      for (const t of ["pointerdown", "mousedown"]) removeEventListener(t, pointerGuard, true);
+    });
   }
 
   private watch(): void {
@@ -175,9 +204,6 @@ class Overlay {
           this.destroy();
           respond({ ok: true });
           break;
-        case "viewport":
-          this.store.set({ vp: msg.state });
-          break;
       }
     };
     chrome.runtime.onMessage.addListener(onMsg);
@@ -217,7 +243,8 @@ class Overlay {
     const st = this.store.state;
     const site = st.snapshot.settings.sites[location.origin];
     // Typing in an editable field (the page's or Fastmark's own) is never a shortcut.
-    if (isEditableTarget(keyEventPath(e, this.host, this.root))) return;
+    const active = this.root.activeElement;
+    if ((active && isEditableTarget([active])) || isEditableTarget(keyEventPath(e, this.host, this.root))) return;
     // Mode-specific keys first (draw tools, pick navigation, text toggle).
     if (handleModeKey(this, e)) {
       e.preventDefault();
@@ -265,11 +292,6 @@ class Overlay {
         this.store.set({ passNext: true });
         this.toast("Next key goes to the page");
         break;
-      case "exactWidth":
-        rpc({ t: "focusWidth" }).catch(() => {});
-        break;
-      default:
-        void viewport(this.store, { kind: action, inner: { width: innerWidth, height: innerHeight } });
     }
   }
 

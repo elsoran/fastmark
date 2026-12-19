@@ -11,16 +11,8 @@ case "$(uname -s)" in Darwin) os=darwin ;; *) os=linux ;; esac
 case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; *) arch=arm64 ;; esac
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
-rel="$work/release"; cf="$work/cf"; mkdir -p "$rel" "$cf"
+rel="$work/release"; mkdir -p "$rel"
 cp "$bin" "$rel/fastmark_${os}_${arch}"
-printf '#!/bin/sh\necho "cloudflared version test"\n' > "$work/cloudflared"
-chmod +x "$work/cloudflared"
-if [ "$os" = darwin ]; then
-  tar -czf "$cf/cloudflared-darwin-$arch.tgz" -C "$work" cloudflared; cfasset="cloudflared-darwin-$arch.tgz"
-else
-  cp "$work/cloudflared" "$cf/cloudflared-linux-$arch"; cfasset="cloudflared-linux-$arch"
-fi
-echo "2026.12.0" > "$rel/cloudflared-version"
 ssh-keygen -q -t ed25519 -N '' -C fastmark-release -f "$work/key"
 sign() {
   rm -f "$rel/SHA256SUMS.sig"
@@ -28,7 +20,7 @@ sign() {
 }
 mkdir -p "$work/ext"; echo '{"manifest_version":3}' > "$work/ext/manifest.json"; echo 'x' > "$work/ext/background.js"
 (cd "$work/ext" && zip -q "$rel/fastmark-extension-0.0.1.zip" manifest.json background.js)
-printf '%s  %s\n%s  %s\n%s  %s\n' "$(sha "$rel/fastmark_${os}_${arch}")" "fastmark_${os}_${arch}" "$(sha "$cf/$cfasset")" "$cfasset" \
+printf '%s  %s\n%s  %s\n' "$(sha "$rel/fastmark_${os}_${arch}")" "fastmark_${os}_${arch}" \
   "$(sha "$rel/fastmark-extension-0.0.1.zip")" "fastmark-extension-0.0.1.zip" > "$rel/SHA256SUMS"
 sign
 pub="$(cut -d' ' -f1,2 "$work/key.pub")"
@@ -41,7 +33,7 @@ run() {
     *) mkdir -p "$home/.config/google-chrome/Default" ;;
   esac
   HOME="$home" FASTMARK_HOME="$home/.fastmark" FASTMARK_RELEASE_BASE="file://$rel" \
-    FASTMARK_CLOUDFLARED_BASE="file://$cf" FASTMARK_NO_OPEN=1 sh "$work/install.sh" > "$work/out-$1" 2>&1
+    FASTMARK_NO_OPEN=1 sh "$work/install.sh" > "$work/out-$1" 2>&1
 }
 fail() { echo "FAIL: $*"; cat "$work/out-$2" 2>/dev/null; exit 1; }
 
@@ -53,7 +45,6 @@ case "$os" in
 esac
 [ -f "$m" ] || fail "manifest not written" ok
 grep -q "chrome-extension://blcknldghciojbeecjpdpllheeghleoi/" "$m" || fail "manifest origin" ok
-[ -x "$work/home-ok/.fastmark/bin/cloudflared" ] || fail "cloudflared not installed" ok
 grep -q "^fastmark-release ssh-ed25519 " "$work/home-ok/.fastmark/bin/allowed_signers" || fail "release key not recorded" ok
 [ -f "$work/home-ok/.fastmark/extension/manifest.json" ] || fail "extension not unpacked" ok
 grep -q "Load unpacked" "$work/out-ok" || fail "unpacked hint missing" ok
@@ -80,13 +71,6 @@ if run badsig; then fail "foreign signature accepted" badsig; fi
 grep -q "signature check failed" "$work/out-badsig" || fail "wrong error for foreign signature" badsig
 echo "ok: foreign signature rejected"
 sign
-
-cp "$cf/$cfasset" "$work/goodcf"
-printf 'y' >> "$cf/$cfasset"
-if run badcf; then fail "tampered cloudflared accepted" badcf; fi
-grep -q "checksum mismatch for $cfasset" "$work/out-badcf" || fail "wrong error for cloudflared" badcf
-cp "$work/goodcf" "$cf/$cfasset"
-echo "ok: tampered cloudflared rejected"
 
 cp "$rel/fastmark-extension-0.0.1.zip" "$work/extzip"
 printf 'z' >> "$rel/fastmark-extension-0.0.1.zip"

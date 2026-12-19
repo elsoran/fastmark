@@ -193,7 +193,7 @@ export function isEnvelope(value: unknown): value is Envelope {
   return isRecord(value) && value.v === 1 && isOneOf(value.type, MESSAGE_TYPES) && isOptional(value.id, isString);
 }
 
-const TUNNEL_STATES = ["starting", "up", "down", "off"] as const;
+const TUNNEL_STATES = ["provisioning", "starting", "up", "down", "off"] as const;
 
 function isSiteSession(value: unknown): value is SiteSession {
   return isRecord(value) && isString(value.link) && isString(value.prompt) && isBoolean(value.agentConnected);
@@ -207,6 +207,7 @@ export function isSessionState(value: unknown): value is SessionState {
   return (
     isRecord(value) &&
     isString(value.sessionId) &&
+    isBoolean(value.started) &&
     isString(value.link) &&
     isString(value.prompt) &&
     isOneOf(value.tunnel, TUNNEL_STATES) &&
@@ -217,6 +218,8 @@ export function isSessionState(value: unknown): value is SessionState {
     isBoolean(value.ended) &&
     isOptional(value.reason, isString) &&
     isOptional(value.update, isSessionUpdate) &&
+    isOptional(value.extensionUpdate, isBoolean) &&
+    isOptional(value.bridgeUpdate, isBoolean) &&
     isOptional(value.sites, (v): v is Record<string, SiteSession> => isRecordOf(v, isSiteSession))
   );
 }

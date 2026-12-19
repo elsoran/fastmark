@@ -4,6 +4,7 @@
   "id": "r1",
   "payload": {
     "version": "0.1.0",
+    "buildId": "0.1.0-test",
     "settings": {
       "idleMinutes": 10,
       "allowQuestions": true,

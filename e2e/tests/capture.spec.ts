@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Agent } from "../lib/agent";
-import { arm, launch, openSite, overlay, waitForLink, type Env } from "../lib/harness";
+import { arm, startSession, launch, openSite, overlay, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.beforeEach(async () => {
@@ -18,6 +18,7 @@ function pngSize(buf: Buffer): { w: number; h: number } {
 test("items carry a cropped PNG and the page's recent errors", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
 
@@ -71,6 +72,7 @@ test("password fields are redacted in screenshots", async () => {
     document.body.append(i);
   });
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   // Plain screenshot of the field for comparison.

@@ -1,16 +1,15 @@
-// Fastmark Native Side Panel: flush header with pending/connected status pill,
-// built-in 1-row viewport bar (immune to webpage emulation), Option C timeline
-// threads, streamlined menu, and full-window first-install onboarding.
+// Fastmark Native Side Panel / popout window: flush header with
+// pending/connected status pill, Option C timeline threads, streamlined menu,
+// and full-window first-install onboarding.
 import { render } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
 import { detectOS, installCommand } from "../ui/install";
 import { STATUS_LABEL, pinNumbers, recommendedChoiceIndex, sortForList, tone, type Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot } from "../shared/messages";
-import { errorCaptureOn, screenshotsOn, withDefaults, type Settings, type TunnelMode } from "../shared/settings";
+import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
 import { HELP } from "../shared/help";
-import type { ViewportOp, ViewportState } from "../background/viewport";
 
 const style = document.createElement("style");
 style.textContent = themeCSS + pageCSS;
@@ -24,16 +23,11 @@ const BrandIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 );
 
-const Icon = ({ d, size = 15 }: { d: string; size?: number }) => (
-  <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
-
 function autoSize(el: HTMLTextAreaElement | null): void {
   if (!el) return;
   el.style.height = "auto";
-  el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  const border = el.offsetHeight - el.clientHeight;
+  el.style.height = `${el.scrollHeight + border}px`;
 }
 
 const rpc = <T,>(r: Request): Promise<T> => chrome.runtime.sendMessage<Request, T>(r);
@@ -45,6 +39,7 @@ const pinnedTabId = (() => {
   return Number.isInteger(n) && n > 0 ? n : null;
 })();
 const askSite = query.get("menu") === "site";
+const isPopout = query.get("popout") === "1";
 
 type View = "menu" | "site" | "shortcuts" | "settings";
 const VIEW_TITLE: Record<View, string> = {
@@ -61,14 +56,6 @@ const FILTERS: [Filter, string][] = [
   ["resolved", "Resolved"],
   ["all", "All"],
 ];
-
-export const DEVICE_PRESETS = [
-  { label: "Mobile", width: 375, device: true, icon: "M7 3h10a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 17 21H7a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 7 3zM11 18h2" },
-  { label: "Tablet", width: 768, device: true, icon: "M4.5 4h15a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4zM11 17h2" },
-  { label: "Desktop", width: 1280, device: false, icon: "M3 5h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 20h8M12 17v3" },
-] as const;
-
-const RESET = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5";
 
 export function filterItems(items: Item[], f: Filter): Item[] {
   const keep = (i: Item) => {
@@ -119,7 +106,6 @@ function originOf(url?: string): string | null {
 function Panel() {
   const [snap, setSnap] = useState<Snapshot>({ app: "unknown", session: null, settings: withDefaults(undefined) });
   const [items, setItems] = useState<Item[]>([]);
-  const [vp, setVp] = useState<ViewportState>({ emulated: false, mobile: false });
   const [filter, setFilter] = useState<Filter>("open");
   const [views, setViews] = useState<View[]>(askSite ? ["menu", "site"] : []);
   const tab = useActiveTab();
@@ -149,7 +135,6 @@ function Panel() {
       if (m.t === "state") setSnap(m.snapshot);
       if (m.t === "item") setItems((xs) => [...xs.filter((x) => x.id !== m.item.id), ...(m.item.status === "accepted" ? [] : [m.item])]);
       if (m.t === "itemDeleted") setItems((xs) => xs.filter((x) => x.id !== m.id));
-      if (m.t === "viewport" && (m.tabId === undefined || m.tabId === tabId)) setVp(m.state);
       if (m.t === "close") window.close();
     };
     chrome.runtime.onMessage.addListener(onMsg);
@@ -164,16 +149,25 @@ function Panel() {
   }, [snap.session?.sessionId]);
 
   useEffect(() => {
-    if (site && snap.session && !snap.session.ended && !snap.session.sites?.[site]) {
+    const se = snap.session;
+    if (site && se && se.started && !se.ended && !se.sites?.[site]) {
       rpc({ t: "siteLink", site }).catch(() => {});
     }
-  }, [site, snap.session?.sessionId, snap.session?.ended, !!snap.session?.sites?.[site ?? ""]]);
+  }, [site, snap.session?.sessionId, snap.session?.started, snap.session?.ended, !!snap.session?.sites?.[site ?? ""]]);
 
-  useEffect(() => {
-    if (tabId !== null) {
-      void rpc<ViewportState>({ t: "viewportState", tabId }).then((v) => v && setVp(v));
+  const changePanelMode = async (mode: "sidebar" | "popout") => {
+    if (tabId === null) return;
+    if (mode === "sidebar") {
+      try {
+        await chrome.sidePanel?.setOptions({ tabId, path: `sidepanel/index.html?tab=${tabId}`, enabled: true });
+      } catch {
+        /* side panel unavailable */
+      }
+      chrome.sidePanel?.open({ tabId }).catch(() => {});
     }
-  }, [tabId]);
+    await rpc({ t: "setPanelMode", tabId, mode });
+    setViews([]);
+  };
 
   const s = snap.settings;
   const dark = s.appearance === "dark" || (s.appearance === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -229,14 +223,21 @@ function Panel() {
         )}
       </div>
 
-      {!view && site && tabId !== null && <ViewportBar tab={tab} tabId={tabId} vp={vp} setVp={setVp} />}
-
       <div class="panel-body">
+        <UpdateNotice snap={snap} />
         {view === "menu" && (
           <nav class="menu-page" data-testid="panel-menu">
             {site && <NavRow label="This site" detail={new URL(site).host} onClick={() => go("site")} />}
             <NavRow label="Shortcuts" onClick={() => go("shortcuts")} />
             <NavRow label="Settings" onClick={() => go("settings")} />
+            {tabId !== null && (
+              <button class="nav-row" data-testid="switch-panel-mode" onClick={() => void changePanelMode(isPopout ? "sidebar" : "popout")}>
+                <span>{isPopout ? "Dock to sidebar" : "Open in window"}</span>
+                <span class="muted small">
+                  {isPopout ? "Side Panel" : "Pop-out"} <span aria-hidden="true">›</span>
+                </span>
+              </button>
+            )}
             {snap.session && !snap.session.ended && (
               <button
                 class="nav-row"
@@ -265,9 +266,19 @@ function Panel() {
 
   function mainView() {
     const draftCount = siteItems.filter((i) => i.status === "draft").length;
+    const resolvedCount = siteItems.filter((i) => i.status === "resolved").length;
     const nums = tab?.url ? pinNumbers(siteItems, tab.url) : new Map<string, number>();
+    const se = snap.session;
+    const notStarted = !!se && !se.ended && !se.started;
+    const acceptAllResolved = async () => {
+      const ids = siteItems.filter((i) => i.status === "resolved").map((i) => i.id);
+      await Promise.allSettled(ids.map((id) => rpc({ t: "accept", id })));
+    };
     return (
       <>
+        {notStarted && (
+          <StartSessionCard session={se} site={site} />
+        )}
         {draftCount > 0 && (
           <div class="row between">
             <span class="small muted">
@@ -292,6 +303,16 @@ function Panel() {
                 );
               })}
             </div>
+            {filter === "resolved" && resolvedCount > 0 && (
+              <div class="row between" data-testid="resolved-actions">
+                <span class="small muted">
+                  {resolvedCount} resolved mark{resolvedCount === 1 ? "" : "s"}
+                </span>
+                <button class="btn primary" data-testid="accept-all" onClick={() => void acceptAllResolved()}>
+                  Accept all
+                </button>
+              </div>
+            )}
             <div class="list">
               {shown.length === 0 && (
                 <div class="muted small" style={{ padding: "18px 14px" }}>
@@ -304,7 +325,7 @@ function Panel() {
             </div>
           </>
         ) : (
-          <div class="muted small">Open any http or https webpage to mark it up.</div>
+          <div class="muted small">Fastmark isn't open on this tab. Click the Fastmark icon or press <code>Alt+Shift+M</code> to open it on a webpage.</div>
         )}
       </>
     );
@@ -330,7 +351,7 @@ function OnboardingScreen() {
       <div class="onboard-head">
         <BrandIcon size={28} />
         <h1>Install the Fastmark app</h1>
-        <p>Fastmark pairs this extension with a tiny local Rust bridge (~2.7 MB) to hand structured feedback to your coding agent.</p>
+        <p>Fastmark pairs this extension with a tiny local Rust bridge (~4.2 MB) to hand structured feedback to your coding agent.</p>
       </div>
 
       <div class="onboard-steps">
@@ -343,7 +364,7 @@ function OnboardingScreen() {
         <div class="onboard-step">
           <span class="onboard-num">2</span>
           <div>
-            <strong>Share one temporary link</strong> — paste into OpenCode, Claude Code, Codex, Cursor, or any CLI agent.
+            <strong>Share one secure link</strong> — paste into OpenCode, Claude Code, Codex, Cursor, or any CLI agent.
           </div>
         </div>
         <div class="onboard-step">
@@ -379,81 +400,42 @@ function OnboardingScreen() {
   );
 }
 
-/** Sleek 1-row viewport bar inside the Side Panel (completely unaffected by webpage emulation). */
-function ViewportBar({ tab, tabId, vp, setVp }: { tab: chrome.tabs.Tab | null; tabId: number; vp: ViewportState; setVp: (v: ViewportState) => void }) {
-  const w = useRef<HTMLInputElement>(null);
-  const width = vp.emulated && vp.width ? vp.width : Math.round(tab?.width ?? 1280);
-
-  useLayoutEffect(() => {
-    if (w.current && document.activeElement !== w.current) w.current.value = String(width);
-  });
-
-  useEffect(() => {
-    const onMsg = (m: Broadcast) => {
-      if (m.t === "focusWidth" && w.current) {
-        w.current.focus();
-        w.current.select();
-      }
-    };
-    chrome.runtime.onMessage.addListener(onMsg);
-    return () => chrome.runtime.onMessage.removeListener(onMsg);
-  }, []);
-
-  const inner = () => ({ width: Math.round(tab?.width ?? 1280), height: Math.round(tab?.height ?? 800) });
-  const run = async (op: ViewportOp) => {
-    const r = await rpc<ViewportState & { error?: string }>({ t: "viewport", tabId, op });
-    if (r) setVp({ emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale });
-  };
-  const apply = () => {
-    const nw = Number(w.current?.value);
-    if (!Number.isFinite(nw) || nw <= 0) return;
-    void run({ kind: "set", width: nw, height: null, inner: inner() });
-  };
-
+/** The explicit entry point that creates a site's link once the bridge has warmed its tunnel. */
+function StartSessionCard({ session, site }: { session: NonNullable<Snapshot["session"]>; site: string | null }) {
+  const host = site ? (() => { try { return new URL(site).host; } catch { return site; } })() : "";
+  const failed = session.tunnelError?.startsWith("gave up") ?? false;
+  let detail = "Tunnel is ready. Start a session to create this site's link and agent prompt.";
+  if (session.localOnly) detail = "Local mode is ready. Start a session to create this site's link.";
+  else if (session.tunnel === "provisioning") detail = "Setting up the one-time tunnel. You can start now; the link appears when it is ready.";
+  else if (session.tunnel === "starting") detail = "Opening the tunnel. You can start now; the link appears when it is ready.";
+  else if (session.tunnel === "down") {
+    detail = failed
+      ? `The tunnel couldn't be opened: ${session.tunnelError?.startsWith("gave up: ") ? session.tunnelError.slice("gave up: ".length) : session.tunnelError}`
+      : `Reconnecting tunnel… ${session.tunnelError ?? ""}`;
+  }
   return (
-    <div class="vp-bar" role="toolbar" aria-label="Viewport" data-viewport={vp.emulated ? (vp.mobile ? "device" : "emulated") : "native"}>
-      <div class="vp-group">
-        {DEVICE_PRESETS.map((p) => (
-          <button
-            key={p.label}
-            class="btn icon"
-            aria-label={p.label}
-            aria-pressed={vp.emulated && vp.width === p.width}
-            title={`${p.label} (${p.width}px)`}
-            onClick={() => run({ kind: "set", width: p.width, height: null, device: p.device, inner: inner() })}
-          >
-            <Icon d={p.icon} />
-          </button>
-        ))}
+    <div class="card" data-testid="start-session-card">
+      <div class="row between">
+        <h2>{host ? `Start session · ${host}` : "Start review session"}</h2>
+        <span class="small muted">Not started</span>
       </div>
-      <div class="vp-group" style={{ gap: "6px" }}>
-        {vp.emulated && vp.scale !== undefined && vp.scale < 1 && <span class="vp-scale">{Math.round(vp.scale * 100)}%</span>}
-        <label class="vp-w" title="Custom viewport width (W)">
-          <input
-            ref={w}
-            type="number"
-            min={200}
-            max={4000}
-            aria-label="Width"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                apply();
-                e.currentTarget.blur();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                e.currentTarget.blur();
-              }
-            }}
-          />
-          <span>px</span>
-        </label>
-        {vp.emulated && (
-          <button class="btn icon" aria-label="Reset" title="Reset to tab width (0)" onClick={() => run({ kind: "viewportRestore", inner: inner() })}>
-            <Icon d={RESET} size={14} />
-          </button>
-        )}
-      </div>
+      {site ? (
+        <>
+          <div class="small muted">{detail}</div>
+          <div class="row">
+            <button class="btn primary" data-testid="start-session" onClick={() => rpc({ t: "startSession", site })}>
+              Start session
+            </button>
+            {(session.tunnel === "provisioning" || session.tunnel === "starting" || session.tunnel === "down") && (
+              <button class="btn" title="Switch to http://127.0.0.1 for local agents" onClick={() => rpc({ t: "useLocalLink" })}>
+                Use local link
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <div class="small muted">Open any http or https webpage to start a review session.</div>
+      )}
     </div>
   );
 }
@@ -505,18 +487,35 @@ function SessionStatusPill({ snap, site }: { snap: Snapshot; site: string | null
     );
   }
 
-  const pending = !se || snap.app === "connecting" || snap.app === "unknown" || !link || se.tunnel === "starting" || se.tunnel === "down";
+  const pending =
+    !se ||
+    snap.app === "connecting" ||
+    snap.app === "unknown" ||
+    !link ||
+    se.tunnel === "provisioning" ||
+    se.tunnel === "starting" ||
+    se.tunnel === "down";
+  const notStarted = !!se && !se.ended && !se.started;
   let text = "Opening link…";
   let cls = "pending";
   let label = "Opening review link";
-  if (snap.app === "error") {
+  if (notStarted) {
+    text = "Not started";
+    cls = "";
+    label = "Review session not started";
+  } else if (snap.app === "error") {
     text = "Bridge error";
     cls = "";
     label = snap.appError ?? "Bridge error";
-  } else if (se?.tunnel === "down") {
-    text = "Reconnecting…";
+  } else if (se?.tunnel === "provisioning") {
+    text = "Setting up tunnel…";
     cls = "pending";
-    label = se.tunnelError ?? "Reconnecting tunnel";
+    label = "Setting up secure tunnel";
+  } else if (se?.tunnel === "down") {
+    const failed = se.tunnelError?.startsWith("gave up") ?? false;
+    text = failed ? "Link unavailable" : "Reconnecting…";
+    cls = "pending";
+    label = (failed && se.tunnelError?.startsWith("gave up: ") ? se.tunnelError.slice("gave up: ".length) : se.tunnelError) ?? "Reconnecting tunnel";
   } else if (!pending && connected) {
     text = "Connected";
     cls = "on";
@@ -542,7 +541,9 @@ function SessionStatusPill({ snap, site }: { snap: Snapshot; site: string | null
         <svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4.5 6.5L8 10l3.5-3.5" />
         </svg>
-        {se?.update && <span class="badge" aria-label="Update available" />}
+        {(se?.update || se?.extensionUpdate || se?.bridgeUpdate || snap.extensionUpdate) && (
+          <span class="badge" aria-label="Update available" />
+        )}
       </button>
       <div class="session-pop">
         <SessionCard snap={snap} site={site} />
@@ -558,8 +559,6 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
   const prompt = site ? (siteSe?.prompt ?? "") : (se?.prompt ?? "");
   const connected = site ? !!siteSe?.agentConnected : !!se?.agentConnected;
   const [copied, setCopied] = useState(false);
-  const [updating, setUpdating] = useState(false);
-  const [updateErr, setUpdateErr] = useState("");
   const live = se && !se.ended;
   const host = site ? (() => { try { return new URL(site).host; } catch { return site; } })() : "";
   return (
@@ -585,6 +584,13 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
       </div>
       {(!se || snap.app === "connecting") && <div class="muted small">Starting bridge…</div>}
       {snap.app === "error" && <div class="muted small">The app reported an error: {snap.appError}</div>}
+      {live && !se.started && (
+        <div class="small muted">
+          {site
+            ? "The bridge opens the tunnel automatically, but the review session starts only when you press Start session on a site."
+            : "Open a website to start a review session."}
+        </div>
+      )}
       {se?.ended && (
         <div class="row between">
           <span class="muted small">Session ended{se.reason ? ` (${se.reason})` : ""}</span>
@@ -593,30 +599,37 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
           </button>
         </div>
       )}
-      {live && se.tunnel === "starting" && (
+      {live && se.started && se.tunnel === "provisioning" && (
         <div class="row between">
-          <span class="muted small">Opening the temporary link…</span>
+          <span class="muted small">One-time secure tunnel setup — this can take a minute or two.</span>
           <button class="btn" title="Switch to http://127.0.0.1 for local agents" onClick={() => rpc({ t: "useLocalLink" })}>
             Use local link
           </button>
         </div>
       )}
-      {live && se.tunnel === "down" && (
+      {live && se.started && se.tunnel === "starting" && (
+        <div class="row between">
+          <span class="muted small">Opening the private OpenTunnel link…</span>
+          <button class="btn" title="Switch to http://127.0.0.1 for local agents" onClick={() => rpc({ t: "useLocalLink" })}>
+            Use local link
+          </button>
+        </div>
+      )}
+      {live && se.started && se.tunnel === "down" && (
         <>
           <div class="muted small">
-            {se.tunnelError?.startsWith("gave up") ? `The link couldn't be opened: ${se.tunnelError}` : `Reconnecting… ${se.tunnelError ?? ""}`}
+            {se.tunnelError?.startsWith("gave up")
+              ? `The link couldn't be opened: ${se.tunnelError.startsWith("gave up: ") ? se.tunnelError.slice("gave up: ".length) : se.tunnelError}`
+              : `Reconnecting… ${se.tunnelError ?? ""}`}
           </div>
           <div class="row">
             <button class="btn primary" onClick={() => rpc({ t: "useLocalLink" })}>
               Use local link
             </button>
-            <button class="btn" title="Switch to localhost.run over built-in SSH" onClick={() => rpc({ t: "switchTunnel", mode: "ssh" })}>
-              Try SSH tunnel
-            </button>
           </div>
         </>
       )}
-      {live && link && (
+      {live && se.started && link && (
         <>
           <div class="prompt" data-testid="agent-prompt">
             {prompt}
@@ -643,36 +656,63 @@ function SessionCard({ snap, site }: { snap: Snapshot; site: string | null }) {
           <div class="small muted">
             {se.localOnly
               ? "Local only (127.0.0.1) — private, never leaves your machine."
-              : "Scoped to this site on a shared persistent tunnel. Traffic transits your tunnel provider."}
+              : "Scoped to this site on a shared persistent tunnel. Traffic is end-to-end encrypted and OpenTunnel's relay cannot read it (the relay still sees metadata)."}
           </div>
         </>
       )}
-      {se?.update && (
-        <div class="notice" data-testid="update-notice">
-          <div class="row between" style={{ gap: "8px" }}>
-            <span>
-              Fastmark {se.update.version} is available.{" "}
-              <a href={se.update.url} target="_blank" rel="noreferrer">
-                What's new
-              </a>
-            </span>
-            <button
-              class="btn primary"
-              disabled={updating}
-              title="Runs fastmark update in the background"
-              onClick={async () => {
-                setUpdating(true);
-                setUpdateErr("");
-                const r = await rpc<{ ok?: boolean; error?: string }>({ t: "updateApp" });
-                if (r?.error) {
-                  setUpdating(false);
-                  setUpdateErr(r.error);
-                }
-              }}
-            >
-              {updating ? "Updating…" : "Update now"}
-            </button>
-          </div>
+    </div>
+  );
+}
+
+/** Banner for local dev/install changes, pending extension updates, and release updates. */
+function UpdateNotice({ snap }: { snap: Snapshot }) {
+  const [updating, setUpdating] = useState(false);
+  const [updateErr, setUpdateErr] = useState("");
+  const se = snap.session;
+  const reasons: string[] = [];
+  if (se?.extensionUpdate) reasons.push("Extension files were updated on disk.");
+  if (se?.bridgeUpdate) reasons.push("The Fastmark bridge was updated on disk.");
+  if (snap.extensionUpdate) reasons.push(`Fastmark extension ${snap.extensionUpdate} is ready to install.`);
+  const restartNeeded = reasons.length > 0;
+  const release = se?.update;
+  if (!restartNeeded && !release) return null;
+  return (
+    <div class="notice" data-testid="update-banner">
+      {restartNeeded && (
+        <div class="row between" style={{ gap: "8px" }}>
+          <span>
+            {reasons.join(" ")} Restart Fastmark to load the update. The active session will end; unresolved marks are kept.
+          </span>
+          <button class="btn primary" data-testid="restart-fastmark" onClick={() => void rpc({ t: "restartExtension" })}>
+            Restart Fastmark
+          </button>
+        </div>
+      )}
+      {release && (
+        <div class="row between" style={{ gap: "8px", marginTop: restartNeeded ? "6px" : undefined }} data-testid="update-notice">
+          <span>
+            Fastmark {release.version} is available.{" "}
+            <a href={release.url} target="_blank" rel="noreferrer">
+              What's new
+            </a>{" "}
+            Updating downloads the new build and ends the current session.
+          </span>
+          <button
+            class="btn primary"
+            disabled={updating}
+            title="Runs fastmark update in the background"
+            onClick={async () => {
+              setUpdating(true);
+              setUpdateErr("");
+              const r = await rpc<{ ok?: boolean; error?: string }>({ t: "updateApp" });
+              if (r?.error) {
+                setUpdating(false);
+                setUpdateErr(r.error);
+              }
+            }}
+          >
+            {updating ? "Updating…" : "Update now"}
+          </button>
           {updateErr && <div class="small muted">{updateErr}</div>}
         </div>
       )}
@@ -940,33 +980,27 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
       {label}
     </label>
   );
-  const connMode: "local" | "remote" | "custom" = settings.localOnly
+  const connMode: "local" | "opentunnel" | "custom" = settings.localOnly
     ? "local"
     : settings.tunnelMode === "custom"
       ? "custom"
-      : "remote";
-  const remoteProvider: "cloudflare" | "ssh" = settings.tunnelMode === "ssh" ? "ssh" : "cloudflare";
+      : "opentunnel";
 
-  const selectConn = (mode: "local" | "remote" | "custom") => {
+  const selectConn = (mode: "local" | "opentunnel" | "custom") => {
     if (mode === "local") {
       void updateSettings({ localOnly: true });
       if (live) void rpc({ t: "useLocalLink" });
       return;
     }
-    if (mode === "remote") {
-      const next: TunnelMode = remoteProvider;
-      void updateSettings({ localOnly: false, tunnelMode: next });
-      if (live) void rpc({ t: "switchTunnel", mode: next });
+    if (mode === "opentunnel") {
+      void updateSettings({ localOnly: false, tunnelMode: "opentunnel" });
+      if (live) void rpc({ t: "switchTunnel", mode: "opentunnel" });
       return;
     }
     void updateSettings({ localOnly: false, tunnelMode: "custom" });
     if (live && cmd.trim()) {
       void rpc({ t: "switchTunnel", mode: "custom", command: cmd.trim(), url: pubUrl.trim() });
     }
-  };
-  const selectRemote = (provider: "cloudflare" | "ssh") => {
-    void updateSettings({ localOnly: false, tunnelMode: provider });
-    if (live) void rpc({ t: "switchTunnel", mode: provider });
   };
   const applyCustom = () => {
     const command = cmd.trim();
@@ -987,7 +1021,7 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
         <div class="seg" role="radiogroup" aria-label="Connection mode">
           {([
             ["local", "Local"],
-            ["remote", "Remote"],
+            ["opentunnel", "OpenTunnel"],
             ["custom", "Custom"],
           ] as const).map(([m, label]) => (
             <button class="btn" aria-pressed={connMode === m} onClick={() => selectConn(m)}>
@@ -999,27 +1033,10 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
       {connMode === "local" && (
         <div class="small muted">127.0.0.1 only — private and instant, for agents on this computer.</div>
       )}
-      {connMode === "remote" && (
-        <>
-          <div class="opt">
-            <span>Tunnel</span>
-            <div class="seg" role="radiogroup" aria-label="Remote tunnel provider">
-              {([
-                ["cloudflare", "Cloudflare"],
-                ["ssh", "SSH"],
-              ] as const).map(([m, label]) => (
-                <button class="btn" aria-pressed={remoteProvider === m} onClick={() => selectRemote(m)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div class="small muted">
-            {remoteProvider === "ssh"
-              ? "Zero-friction SSH tunnel via localhost.run. Traffic transits the tunnel provider."
-              : "Zero-friction Cloudflare quick tunnel. Traffic transits Cloudflare; switch to SSH if rate-limited."}
-          </div>
-        </>
+      {connMode === "opentunnel" && (
+        <div class="small muted">
+          One-time secure tunnel setup. Traffic is end-to-end encrypted to this computer; OpenTunnel's relay cannot read it.
+        </div>
       )}
       {connMode === "custom" && (
         <div class="editor" style={{ gap: "6px" }}>

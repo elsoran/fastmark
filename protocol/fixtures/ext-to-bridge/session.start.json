@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "type": "session.start",
+  "id": "r7",
+  "payload": {
+    "site": "http://localhost:3000"
+  }
+}

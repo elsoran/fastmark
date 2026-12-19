@@ -47,16 +47,16 @@ fn self_exe() -> PathBuf {
     p
 }
 
-fn cloudflared_path() -> String {
-    if let Ok(p) = env::var("FASTMARK_CLOUDFLARED")
-        && !p.is_empty()
+fn tunnel_stub_bin() -> String {
+    if let Ok(p) = env::var("FASTMARK_TUNNEL_STUB_BIN")
+        && !p.trim().is_empty()
     {
         return p;
     }
     self_exe()
         .parent()
         .unwrap_or_else(|| Path::new("."))
-        .join(format!("cloudflared{}", exe_suffix()))
+        .join(format!("tunnelstub{}", exe_suffix()))
         .to_string_lossy()
         .into_owned()
 }
@@ -125,30 +125,54 @@ async fn run_host(origin: String) -> i32 {
         .map(|id| install::origin(&id))
         .collect();
     let home = home_dir();
+    let extension_dir = env::var("FASTMARK_EXTENSION_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| install::extension_dir(&home));
     let mut cfg = Config {
         home: home.clone(),
-        cloudflared: cloudflared_path(),
+        tunnel_stub_bin: None,
         allowed_origins: allowed,
         origin,
         version: crate::VERSION.to_owned(),
+        self_path: Some(self_exe()),
+        extension_dir: Some(extension_dir),
         ..Default::default()
     };
 
     let home_for_upd = home.clone();
-    cfg.check_update = Some(Arc::new(move || {
+    cfg.check_update = Some(Arc::new(move |extension_version: String| {
         let home = home_for_upd.clone();
         Box::pin(async move {
             cleanup_old();
+            if update::disabled(crate::VERSION) {
+                return None;
+            }
             let client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
                 .build()
                 .ok()?;
-            update::check(&client, &home, crate::VERSION, OffsetDateTime::now_utc()).await
+            if let Some(rel) =
+                update::check(&client, &home, crate::VERSION, OffsetDateTime::now_utc()).await
+            {
+                return Some(rel);
+            }
+            if extension_version.is_empty() || extension_version == crate::VERSION {
+                return None;
+            }
+            update::check(
+                &client,
+                &home,
+                &extension_version,
+                OffsetDateTime::now_utc(),
+            )
+            .await
         })
     }));
 
     if env::var("FASTMARK_TUNNEL_STUB").as_deref() == Ok("1") {
-        cfg.tunnel_matcher = Some(Arc::new(tunnel::find_stub_url));
+        cfg.tunnel_stub_bin = Some(tunnel_stub_bin());
         cfg.probe_override = Some(Arc::new(|_| Box::pin(async { Ok(()) })));
     }
 
@@ -255,7 +279,14 @@ async fn status(args: &[String]) -> i32 {
         println!("No review session is running. Open the Fastmark extension to start one.");
         return 1;
     };
-    println!("Session running (pid {})", st.pid);
+    if st.state.started {
+        println!("Session running (pid {})", st.pid);
+    } else {
+        println!(
+            "Bridge running (pid {}) - no review session started",
+            st.pid
+        );
+    }
     if !st.state.link.is_empty() {
         println!("Link:   {}", st.state.link);
     }
@@ -263,14 +294,16 @@ async fn status(args: &[String]) -> i32 {
     if !st.state.tunnel_error.is_empty() {
         println!("        {}", st.state.tunnel_error);
     }
-    println!(
-        "Agent:  {}",
-        if st.state.agent_connected {
-            "connected"
-        } else {
-            "not connected yet"
-        }
-    );
+    if st.state.started {
+        println!(
+            "Agent:  {}",
+            if st.state.agent_connected {
+                "connected"
+            } else {
+                "not connected yet"
+            }
+        );
+    }
     println!("Open items: {}", st.open_items);
     0
 }
@@ -299,31 +332,34 @@ async fn doctor() -> i32 {
     let bin = self_exe();
     println!("fastmark {} at {}", crate::VERSION, bin.display());
 
-    let cf = cloudflared_path();
-    let cf_res = Command::new(&cf).arg("--version").output();
-    match cf_res {
-        Ok(out) if out.status.success() => {
-            let line = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_owned();
-            good &= print_check(true, "cloudflared", &line);
-        }
-        Ok(out) => {
+    let home = home_dir();
+    let ot_home = home.join("opentunnel");
+    match tunnel::stored_identity(&ot_home) {
+        Ok(Some(identity)) => {
             good &= print_check(
-                false,
-                "cloudflared",
-                &format!("exited with {} at {cf}", out.status),
+                true,
+                "OpenTunnel identity",
+                &format!(
+                    "{} (certificate expires {})",
+                    identity.hostname, identity.certificate_expiry
+                ),
+            );
+        }
+        Ok(None) => {
+            print_check(
+                true,
+                "OpenTunnel identity",
+                "not set up yet (created once on the first remote session)",
             );
         }
         Err(e) => {
-            good &= print_check(false, "cloudflared", &format!("not runnable at {cf} ({e})"));
+            good &= print_check(
+                false,
+                "OpenTunnel identity",
+                &format!("unreadable at {} ({e})", ot_home.display()),
+            );
         }
     }
-
-    let home = home_dir();
     let dir_err = fs::create_dir_all(&home)
         .and_then(|()| tempfile::NamedTempFile::new_in(&home).map(|_| ()))
         .err();

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Agent } from "../lib/agent";
-import { arm, buildAll, launch, openPanel, openSite, overlay, registerHost, session, tabIdOf, waitForLink, type Env } from "../lib/harness";
+import { arm, buildAll, launch, openPanel, openSite, overlay, registerHost, session, startSession, tabIdOf, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.afterEach(async () => {
@@ -61,6 +61,7 @@ async function reopen(env: Env, page: Page, old: string): Promise<void> {
   await env.sw.evaluate((tabId) => (self as unknown as { fastmarkTest: { toggleArm(id: number): Promise<void> } }).fastmarkTest.toggleArm(tabId), id);
   await page.locator("fastmark-root").waitFor({ state: "detached" });
   await arm(env, page);
+  await startSession(env, page);
   await expect.poll(async () => (await session(env))?.link ?? "").not.toBe(old);
   const link = await waitForLink(env);
   expect(link).not.toBe(old);
@@ -79,17 +80,51 @@ test("welcome page finds the app without a reload once it's installed", async ()
   expect(fs.existsSync(path.join(env.home, "run", "session.json"))).toBe(false);
 });
 
-test("session start copies the site-scoped agent prompt", async () => {
+test("detects on-disk extension and bridge changes and offers Restart Fastmark", async () => {
+  env = await launch();
+  const page = await openSite(env);
+  await arm(env, page);
+  await expect.poll(async () => (await session(env))?.tunnel).toBe("up");
+
+  const extDir = path.join(env.home, "extension");
+  fs.mkdirSync(extDir, { recursive: true });
+  fs.writeFileSync(path.join(extDir, "build.json"), JSON.stringify({ id: "new-disk-build" }));
+  await expect.poll(async () => (await session(env))?.extensionUpdate, { timeout: 10_000 }).toBe(true);
+
+  const panel = await openPanel(env, page);
+  await expect(panel.getByTestId("update-banner")).toBeVisible();
+  await expect(panel.getByTestId("restart-fastmark")).toBeVisible();
+  await expect(panel.getByTestId("update-banner")).toContainText("Extension files were updated on disk");
+
+  const bridge = buildAll().bridge;
+  const future = new Date(Date.now() + 5000);
+  fs.utimesSync(bridge, future, future);
+  await expect.poll(async () => (await session(env))?.bridgeUpdate, { timeout: 10_000 }).toBe(true);
+  await expect(panel.getByTestId("update-banner")).toContainText("bridge was updated on disk");
+});
+
+test("bridge opens the tunnel first, then Start session creates the site link and copies the prompt", async () => {
   env = await launch();
   await env.ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
   const page = await openSite(env);
   await arm(env, page);
-  await waitForLink(env);
+  // The bridge and tunnel warm up automatically, but no review session starts yet.
+  await expect.poll(async () => (await session(env))?.tunnel).toBe("up");
+  const before = await session(env);
+  expect(before?.started).toBe(false);
+  expect(before?.link).toBe("");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("");
+
+  const panel = await openPanel(env, page);
+  await expect(panel.getByTestId("start-session-card")).toBeVisible();
+  await panel.getByTestId("start-session").click();
+  const link = await waitForLink(env);
   await expect(overlay(page).getByText("Agent prompt copied")).toBeVisible();
   const origin = new URL(page.url()).origin;
-  const s = (await session(env)) as unknown as { sites?: Record<string, { link: string; prompt: string }> };
+  const s = await session(env);
   const siteLink = s?.sites?.[origin]?.link;
   expect(siteLink).toBeTruthy();
+  expect(siteLink).toMatch(/\/s\/[A-Za-z0-9_-]{43}\/$/);
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
   expect(prompt).toBe(`Connect to my Fastmark review session: ${siteLink} Read it with curl, follow the instructions there, and wait for my feedback.`);
 });
@@ -98,6 +133,7 @@ test("End session in the panel, then a fresh session with the open item", async 
   env = await launch();
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   await leaveOpenItem(page);
   const p = pids(env);
@@ -113,6 +149,7 @@ test("Alt+Shift+Q ends the session", async () => {
   env = await launch();
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   await leaveOpenItem(page);
   const p = pids(env);
@@ -125,6 +162,7 @@ test("fastmark quit ends the session", async () => {
   env = await launch();
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   await leaveOpenItem(page);
   const p = pids(env);
@@ -138,6 +176,7 @@ test("quitting the browser ends the session", async () => {
   env = await launch();
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const p = pids(env);
   await env.ctx.close();
@@ -148,6 +187,7 @@ test("Local only gives a loopback link and starts no tunnel", async () => {
   env = await launch({ settings: { localOnly: true } });
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   expect(link).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/s\/[A-Za-z0-9_-]{43}\/$/);
   expect((await session(env))!.localOnly).toBe(true);

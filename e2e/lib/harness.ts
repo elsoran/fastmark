@@ -138,7 +138,7 @@ export async function launch(opts: { extensionId?: string; settings?: Record<str
       env: {
         ...process.env,
         FASTMARK_HOME: home,
-        FASTMARK_CLOUDFLARED: stub,
+        FASTMARK_TUNNEL_STUB_BIN: stub,
         FASTMARK_TUNNEL_STUB: "1",
         TUNNELSTUB_PIDFILE: path.join(home, "stub.pid"),
         ...opts.env,
@@ -146,6 +146,11 @@ export async function launch(opts: { extensionId?: string; settings?: Record<str
     });
     let [sw] = ctx.serviceWorkers();
     sw ??= await ctx.waitForEvent("serviceworker");
+    // Wait for the background module to finish evaluating its e2e test seam.
+    for (let i = 0; i < 100; i++) {
+      if (await sw.evaluate(() => typeof (self as unknown as { fastmarkTest?: unknown }).fastmarkTest === "object")) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
     if (opts.settings) {
       // Through the service worker, so its in-memory settings change too.
       await sw.evaluate((s) => (self as unknown as { fastmarkTest: { settings(p: object): Promise<void> } }).fastmarkTest.settings(s), opts.settings);
@@ -199,14 +204,35 @@ export async function arm(env: Env, page: Page): Promise<void> {
   await page.locator("fastmark-root").waitFor({ state: "attached" });
 }
 
-export async function session(env: Env): Promise<{ link: string; prompt: string; tunnel: string; agentConnected: boolean; localOnly?: boolean; ended: boolean; reason?: string } | null> {
+export interface SessionInfo {
+  sessionId: string;
+  started: boolean;
+  link: string;
+  prompt: string;
+  tunnel: string;
+  localOnly: boolean;
+  agentConnected: boolean;
+  ended: boolean;
+  reason?: string;
+  extensionUpdate?: boolean;
+  bridgeUpdate?: boolean;
+  sites?: Record<string, { link: string; prompt: string; agentConnected: boolean }>;
+}
+
+export async function session(env: Env): Promise<SessionInfo | null> {
   return env.sw.evaluate(() => (self as unknown as { fastmarkTest: { session(): unknown } }).fastmarkTest.session() as never);
+}
+
+/** Explicitly start the review session for an armed tab via the background test seam. */
+export async function startSession(env: Env, page: Page): Promise<void> {
+  const id = await tabIdOf(env, page);
+  await env.sw.evaluate((tabId) => (self as unknown as { fastmarkTest: { start(id: number): Promise<void> } }).fastmarkTest.start(tabId), id);
 }
 
 export async function waitForLink(env: Env): Promise<string> {
   for (let i = 0; i < 100; i++) {
     const s = await session(env);
-    if (s?.link && !s.ended) return s.link;
+    if (s?.started && s.link && !s.ended) return s.link;
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error("no session link");

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { arm, launch, openPanel, openSite, overlay, waitForLink, type Env } from "../lib/harness";
+import { arm, startSession, launch, openPanel, openSite, overlay, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.beforeEach(async () => {
@@ -37,6 +37,7 @@ async function comment(env: Env, x: number, y: number, body: string): Promise<vo
 test("an MCP client does the whole workflow, with images and a question", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const root = overlay(page);
   await comment(env, 300, 60, "Make the title bigger");
@@ -89,6 +90,7 @@ test("with questions off, ask is gone from the index and the tool list", async (
   await env.sw.evaluate(() => (self as unknown as { fastmarkTest: { settings(p: object): Promise<void> } }).fastmarkTest.settings({ allowQuestions: false }));
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   const index = await (await fetch(link)).text();
   expect(index).not.toContain("/ask");
@@ -97,9 +99,42 @@ test("with questions off, ask is gone from the index and the tool list", async (
   await client.close();
 });
 
+test("accept all on the resolved tab archives every resolved item", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  await startSession(env, page);
+  const link = await waitForLink(env);
+  await comment(env, 300, 60, "First resolved mark");
+  await comment(env, 320, 130, "Second resolved mark");
+  await page.keyboard.press("s");
+  await expect(overlay(page).getByText("Sent 2 items")).toBeVisible();
+  const { client, call } = await mcp(link);
+  const ids = [
+    ...new Set(
+      Array.from(text(await call("list_feedback")).matchAll(/([0-9A-HJKMNP-TV-Z]{26})/g), (m) => m[1]!),
+    ),
+  ];
+  expect(ids).toHaveLength(2);
+  for (const id of ids) {
+    await call("claim", { id });
+    await call("resolve", { id, summary: "Fixed in the test." });
+  }
+
+  const panel = await openPanel(env, page);
+  await panel.getByRole("tab", { name: "Resolved" }).click();
+  await expect(panel.locator("[data-item]")).toHaveCount(2);
+  await expect(panel.getByTestId("accept-all")).toBeVisible();
+  await panel.getByTestId("accept-all").click();
+  await expect(panel.locator("[data-item]")).toHaveCount(0);
+  await expect(panel.getByTestId("accept-all")).toHaveCount(0);
+  expect(text(await call("list_feedback"))).toContain("0 open items");
+  await client.close();
+});
+
 test("reopen from the panel sends the item back with the note", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   const link = await waitForLink(env);
   await comment(env, 300, 60, "Tighten the header");
   await page.keyboard.press("s");

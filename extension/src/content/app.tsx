@@ -1,16 +1,16 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
-import { useEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import { STATUS_LABEL, recommendedChoiceIndex, samePage, tone, now, type Item, type StrokeTool } from "../shared/item";
 import { ulid } from "../shared/ulid";
 import { elementAt, elementContext, resolveSelector, selectorFor, shortLabel, usefulTarget } from "./context";
-import { EditorBox } from "./editor";
+import { EditorBox, usePopoverPlacement } from "./editor";
 import { collectEvidence, currentViewport, type Shot } from "./evidence";
 import { rpc } from "./rpc";
 import { screenshotsOn } from "../shared/settings";
 import { HELP } from "../shared/help";
 import { type Draft, type Mode, type Store, useStore } from "./store";
 import { DrawLayer, PickLayer, SavedDrawings, TextLayer, finishDrawing } from "./modes";
-import type { ViewportOp, ViewportState } from "../background/viewport";
 
 const ICON = (d: string) => (
   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -102,7 +102,6 @@ export function App({ store }: { store: Store }) {
       {s.mode === "pick" && <PickLayer store={store} />}
       {s.mode === "draw" && <DrawLayer store={store} />}
       <TextLayer store={store} />
-      <ResizeHandle store={store} />
       {s.draft && <Composer store={store} />}
       {s.openItem && <ItemCard store={store} id={s.openItem} />}
       <Toolbar store={store} />
@@ -204,7 +203,7 @@ export async function saveDraft(store: Store, d: Draft, comment: string, extraSh
     site: location.origin,
     url: location.href,
     title: document.title.slice(0, 200),
-    viewport: currentViewport(store.state.vp.emulated, store.state.vp.mobile),
+    viewport: currentViewport(),
     targets: [el, ...(d.extra ?? [])].map(elementContext),
     anchor: {
       selector: selectorFor(el),
@@ -383,7 +382,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
     );
   }
   return (
-    <div class="popover surface editor" style={{ left: `${pos.left}px`, top: `${pos.top}px` }} role="dialog" aria-label="Item">
+    <PositionedPopover left={pos.left} top={pos.top}>
       <div class="meta editor-title">{status}</div>
       {head}
       <div class="row end">
@@ -406,6 +405,15 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
           </>
         )}
       </div>
+    </PositionedPopover>
+  );
+}
+
+function PositionedPopover({ left, top, children }: { left: number; top: number; children: ComponentChildren }) {
+  const ref = usePopoverPlacement(left, top);
+  return (
+    <div ref={ref} class="popover surface editor" style={{ left: `${left}px`, top: `${top}px` }} role="dialog" aria-label="Item">
+      {children}
     </div>
   );
 }
@@ -460,7 +468,7 @@ function Toolbar({ store }: { store: Store }) {
   }
 
   return (
-    <div class="toolbar surface" role="toolbar" aria-label="Fastmark" data-viewport={s.vp.emulated ? (s.vp.mobile ? "device" : "emulated") : "native"}>
+    <div class="toolbar surface" role="toolbar" aria-label="Fastmark">
       {MODES.map((m) => (
         <button
           class="btn icon"
@@ -481,49 +489,6 @@ function Toolbar({ store }: { store: Store }) {
         </>
       )}
     </div>
-  );
-}
-
-/** Run a viewport op in the service worker and keep the overlay's state in step. */
-export async function viewport(store: Store, op: ViewportOp): Promise<void> {
-  const r = await rpc<ViewportState & { error?: string }>({ t: "viewport", op });
-  if (!r) return;
-  store.set({ vp: { emulated: r.emulated, mobile: r.mobile, width: r.width, height: r.height, fixedHeight: r.fixedHeight, scale: r.scale } });
-  if (r.error) store.toast(`Viewport sizes failed: ${r.error}`);
-}
-
-/** Drag the viewport's right edge to resize it live. */
-function ResizeHandle({ store }: { store: Store }) {
-  const drag = useRef<{ busy: boolean; next: number | null } | null>(null);
-  const push = async () => {
-    const d = drag.current;
-    if (!d || d.busy || d.next === null) return;
-    const width = d.next;
-    d.next = null;
-    d.busy = true;
-    await viewport(store, { kind: "drag", width, inner: { width: innerWidth, height: innerHeight } });
-    d.busy = false;
-    void push();
-  };
-  return (
-    <div
-      class="vp-handle markup"
-      title="Drag to resize the viewport"
-      style={{ left: `${innerWidth - 7}px` }}
-      onPointerDown={(e) => {
-        e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { busy: false, next: null };
-      }}
-      onPointerMove={(e) => {
-        if (!drag.current) return;
-        drag.current.next = Math.round(e.clientX + 4);
-        void push();
-      }}
-      onPointerUp={() => {
-        drag.current = null;
-      }}
-    />
   );
 }
 

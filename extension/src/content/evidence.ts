@@ -58,15 +58,15 @@ export function setZoom(z: number): void {
   viewportZoom = z || 1;
 }
 
-export function currentViewport(emulated = false, mobile = false): Viewport {
+export function currentViewport(): Viewport {
   const de = document.documentElement;
   return {
     width: innerWidth,
     height: innerHeight,
     dpr: devicePixelRatio,
     zoom: viewportZoom,
-    emulated,
-    mobile,
+    emulated: false,
+    mobile: false,
     colorScheme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     scrollX: Math.round(scrollX),
     scrollY: Math.round(scrollY),
@@ -153,9 +153,10 @@ export async function screenshot(
   opts: { keep?: HTMLElement | null; mark?: { x: number; y: number }; root?: ShadowRoot | null; includeViewport?: boolean } = {},
 ): Promise<(Omit<Shot, "role"> & { viewport?: Omit<Shot, "role"> }) | null> {
   // Captures can overlap (a before-shot still running when another starts):
-  // hide once, restore when the last one finishes.
-  const hideRect = opts.includeViewport ? { x: 0, y: 0, width: innerWidth, height: innerHeight } : rect;
-  const parts = opts.root ? hideIn(opts.root, hideRect, opts.keep) : null;
+  // hide once, restore when the last one finishes. Only overlay pieces inside
+  // the requested crop are hidden; hiding the whole viewport for the context
+  // shot made the toolbar and pins blink visibly after every mark.
+  const parts = opts.root ? hideIn(opts.root, rect, opts.keep) : null;
   if (!parts) {
     if (hiding++ === 0) shownVisibility = host.style.visibility;
     host.style.visibility = "hidden";

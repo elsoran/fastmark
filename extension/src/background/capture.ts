@@ -2,7 +2,6 @@
 // stay under Chrome's ~2 calls/second, cropped, redacted and scaled with
 // OffscreenCanvas, encoded as PNG.
 import type { Point, Rect } from "../shared/item";
-import { captureEmulated, isEmulated } from "./viewport";
 
 export interface CaptureRequest {
   rect: Rect; // crop, viewport CSS px
@@ -102,7 +101,7 @@ export async function capture(sender: chrome.tabs.Tab | undefined, req: CaptureR
   const tab = sender?.id !== undefined ? await chrome.tabs.get(sender.id).catch(() => undefined) : undefined;
   if (!tab?.windowId || !tab.active) return { error: "tab is not visible" };
   try {
-    const url = isEmulated(tab.id) ? await captureEmulated(tab.id!) : await queued(() => chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }));
+    const url = await queued(() => chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }));
     const bmp = await createImageBitmap(await (await fetch(url)).blob());
     const scale = bmp.width / Math.max(1, req.viewportWidth);
     const full = new OffscreenCanvas(bmp.width, bmp.height);

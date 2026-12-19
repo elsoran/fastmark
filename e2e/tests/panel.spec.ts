@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { arm, launch, openPanel, openSite, overlay, waitForLink, type Env } from "../lib/harness";
+import { arm, startSession, launch, openPanel, openSite, overlay, waitForLink, type Env } from "../lib/harness";
 
 let env: Env;
 test.beforeEach(async () => {
@@ -12,6 +12,7 @@ test.afterEach(async () => {
 test("side panel session pill opens/closes on click and toggles Batch/Live", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   await waitForLink(env);
   const panel = await openPanel(env, page);
 
@@ -25,9 +26,36 @@ test("side panel session pill opens/closes on click and toggles Batch/Live", asy
   await expect(panel.getByTestId("session-card")).toBeHidden();
 });
 
+test("panel can pop out to a window and dock back to the sidebar", async () => {
+  const page = await openSite(env);
+  await arm(env, page);
+  await startSession(env, page);
+  await waitForLink(env);
+  const panel = await openPanel(env, page);
+
+  await panel.getByRole("button", { name: "Menu" }).click();
+  await expect(panel.getByTestId("switch-panel-mode")).toContainText("Open in window");
+  const popupPromise = env.ctx.waitForEvent("page");
+  await panel.getByTestId("switch-panel-mode").click();
+  const popup = await popupPromise;
+  await expect(popup).toHaveURL(/sidepanel\/index\.html\?tab=\d+&popout=1/);
+  await expect(popup.getByTestId("session-indicator")).toBeVisible();
+  await expect.poll(() => panel.isClosed()).toBe(true);
+  const storedMode = () =>
+    env.sw.evaluate(async () => ((await chrome.storage.local.get("settings")) as { settings?: { panelMode?: string } }).settings?.panelMode);
+  expect(await storedMode()).toBe("popout");
+
+  await popup.getByRole("button", { name: "Menu" }).click();
+  await expect(popup.getByTestId("switch-panel-mode")).toContainText("Dock to sidebar");
+  await popup.getByTestId("switch-panel-mode").click();
+  await expect.poll(() => popup.isClosed()).toBe(true);
+  expect(await storedMode()).toBe("sidebar");
+});
+
 test("streamlined menu navigates cleanly and Close Fastmark disarms the tab", async () => {
   const page = await openSite(env);
   await arm(env, page);
+  await startSession(env, page);
   await waitForLink(env);
   const panel = await openPanel(env, page);
 

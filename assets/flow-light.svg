@@ -1,57 +1,48 @@
-<svg width="920" height="232" viewBox="0 0 920 232" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0.5" y="0.5" width="919" height="231" rx="12" fill="#ffffff" stroke="#000000" stroke-opacity="0.12"/>
+<svg width="880" height="220" viewBox="0 0 880 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0.5" y="0.5" width="879" height="219" rx="12" fill="#ffffff" stroke="#000000" stroke-opacity="0.12"/>
 
-  <!-- Step 1: Browser Extension & Side Panel -->
-  <rect x="24" y="28" width="252" height="176" rx="9" fill="#fafafa" stroke="#000000" stroke-opacity="0.12"/>
-  <text x="40" y="54" fill="#808080" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500">01 · EXTENSION &amp; SIDE PANEL</text>
-  <text x="40" y="79" fill="#161616" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600">Mark up any live page</text>
-  <text x="40" y="102" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">Comment, pick, draw, or edit text</text>
-  <text x="40" y="120" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">at any viewport width (Alt+Shift+M).</text>
-  <rect x="40" y="146" width="49" height="30" rx="6" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
-  <svg x="56.5" y="153" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2558b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><title>Comment</title><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
-  <rect x="97" y="146" width="49" height="30" rx="6" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
-  <svg x="113.5" y="153" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2558b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><title>Pick</title><path d="M4 4l6.5 16 2.3-6.7L19.5 11zM13 13l6 6"/></svg>
-  <rect x="154" y="146" width="49" height="30" rx="6" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
-  <svg x="170.5" y="153" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2558b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><title>Draw</title><path d="M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4"/></svg>
-  <rect x="211" y="146" width="49" height="30" rx="6" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
-  <svg x="227.5" y="153" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2558b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><title>Text</title><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>
+  <!-- Step 1: Browser Extension -->
+  <rect x="24" y="28" width="244" height="164" rx="9" fill="#fafafa" stroke="#000000" stroke-opacity="0.12"/>
+  <text x="40" y="54" fill="#808080" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="500">01 · CHROME MV3 EXTENSION</text>
+  <text x="40" y="78" fill="#161616" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600">Mark up any live page</text>
+  <text x="40" y="100" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">Comment, pick, draw, or edit copy</text>
+  <text x="40" y="118" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">inline at any viewport width.</text>
+  <rect x="40" y="138" width="54" height="24" rx="5" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
+  <text x="67" y="154" text-anchor="middle" fill="#2558b8" font-family="ui-monospace, monospace" font-size="11">C · P</text>
+  <rect x="102" y="138" width="54" height="24" rx="5" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
+  <text x="129" y="154" text-anchor="middle" fill="#7c4b02" font-family="ui-monospace, monospace" font-size="11">D · T</text>
+  <rect x="164" y="138" width="88" height="24" rx="5" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
+  <text x="208" y="154" text-anchor="middle" fill="#1d6746" font-family="ui-monospace, monospace" font-size="11">Screenshot</text>
 
-  <!-- Bidirectional Arrow 1 <-> 2 -->
-  <path d="M284 111h48" stroke="#000000" stroke-opacity="0.32" stroke-width="1.5"/>
-  <path d="M327 106.5l5 4.5-5 4.5" stroke="#000000" stroke-opacity="0.32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M332 121h-48" stroke="#000000" stroke-opacity="0.18" stroke-width="1.5"/>
-  <path d="M289 116.5l-5 4.5 5 4.5" stroke="#000000" stroke-opacity="0.18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="308" y="98" text-anchor="middle" fill="#808080" font-family="ui-monospace, monospace" font-size="10">stdio</text>
+  <!-- Arrow 1 -> 2 -->
+  <path d="M276 110h34" stroke="#000000" stroke-opacity="0.28" stroke-width="1.5"/>
+  <path d="M304 105l6 5-6 5" stroke="#000000" stroke-opacity="0.28" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="293" y="98" text-anchor="middle" fill="#808080" font-family="ui-monospace, monospace" font-size="10">stdio</text>
 
   <!-- Step 2: Rust Bridge -->
-  <rect x="334" y="28" width="252" height="176" rx="9" fill="#fafafa" stroke="#366dbe" stroke-opacity="0.5"/>
-  <text x="350" y="54" fill="#2558b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500">02 · RUST NATIVE BRIDGE</text>
-  <text x="350" y="79" fill="#161616" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600">Per-site review session</text>
-  <text x="350" y="102" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">~2.7 MB static binary, zero runtime.</text>
-  <text x="350" y="120" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">Local, Remote, or Custom connection.</text>
-  <rect x="350" y="144" width="220" height="24" rx="5" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
-  <text x="460" y="160" text-anchor="middle" fill="#5c5c5c" font-family="ui-monospace, monospace" font-size="10.5">https://…/s/&lt;site-secret&gt;/</text>
+  <rect x="318" y="28" width="244" height="164" rx="9" fill="#fafafa" stroke="#366dbe" stroke-opacity="0.45"/>
+  <text x="334" y="54" fill="#2558b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="500">02 · RUST NATIVE BRIDGE</text>
+  <text x="334" y="78" fill="#161616" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600">Encrypted session link</text>
+  <text x="334" y="100" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">Single ~4.2 MB static binary.</text>
+  <text x="334" y="118" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">32-byte secret + OpenTunnel.</text>
+  <rect x="334" y="138" width="212" height="24" rx="5" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
+  <text x="344" y="154" fill="#5c5c5c" font-family="ui-monospace, monospace" font-size="11">https://….opentunnel.xyz/s/…</text>
 
-  <!-- Bidirectional Arrow 2 <-> 3 -->
-  <path d="M594 111h48" stroke="#000000" stroke-opacity="0.32" stroke-width="1.5"/>
-  <path d="M637 106.5l5 4.5-5 4.5" stroke="#000000" stroke-opacity="0.32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M642 121h-48" stroke="#000000" stroke-opacity="0.18" stroke-width="1.5"/>
-  <path d="M599 116.5l-5 4.5 5 4.5" stroke="#000000" stroke-opacity="0.18" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="618" y="98" text-anchor="middle" fill="#808080" font-family="ui-monospace, monospace" font-size="10">HTTP/MCP</text>
+  <!-- Arrow 2 -> 3 -->
+  <path d="M570 110h34" stroke="#000000" stroke-opacity="0.28" stroke-width="1.5"/>
+  <path d="M598 105l6 5-6 5" stroke="#000000" stroke-opacity="0.28" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="587" y="98" text-anchor="middle" fill="#808080" font-family="ui-monospace, monospace" font-size="10">HTTP/MCP</text>
 
   <!-- Step 3: Any Coding Agent -->
-  <rect x="644" y="28" width="252" height="176" rx="9" fill="#fafafa" stroke="#000000" stroke-opacity="0.12"/>
-  <text x="660" y="54" fill="#808080" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="500">03 · ANY CODING AGENT</text>
-  <text x="660" y="79" fill="#161616" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600">Claim, ask, fix, resolve</text>
-  <text x="660" y="102" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">Paste one prompt in any agent, or</text>
-  <text x="660" y="120" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">auto-connect with opencode-fastmark.</text>
-  <rect x="660" y="144" width="66" height="24" rx="5" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
-  <circle cx="672" cy="156" r="3.5" fill="#c27c08"/>
-  <text x="681" y="160" fill="#7c4b02" font-family="ui-monospace, monospace" font-size="10.5">claim</text>
-  <rect x="733" y="144" width="54" height="24" rx="5" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
-  <circle cx="745" cy="156" r="3.5" fill="#7c4dff"/>
-  <text x="754" y="160" fill="#5b37b7" font-family="ui-monospace, monospace" font-size="10.5">ask</text>
-  <rect x="794" y="144" width="76" height="24" rx="5" fill="#f2f2f2" stroke="#000000" stroke-opacity="0.12"/>
-  <circle cx="806" cy="156" r="3.5" fill="#04a341"/>
-  <text x="815" y="160" fill="#1d6746" font-family="ui-monospace, monospace" font-size="10.5">resolve</text>
+  <rect x="612" y="28" width="244" height="164" rx="9" fill="#fafafa" stroke="#000000" stroke-opacity="0.12"/>
+  <text x="628" y="54" fill="#808080" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="500">03 · ANY CODING AGENT</text>
+  <text x="628" y="78" fill="#161616" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600">Claim, ask, fix, resolve</text>
+  <text x="628" y="100" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">OpenCode, Claude Code, Codex,</text>
+  <text x="628" y="118" fill="#5c5c5c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">Cursor — local, SSH, or cloud.</text>
+  <circle cx="634" cy="150" r="4" fill="#c27c08"/>
+  <text x="644" y="154" fill="#7c4b02" font-family="ui-monospace, monospace" font-size="11">claim</text>
+  <circle cx="696" cy="150" r="4" fill="#7c4dff"/>
+  <text x="706" y="154" fill="#5b37b7" font-family="ui-monospace, monospace" font-size="11">ask</text>
+  <circle cx="748" cy="150" r="4" fill="#04a341"/>
+  <text x="758" y="154" fill="#1d6746" font-family="ui-monospace, monospace" font-size="11">resolve</text>
 </svg>

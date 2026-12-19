@@ -111,7 +111,6 @@ fn uninstall_leaves_no_trace_of_binary_data_or_registrations() {
     };
     let installed_bin = bin_dir.join(exe_name);
     fs::copy(env!("CARGO_BIN_EXE_fastmark"), &installed_bin).unwrap();
-    fs::write(bin_dir.join("cloudflared"), b"stub").unwrap();
     fs::write(
         bin_dir.join("allowed_signers"),
         b"fastmark-release ssh-ed25519 AAAA\n",
@@ -129,6 +128,9 @@ fn uninstall_leaves_no_trace_of_binary_data_or_registrations() {
     fs::write(fm_home.join("extension/manifest.json"), b"{}").unwrap();
     fs::create_dir_all(fm_home.join("run")).unwrap();
     fs::write(fm_home.join("run/session.json"), b"{}").unwrap();
+    fs::create_dir_all(fm_home.join("opentunnel/fastmark")).unwrap();
+    fs::write(fm_home.join("opentunnel/fastmark/token"), b"stub").unwrap();
+    fs::write(fm_home.join("opentunnel/fastmark/private-key.pem"), b"stub").unwrap();
 
     // 1. Register native messaging host for the sandboxed browser.
     let install_out = Command::new(&installed_bin)

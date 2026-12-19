@@ -14,8 +14,6 @@ describe("resolveKey", () => {
     expect(resolveKey(ev("c"), st, map)).toBe("comment");
     expect(resolveKey(ev("C"), st, map)).toBe("comment");
     expect(resolveKey(ev("?"), st, map)).toBe("help");
-    expect(resolveKey(ev("{"), st, map)).toBe("narrow100");
-    expect(resolveKey(ev("3"), st, map)).toBe("preset3");
     expect(resolveKey(ev("Escape"), st, map)).toBe("escape");
     expect(resolveKey(ev("x"), st, map)).toBeNull();
   });

@@ -23,12 +23,24 @@ if (cws && crx) throw new Error("--cws and --crx are separate release builds");
 const out = path.join(root, cws ? "dist-cws" : crx ? "dist-crx" : e2e ? "dist-e2e" : dev ? "dist-dev" : "dist");
 const crxUpdateUrl = process.env.FASTMARK_CRX_UPDATE_URL || "https://github.com/elsoran/fastmark/releases/latest/download/update.xml";
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+// Releases pass the tag (without the leading v) as FASTMARK_VERSION. Chrome's
+// version is numbers only, so a prerelease like 1.0.0-rc.1 shows as version_name.
+const fullVersion = process.env.FASTMARK_VERSION || pkg.version;
 // Vite transforms the JSX with Oxc; no Babel or framework plugin needed.
 const oxc = { jsx: { runtime: "automatic", importSource: "preact" } };
-const define = { __DEV__: JSON.stringify(dev), __E2E__: JSON.stringify(e2e) };
+const ICON_SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
+const mode = cws ? "cws" : crx ? "crx" : e2e ? "e2e" : dev ? "dev" : "release";
 
 async function buildOnce() {
   fs.rmSync(out, { recursive: true, force: true });
+  const buildId =
+    process.env.FASTMARK_BUILD_ID ||
+    `${fullVersion}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const define = {
+    __DEV__: JSON.stringify(dev),
+    __E2E__: JSON.stringify(e2e),
+    __BUILD_ID__: JSON.stringify(buildId),
+  };
 
   await build({
     root: src,
@@ -77,12 +89,9 @@ async function buildOnce() {
   }
 
   fs.mkdirSync(path.join(out, "icons"), { recursive: true });
-  for (const s of [16, 32, 48, 128]) fs.writeFileSync(path.join(out, "icons", `${s}.png`), iconPNG(s));
+  for (const s of ICON_SIZES) fs.writeFileSync(path.join(out, "icons", `${s}.png`), iconPNG(s));
 
-  const icons = { 16: "icons/16.png", 32: "icons/32.png", 48: "icons/48.png", 128: "icons/128.png" };
-  // Releases pass the tag (without the leading v) as FASTMARK_VERSION. Chrome's
-  // version is numbers only, so a prerelease like 1.0.0-rc.1 shows as version_name.
-  const fullVersion = process.env.FASTMARK_VERSION || pkg.version;
+  const icons = Object.fromEntries(ICON_SIZES.map((s) => [s, `icons/${s}.png`]));
   const manifest = {
     manifest_version: 3,
     name: "Fastmark",
@@ -98,7 +107,7 @@ async function buildOnce() {
     action: { default_title: "Fastmark: open or close on this tab (Alt+Shift+M)", default_icon: icons },
     background: { service_worker: "background.js", type: "module" },
     side_panel: { default_path: "sidepanel/index.html" },
-    permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite", "debugger", "sidePanel"],
+    permissions: ["activeTab", "scripting", "storage", "nativeMessaging", "notifications", "offscreen", "clipboardWrite", "sidePanel"],
     optional_host_permissions: ["<all_urls>"],
     commands: {
       arm: { suggested_key: { default: "Alt+Shift+M" }, description: "Open or close Fastmark on this tab" },
@@ -109,7 +118,10 @@ async function buildOnce() {
     manifest.host_permissions = ["<all_urls>"];
   }
   fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-  const mode = cws ? "cws" : crx ? "crx" : e2e ? "e2e" : dev ? "dev" : "release";
+  fs.writeFileSync(
+    path.join(out, "build.json"),
+    JSON.stringify({ id: buildId, version: fullVersion, builtAt: new Date().toISOString(), mode }, null, 2) + "\n",
+  );
   console.log(`built ${mode} extension → ${path.relative(process.cwd(), out)}`);
 }
 

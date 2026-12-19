@@ -1,7 +1,7 @@
 // Live HMR UI showcase (npm run preview:ui): renders the real production CSS
 // for Path A: on-page 4-tool pill, unified editor, native Side Panel (with
-// pending/copy-link/connected pill, built-in 1-row Viewport Bar, Option C
-// threads, interactive Menu), and full-window first-install onboarding.
+// pending/copy-link/connected pill, Option C threads, interactive Menu), and
+// full-window first-install onboarding.
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { themeCSS } from "../src/ui/theme.css";
@@ -57,12 +57,6 @@ const Icon = ({ d, size = 16 }: { d: string; size?: number }) => (
     <path d={d} />
   </svg>
 );
-
-const PRESETS = [
-  { id: "mobile", label: "Mobile", width: 375, icon: "M7 3h10a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 17 21H7a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 7 3zM11 18h2" },
-  { id: "tablet", label: "Tablet", width: 768, icon: "M4.5 4h15a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4zM11 17h2" },
-  { id: "desktop", label: "Desktop", width: 1280, icon: "M3 5h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 20h8M12 17v3" },
-] as const;
 
 type MenuView = "menu" | "site" | "shortcuts" | "settings";
 const FILTER_TABS: [string, string, number][] = [
@@ -193,7 +187,6 @@ function Showcase() {
   const [dark, setDark] = useState(true);
   const [activeMode, setActiveMode] = useState("comment");
   const [sendMode, setSendMode] = useState<"batch" | "live">("batch");
-  const [width, setWidth] = useState<number | null>(375);
   const [pillState, setPillState] = useState<"pending" | "waiting" | "connected">("connected");
   const [sessionOpen, setSessionOpen] = useState(false);
   const [panelStack, setPanelStack] = useState<MenuView[]>([]);
@@ -321,10 +314,10 @@ function Showcase() {
             </div>
           </div>
 
-          {/* Column 2: Native Side Panel with built-in Viewport Bar & Pending Pill */}
+          {/* Column 2: Native Side Panel / popout window with status pill */}
           <div class="demo-col">
             <div class="demo-label">
-              Native Side Panel <span class="demo-tag">built-in viewport bar</span>
+              Native Side Panel / popout window <span class="demo-tag">status pill</span>
             </div>
             <div class="panel-frame">
               <div class="fm-page" data-appearance={dark ? "dark" : "light"}>
@@ -369,10 +362,10 @@ function Showcase() {
                                 </button>
                               </div>
                               {pillState === "pending" ? (
-                                <div class="muted small">Opening the temporary link…</div>
+                                <div class="muted small">Opening the private OpenTunnel link…</div>
                               ) : (
                                 <>
-                                  <div class="prompt">Connect to my Fastmark review session: https://example.trycloudflare.com/s/demo/</div>
+                                  <div class="prompt">Connect to my Fastmark review session: https://a1b2c3d4e5f60718.k7m2p9q4x8zn.opentunnel.xyz/s/demo/</div>
                                   <div class="row">
                                     <button class="btn primary">Copy agent prompt</button>
                                     <span class="small muted">{pillState === "connected" ? "Agent connected" : "Waiting for agent"}</span>
@@ -394,46 +387,6 @@ function Showcase() {
                     </div>
                   )}
                 </div>
-
-                {!panelView && (
-                  <div class="vp-bar" role="toolbar" aria-label="Viewport">
-                    <div class="vp-group">
-                      {PRESETS.map((p) => (
-                        <button
-                          key={p.id}
-                          class="btn icon"
-                          aria-label={p.label}
-                          title={`${p.label} (${p.width}px)`}
-                          aria-pressed={width === p.width}
-                          onClick={() => setWidth(p.width)}
-                        >
-                          <Icon d={p.icon} size={15} />
-                        </button>
-                      ))}
-                    </div>
-                    <div class="vp-group" style={{ gap: "6px" }}>
-                      <label class="vp-w" title="Custom viewport width (W)">
-                        <input
-                          type="number"
-                          min={200}
-                          max={4000}
-                          aria-label="Width"
-                          value={width ?? 1440}
-                          onInput={(e) => {
-                            const n = Number(e.currentTarget.value);
-                            if (Number.isFinite(n) && n >= 200) setWidth(n);
-                          }}
-                        />
-                        <span>px</span>
-                      </label>
-                      {width !== null && (
-                        <button class="btn icon" aria-label="Reset" title="Reset to tab width (0)" onClick={() => setWidth(null)}>
-                          <Icon d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
 
                 <div class="panel-body">
                   {panelView ? (
@@ -583,7 +536,7 @@ function Showcase() {
                     <div class="onboard-head">
                       <BrandMark size={28} />
                       <h1>Install the Fastmark app</h1>
-                      <p>Fastmark pairs this extension with a tiny local Rust bridge (~2.7 MB) to hand structured feedback to your coding agent.</p>
+                      <p>Fastmark pairs this extension with a tiny local Rust bridge (~4.2 MB) to hand structured feedback to your coding agent.</p>
                     </div>
                     <div class="onboard-steps">
                       <div class="onboard-step">
@@ -595,7 +548,7 @@ function Showcase() {
                       <div class="onboard-step">
                         <span class="onboard-num">2</span>
                         <div>
-                          <strong>Share one temporary link</strong> — paste into OpenCode, Claude Code, Codex, Cursor, or any CLI agent.
+                          <strong>Share one secure link</strong> — paste into OpenCode, Claude Code, Codex, Cursor, or any CLI agent.
                         </div>
                       </div>
                       <div class="onboard-step">

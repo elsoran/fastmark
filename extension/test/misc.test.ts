@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isULID, ulid } from "../src/shared/ulid";
-import { DEFAULT_SETTINGS, errorCaptureOn, parseSettings, withDefaults } from "../src/shared/settings";
+import { DEFAULT_SETTINGS, bridgeSettings, errorCaptureOn, parseSettings, withDefaults } from "../src/shared/settings";
 import { sortForList, type Item } from "../src/shared/item";
 import { detectOS, installCommand } from "../src/ui/install";
 
@@ -46,15 +46,32 @@ describe("settings", () => {
       idleMinutes: 15,
       allowQuestions: false,
       appearance: "neon",
-      presets: [1, 2],
+      panelMode: "popout",
       sites: { "https://staging.example.dev": { screenshots: false } },
     });
     expect(s.idleMinutes).toBe(15);
     expect(s.allowQuestions).toBe(false);
     expect(s.appearance).toBe(DEFAULT_SETTINGS.appearance);
-    expect(s.presets).toEqual(DEFAULT_SETTINGS.presets);
+    expect(s.panelMode).toBe("popout");
+    expect(parseSettings({ panelMode: "floating" }).panelMode).toBe(DEFAULT_SETTINGS.panelMode);
     expect(s.sites).toEqual({ "https://staging.example.dev": { screenshots: false } });
     expect(parseSettings("not an object")).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("defaults to OpenTunnel and migrates legacy tunnel modes", () => {
+    expect(DEFAULT_SETTINGS.tunnelMode).toBe("opentunnel");
+    expect(withDefaults(undefined).tunnelMode).toBe("opentunnel");
+    expect(parseSettings({ tunnelMode: "cloudflare" }).tunnelMode).toBe("opentunnel");
+    expect(parseSettings({ tunnelMode: "ssh" }).tunnelMode).toBe("opentunnel");
+    expect(parseSettings({ tunnelMode: "unknown" }).tunnelMode).toBe("opentunnel");
+    expect(parseSettings({ tunnelMode: "custom" }).tunnelMode).toBe("custom");
+  });
+
+  it("always includes tunnelMode in bridge settings", () => {
+    const local = withDefaults({ localOnly: true, tunnelMode: "opentunnel" });
+    expect(bridgeSettings(local).tunnelMode).toBe("opentunnel");
+    const custom = withDefaults({ tunnelMode: "custom" });
+    expect(bridgeSettings(custom).tunnelMode).toBe("custom");
   });
 });
 

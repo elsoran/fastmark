@@ -1,7 +1,7 @@
 # Fastmark app installer for Windows.
 #   irm https://github.com/elsoran/fastmark/releases/latest/download/install.ps1 | iex
-# Downloads the bridge and a pinned cloudflared, verifies both against the
-# signed checksum file, installs them in %LOCALAPPDATA%\Fastmark and registers
+# Downloads the bridge (with OpenTunnel embedded), verifies it against the
+# signed checksum file, installs it in %LOCALAPPDATA%\Fastmark and registers
 # the native messaging host for every installed Chromium browser.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -37,7 +37,6 @@ try {
   Write-Host "Downloading Fastmark for windows/$arch..."
   Fetch "$Base/SHA256SUMS" "$tmp\SHA256SUMS"
   Fetch "$Base/SHA256SUMS.sig" "$tmp\SHA256SUMS.sig"
-  Fetch "$Base/cloudflared-version" "$tmp\cloudflared-version"
 
   if ($env:FASTMARK_SKIP_SIGNATURE -eq '1') {
     Write-Host 'warning: signature check skipped (FASTMARK_SKIP_SIGNATURE=1)'
@@ -65,13 +64,6 @@ try {
   Fetch "$Base/$bin" "$tmp\fastmark.exe"
   Verify $bin "$tmp\fastmark.exe"
 
-  $cfver = (Get-Content "$tmp\cloudflared-version" -Raw).Trim()
-  # cloudflared ships no Windows arm64 build; the amd64 one runs under emulation.
-  $cfasset = "cloudflared-windows-amd64.exe"
-  $cfBase = if ($env:FASTMARK_CLOUDFLARED_BASE) { $env:FASTMARK_CLOUDFLARED_BASE } else { "https://github.com/cloudflare/cloudflared/releases/download/$cfver" }
-  Fetch "$cfBase/$cfasset" "$tmp\cloudflared.exe"
-  Verify $cfasset "$tmp\cloudflared.exe"
-
   # The extension, for loading unpacked: the app unpacks it into a fixed folder.
   $extZip = $sums.Keys | Where-Object { $_ -match '^fastmark-extension-[0-9].*\.zip$' } | Select-Object -First 1
   $extArgs = @()
@@ -83,7 +75,6 @@ try {
 
   New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
   Move-Item -Force "$tmp\fastmark.exe" (Join-Path $Home_ 'fastmark.exe')
-  Move-Item -Force "$tmp\cloudflared.exe" (Join-Path $Home_ 'cloudflared.exe')
   # fastmark update checks new releases against this key.
   Set-Content -Path (Join-Path $Home_ 'allowed_signers') -Value "$Signer $PubKey" -Encoding ascii
   Write-Host "Installed to $Home_"

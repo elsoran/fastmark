@@ -29,10 +29,41 @@ export interface EditorProps {
 function autoSize(el: HTMLTextAreaElement | null): void {
   if (!el) return;
   el.style.height = "auto";
-  el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  const border = el.offsetHeight - el.clientHeight;
+  el.style.height = `${el.scrollHeight + border}px`;
+}
+
+/** Keep a floating popover fully inside the viewport, including after it grows. */
+export function placePopover(el: HTMLElement, left: number, top: number): void {
+  const margin = 20;
+  const width = el.offsetWidth;
+  const height = el.offsetHeight;
+  const maxLeft = Math.max(margin, innerWidth - width - margin);
+  const maxTop = Math.max(margin, innerHeight - height - margin);
+  el.style.left = `${Math.round(Math.min(Math.max(margin, left), maxLeft))}px`;
+  el.style.top = `${Math.round(Math.min(Math.max(margin, top), maxTop))}px`;
+}
+
+export function usePopoverPlacement(left: number, top: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const place = () => placePopover(el, left, top);
+    place();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    ro?.observe(el);
+    addEventListener("resize", place);
+    return () => {
+      ro?.disconnect();
+      removeEventListener("resize", place);
+    };
+  }, [left, top]);
+  return ref;
 }
 
 export function EditorBox(p: EditorProps) {
+  const box = usePopoverPlacement(p.left, p.top);
   const field = useRef<HTMLTextAreaElement>(null);
   const note = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -56,7 +87,7 @@ export function EditorBox(p: EditorProps) {
     }
   };
   return (
-    <div class="popover surface editor" style={{ left: `${p.left}px`, top: `${p.top}px` }} role="dialog" aria-label={p.label} onKeyDown={onKey}>
+    <div ref={box} class="popover surface editor" style={{ left: `${p.left}px`, top: `${p.top}px` }} role="dialog" aria-label={p.label} onKeyDown={onKey}>
       <div class="meta editor-title">{p.title}</div>
       {p.children}
       <textarea
@@ -69,6 +100,7 @@ export function EditorBox(p: EditorProps) {
         onInput={(e) => {
           const el = e.currentTarget;
           autoSize(el);
+          if (box.current) placePopover(box.current, p.left, p.top);
           p.onInput?.(el.value);
         }}
       />
@@ -80,7 +112,10 @@ export function EditorBox(p: EditorProps) {
           rows={1}
           aria-label={p.note.label}
           placeholder={p.note.placeholder}
-          onInput={(e) => autoSize(e.currentTarget)}
+          onInput={(e) => {
+            autoSize(e.currentTarget);
+            if (box.current) placePopover(box.current, p.left, p.top);
+          }}
         />
       )}
       {p.error && (
