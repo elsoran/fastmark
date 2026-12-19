@@ -104,7 +104,7 @@ PUBLISHED="$(jq -r '.publishedItemRevisionStatus.distributionChannels[0].crxVers
 PENDING_STATE="$(jq -r '.submittedItemRevisionStatus | select(.state == "PENDING_REVIEW" or .state == "STAGED") | .state // empty' <<< "$STATUS")"
 PENDING_VER="$(jq -r '.submittedItemRevisionStatus.distributionChannels[0].crxVersion // empty' <<< "$STATUS")"
 
-if [ "$PUBLISHED" = "$FASTMARK_VERSION" ] || [ "$PENDING_VER" = "$FASTMARK_VERSION" ]; then
+if [ "$PUBLISHED" = "$FASTMARK_VERSION" ] || { [ -n "$PENDING_STATE" ] && [ "$PENDING_VER" = "$FASTMARK_VERSION" ]; }; then
   echo "Chrome Web Store already has version ${FASTMARK_VERSION}; skipping upload."
   exit 0
 fi
