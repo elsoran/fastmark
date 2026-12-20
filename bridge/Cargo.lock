@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "fastmark"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "axum",
  "base64",

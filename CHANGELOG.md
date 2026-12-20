@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1
+
+- **Correct update prompt detection:** unpacked extensions now poll their own `build.json` (for any load directory) and only show the "Extension files were updated on disk" banner when the loaded build really differs; store/CRX builds rely on Chrome's `onUpdateAvailable`. The bridge now only watches its own executable for `bridgeUpdate`, eliminating the persistent false Restart Fastmark prompt.
+- **Smaller bridge (~3.2 MB, down from ~4.2 MB):** fat LTO, unified reqwest 0.13/rustls stack shared with OpenTunnel, removed the duplicate webpki roots bundle, and trimmed unused Axum features.
+- **Agent API and plugin fixes:** `fastmark_get` now extracts screenshots from the bridge's actual `Images:` line, lean item details omit `viewport.png` until `?detail=full`, MCP `wait` honors `timeout: 0`, wait replies carry the question answered, and the OpenCode watcher only advances its cursor after delivery succeeds.
+- **Security hardening:** page-derived tags can no longer close `<page>` fences in any case or with attributes, the page URL is fenced, password `value` attributes are stripped from captured HTML, and screenshot redaction also covers open shadow roots and same-origin iframes.
+- **Extension fixes and cleanup:** always-on error-capture toggles refresh registered scripts, Send drafts only sends the current site's drafts, link-changed toasts fire once per retired link, reopen state resets across item/status changes, IME Enter and clipboard failures are handled, text live-edit does not clobber page re-renders, and the stale `W` viewport shortcut is removed from the Welcome page.
+- **Bridge/tunnel cleanup:** reused the probe HTTP client, simplified child-tunnel probing, unified dead-link retirement, avoided redundant `session.state` pushes, hardened CLI quit/doctor checks, and removed dead helpers/fields.
+- **Docs/diagrams:** README/ARCHITECTURE updated for the new size and update behavior, and the README flow diagrams restore the actual app tool icons.
+
 ## 1.1.0
 
 - **Explicit Start session + popout panel:** opening Fastmark now connects the bridge and opens the chosen tunnel (Local/OpenTunnel/Custom) without starting a review session. A Start session card on each site creates its scoped link and copies the agent prompt only when pressed. The review panel can be the native docked Side Panel or a popout window (Menu → Open in window / Dock to sidebar, persisted as `panelMode`); resize either manually.
