@@ -192,7 +192,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for system internals and [protocol/README
 
 ### Releases and Chrome Web Store
 
-Push a tag like `v1.1.1-rc.1` (prerelease + CI run) or `v1.1.1` (stable release + automated Chrome Web Store upload via `.github/release/publish-cws.sh`). The OpenCode plugin releases separately on a `plugin-v<version>` tag (published to npm as `opencode-fastmark`). Repository variables and secrets:
+Push a tag like `v1.2.0-rc.1` (prerelease + CI run) or `v1.2.0` (stable release + automated Chrome Web Store upload via `.github/release/publish-cws.sh`). The OpenCode plugin releases separately on a `plugin-v<version>` tag (published to npm as `opencode-fastmark`). Repository variables and secrets:
 
 - **Signing:** `RELEASE_SIGNING_KEY` secret + `RELEASE_SIGNING_PUBKEY` variable (Ed25519 SSH key); `CRX_PRIVATE_KEY` secret (PEM RSA key matching `extension/manifest-key.txt`, used to sign the self-hosted CRX3 package, the CWS upload CRX and `update.xml`).
 - **Chrome Web Store API v2 (optional for stable tags):** `CWS_PUBLISHER_ID` and `CWS_ITEM_ID` variables; `CWS_SERVICE_ACCOUNT_JSON` secret (service account key JSON, preferred - add the service account email under the Developer Dashboard **Account** section) or OAuth `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN` secrets.

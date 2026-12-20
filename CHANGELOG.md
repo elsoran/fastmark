@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- **Release pipeline hardened:** build jobs hold no secrets; the publish job runs in the `release` environment from a sparse checkout of `.github/release` and `extension/scripts`, so signing keys are never exposed to the extension's dependency install. CRX packaging is now dependency-free (`extension/scripts/crx.mjs`), GitHub Actions are pinned to commit SHAs, and cargo runs `--locked`.
+- **Dry runs and plugin publishing:** the release workflow can be dispatched to build everything without publishing; `plugin-v*` tags publish the OpenCode plugin to npm with provenance (`.github/workflows/plugin-release.yml`).
+- **Compatibility policy:** ARCHITECTURE.md now states how the protocol, agent API and plugin tools evolve (additive changes, deprecation until the next minor).
+- **Supply-chain checks:** `cargo deny` policy for advisories, licenses, bans and sources; allowlist-aware `npm audit`; `check-docs.mjs` for links, CLI commands and npm scripts; one-command `scripts/check.sh` / `check.ps1`.
+- **Bridge hardening:** one bridge per data directory (lock), private `run/session.json`, bounded event log and dead-link history, orphan blob sweep, pid-scoped item temp files, http(s) origin validation for site keys, async MCP image reads, and a deterministic idle-timer resume that no longer depends on the real clock.
+- **Extension:** switching tabs no longer disarms the previous armed tab; text-edit "before" captures are taken before the live edit; the MAIN-world error collector stops on disarm; storage failures fall back to defaults; start-session errors show in the panel; pins share one selector resolution per frame; accessibility labels for pins, tabs, toasts and reply fields.
+- **Protocol:** fixtures for every message type (16), enforced by both contract tests.
+- **Docs and audit:** corrected the bridge size claim and documented screenshot-redaction scope; tear-audit realigned with the current APIs, with a planted-bug variant and checked-in regression pins.
+
 ## 1.1.1
 
 - **Correct update prompt detection:** unpacked extensions now poll their own `build.json` (for any load directory) and only show the "Extension files were updated on disk" banner when the loaded build really differs; store/CRX builds rely on Chrome's `onUpdateAvailable`. The bridge now only watches its own executable for `bridgeUpdate`, eliminating the persistent false Restart Fastmark prompt.
