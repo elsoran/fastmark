@@ -189,6 +189,7 @@ jobs:
           cp artifacts/fastmark_* dist/
           chmod +x dist/fastmark_linux_* dist/fastmark_darwin_*
           cp artifacts/install.sh artifacts/install.ps1 dist/
+          cp "artifacts/fastmark-extension-$VERSION.zip" "artifacts/fastmark-extension-cws-$VERSION.zip" dist/
           unzip -q "artifacts/fastmark-extension-$VERSION.zip" -d dist-extension
           unzip -q "artifacts/fastmark-extension-cws-$VERSION.zip" -d dist-cws
           unzip -q "artifacts/fastmark-extension-crx-$VERSION.zip" -d dist-crx
