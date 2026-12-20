@@ -36,5 +36,9 @@ Only the latest release gets security fixes.
   data directory including this identity.
 - The **Local** connection mode skips the tunnel for sites whose screenshots
   must not leave the machine.
+- Screenshot redaction pixelates password fields in the page, open shadow roots
+  and same-origin iframes. Cross-origin iframe contents cannot be inspected
+  from the extension, so they are not redacted; avoid marking over embedded
+  cross-origin forms.
 - Release files are listed in `SHA256SUMS`, which is signed with the release SSH
   key; the install scripts verify it and download only the `fastmark` binary.

@@ -193,7 +193,11 @@ export async function openSite(env: Env, pathname = "/"): Promise<Page> {
 
 export async function tabIdOf(env: Env, page: Page): Promise<number> {
   const url = page.url();
-  return env.sw.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)!.id!, url);
+  return env.sw.evaluate(async (u) => {
+    const tabs = (await chrome.tabs.query({})).filter((t) => t.url === u);
+    // Two tabs can share a URL; the one just brought to front wins.
+    return (tabs.find((t) => t.active) ?? tabs[0])!.id!;
+  }, url);
 }
 
 export async function arm(env: Env, page: Page): Promise<void> {

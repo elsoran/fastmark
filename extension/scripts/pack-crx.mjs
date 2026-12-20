@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import ChromeExtension from "crx";
+import { packCrx, readTree, updateXml, zip } from "./crx.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -69,15 +69,10 @@ async function main() {
       `https://github.com/elsoran/fastmark/releases/download/v${version}/${crxName}`;
 
   const privateKey = readPrivateKey(values["key-file"]);
-  const crx = new ChromeExtension({ privateKey, ...(codebase ? { codebase } : {}) });
-  const publicKey = await crx.generatePublicKey();
+  const { crx: crxBuffer, appId, publicKey } = packCrx(privateKey, zip(readTree(inputDir)));
   if (publicKey.toString("base64") !== pinnedKey) {
     throw new Error("CRX private key does not match extension/manifest-key.txt; refusing to sign with the wrong key");
   }
-  const appId = crx.generateAppId();
-  await crx.load(inputDir);
-  const contents = await crx.loadContents();
-  const crxBuffer = await crx.pack(contents);
   if (crxBuffer.length < 12 || crxBuffer.toString("latin1", 0, 4) !== "Cr24" || crxBuffer.readUInt32LE(4) !== 3) {
     throw new Error("packer produced an unexpected CRX header");
   }
@@ -91,11 +86,14 @@ async function main() {
     return;
   }
 
-  const updateXml = Buffer.concat([crx.generateUpdateXML(), Buffer.from("\n")]);
+  const updateXmlContent = Buffer.concat([
+    updateXml({ appId, codebase, version: manifest.version, minimumChromeVersion: manifest.minimum_chrome_version }),
+    Buffer.from("\n"),
+  ]);
   const xmlPath = path.join(outputDir, "update.xml");
   fs.mkdirSync(outputDir, { recursive: true });
   fs.writeFileSync(crxPath, crxBuffer);
-  fs.writeFileSync(xmlPath, updateXml);
+  fs.writeFileSync(xmlPath, updateXmlContent);
 
   console.log(`packed Fastmark ${version} → ${path.relative(process.cwd(), crxPath)}`);
   console.log(`  extension id: ${appId}`);

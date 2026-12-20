@@ -52,6 +52,28 @@ test("panel can pop out to a window and dock back to the sidebar", async () => {
   expect(await storedMode()).toBe("sidebar");
 });
 
+test("closing a panel disarms only its own tab", async () => {
+  const pageA = await openSite(env);
+  await arm(env, pageA);
+  const panelA = await openPanel(env, pageA);
+
+  const pageB = await env.ctx.newPage();
+  await pageB.goto(env.site + "/second/");
+  await pageB.bringToFront();
+  await arm(env, pageB);
+  const panelB = await openPanel(env, pageB);
+
+  // Let the 2 s "panel hidden by tab switch" suppression window expire.
+  await pageB.waitForTimeout(2500);
+  await panelA.close();
+  await expect(overlay(pageA)).toHaveCount(0);
+  await expect(overlay(pageB)).toHaveCount(1);
+
+  await pageB.waitForTimeout(2500);
+  await panelB.close();
+  await expect(overlay(pageB)).toHaveCount(0);
+});
+
 test("streamlined menu navigates cleanly and Close Fastmark disarms the tab", async () => {
   const page = await openSite(env);
   await arm(env, page);

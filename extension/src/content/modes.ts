@@ -610,9 +610,11 @@ function TextEditor({ store, session, close }: { store: Store; session: Session;
       return;
     }
     setBusy(true);
+    // Await the "before" capture before the live edit lands, or a fast Enter
+    // could screenshot the replaced text as the "before" image.
+    const before = await session.before;
     live(replacement);
     const el = session.node.parentElement ?? document.body;
-    const before = await session.before;
     await new Promise((r) => requestAnimationFrame(r));
     const after = before ? await screenshot(store.host, padded(viewRect(el)), { root: store.root }) : null;
     const shots: Shot[] = [];

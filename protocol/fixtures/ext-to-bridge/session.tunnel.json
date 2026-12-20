@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "session.tunnel",
+  "id": "r10",
+  "payload": {
+    "mode": "custom",
+    "command": "tool --port {port}",
+    "url": "https://fixed.example"
+  }
+}

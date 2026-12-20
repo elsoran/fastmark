@@ -217,20 +217,40 @@ fn tunnel_kind_from(s: &Settings) -> TunnelKind {
     }
 }
 
+/// A site key must be exactly the http(s) origin the extension reports.
+fn valid_site(site: &str) -> bool {
+    match url::Url::parse(site) {
+        Ok(u) => matches!(u.scheme(), "http" | "https") && u.origin().ascii_serialization() == site,
+        Err(_) => false,
+    }
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
 }
 
 /// Moves the active root and per-site links into `dead_links` before replacing or clearing them.
 fn retire_links(s: &mut State) {
-    if !s.link.is_empty() {
-        let old = std::mem::take(&mut s.link);
-        s.dead_links.push(old);
+    let old = std::mem::take(&mut s.link);
+    push_dead_link(s, old);
+    let site_links: Vec<String> = s.sites.values().map(|ss| ss.link.clone()).collect();
+    for link in site_links {
+        push_dead_link(s, link);
     }
-    for ss in s.sites.values() {
-        if !ss.link.is_empty() {
-            s.dead_links.push(ss.link.clone());
-        }
+}
+
+/// Cap on retired-link history: it only feeds "link changed" notices, so the
+/// newest entries are all that matter and it must not grow for a whole session.
+const MAX_DEAD_LINKS: usize = 20;
+
+fn push_dead_link(s: &mut State, link: String) {
+    if link.is_empty() {
+        return;
+    }
+    s.dead_links.push(link);
+    let excess = s.dead_links.len().saturating_sub(MAX_DEAD_LINKS);
+    if excess > 0 {
+        s.dead_links.drain(..excess);
     }
 }
 
@@ -245,6 +265,76 @@ pub struct Runtime {
 
 pub fn runtime_path(home: &Path) -> PathBuf {
     home.join("run").join("session.json")
+}
+
+/// Reads the runtime record of a running bridge, if one was written.
+pub fn read_runtime(home: &Path) -> Option<Runtime> {
+    let raw = fs::read(runtime_path(home)).ok()?;
+    serde_json::from_slice(&raw).ok()
+}
+
+/// One bridge per data directory. Held for the life of the host process so the
+/// flat-file store and `run/session.json` always have a single writer.
+pub struct InstanceLock {
+    path: PathBuf,
+}
+
+impl Drop for InstanceLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Whether another bridge still answers on this data directory's control
+/// endpoint, used to tell a live instance from a stale lock file.
+async fn bridge_alive(home: &Path) -> bool {
+    let Some(rt) = read_runtime(home) else {
+        return false;
+    };
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_millis(750))
+        .build()
+    else {
+        return false;
+    };
+    client
+        .get(format!("http://127.0.0.1:{}/status", rt.control_port))
+        .header("Authorization", format!("Bearer {}", rt.token))
+        .send()
+        .await
+        .map(|r| r.status().is_success())
+        .unwrap_or(false)
+}
+
+async fn acquire_instance_lock(home: &Path) -> Result<InstanceLock, String> {
+    let dir = home.join("run");
+    fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    crate::store::set_dir_private(&dir);
+    let path = dir.join("bridge.lock");
+    for _ in 0..2 {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut f) => {
+                let _ = f.write_all(std::process::id().to_string().as_bytes());
+                return Ok(InstanceLock { path });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if bridge_alive(home).await {
+                    return Err(
+                        "another Fastmark bridge is already running for this data directory"
+                            .to_owned(),
+                    );
+                }
+                // Stale lock from a crash: the recorded bridge no longer answers.
+                let _ = fs::remove_file(&path);
+            }
+            Err(e) => return Err(format!("lock {}: {e}", path.display())),
+        }
+    }
+    Err("could not acquire the Fastmark bridge lock".to_owned())
 }
 
 pub fn rand_hex(nbytes: usize) -> String {
@@ -384,6 +474,9 @@ where
         );
         return Ok("check".to_owned());
     }
+
+    // One bridge per data directory: the store and run/session.json need a single writer.
+    let _instance = acquire_instance_lock(&cfg.home).await?;
 
     let settings = hello.settings.unwrap_or_default().clamp();
     let retention = Duration::from_secs(settings.retention_days as u64 * 24 * 60 * 60);
@@ -543,40 +636,45 @@ where
                 if *stop_check.borrow() {
                     return;
                 }
-                if ts.up {
-                    *sh.tunnel_base.lock().unwrap() = ts.url.clone();
-                    let sites = sh.site_map(&sess_ref);
-                    sh.set_state(|s| {
-                        s.tunnel = "up".to_owned();
-                        s.tunnel_error.clear();
-                        if s.started {
-                            s.link = format!("{}/s/{}/", ts.url, secret_for_cb);
-                            s.prompt = prompt(&s.link);
-                            s.sites = sites;
-                        } else {
-                            s.link.clear();
+                match &ts {
+                    TunnelState::Up { url } => {
+                        *sh.tunnel_base.lock().unwrap() = url.clone();
+                        let sites = sh.site_map(&sess_ref);
+                        let link = format!("{url}/s/{secret_for_cb}/");
+                        sh.set_state(|s| {
+                            s.tunnel = "up".to_owned();
+                            s.tunnel_error.clear();
+                            if s.started {
+                                s.link = link.clone();
+                                s.prompt = prompt(&link);
+                                s.sites = sites;
+                            } else {
+                                s.link.clear();
+                                s.prompt.clear();
+                                s.sites.clear();
+                            }
+                        });
+                    }
+                    TunnelState::Provisioning
+                    | TunnelState::Starting
+                    | TunnelState::Down { .. } => {
+                        sh.tunnel_base.lock().unwrap().clear();
+                        let sites = sh.site_map(&sess_ref);
+                        let (phase, err) = match &ts {
+                            TunnelState::Provisioning => ("provisioning", ""),
+                            TunnelState::Starting => ("starting", ""),
+                            TunnelState::Down { err } => ("down", err.as_str()),
+                            TunnelState::Up { .. } => unreachable!(),
+                        };
+                        sh.set_state(|s| {
+                            retire_links(s);
                             s.prompt.clear();
-                            s.sites.clear();
-                        }
-                    });
-                    return;
+                            s.tunnel = phase.to_owned();
+                            s.tunnel_error = err.to_owned();
+                            s.sites = sites;
+                        });
+                    }
                 }
-                sh.tunnel_base.lock().unwrap().clear();
-                let sites = sh.site_map(&sess_ref);
-                let phase = if ts.provisioning {
-                    "provisioning"
-                } else if ts.starting {
-                    "starting"
-                } else {
-                    "down"
-                };
-                sh.set_state(|s| {
-                    retire_links(s);
-                    s.prompt.clear();
-                    s.tunnel = phase.to_owned();
-                    s.tunnel_error = ts.err;
-                    s.sites = sites;
-                });
             }));
             *tunnel_stop = Some(stop_tx);
             *tunnel_handle = Some(tokio::spawn(async move {
@@ -691,8 +789,8 @@ where
                 }
             }
             Some(r) = end_rx.recv() => break r,
-            _ = shutdown.changed() => {
-                if *shutdown.borrow() {
+            res = shutdown.changed() => {
+                if res.is_err() || *shutdown.borrow() {
                     break "stopped".to_owned();
                 }
             }
@@ -762,6 +860,10 @@ fn handle_message<W: Write + Send + 'static>(
             let site = p.site.trim();
             if site.is_empty() {
                 sh.reply_err(env, "site is required");
+                return;
+            }
+            if !valid_site(site) {
+                sh.reply_err(env, "site must be an http(s) origin");
                 return;
             }
             sess.secret_for_site(site);
@@ -846,6 +948,10 @@ fn handle_message<W: Write + Send + 'static>(
                 sh.reply_err(env, "site is required");
                 return;
             }
+            if !valid_site(site) {
+                sh.reply_err(env, "site must be an http(s) origin");
+                return;
+            }
             if !sh.state.lock().unwrap().started {
                 sh.reply_err(env, "start a session on a site first");
                 return;
@@ -864,6 +970,10 @@ fn handle_message<W: Write + Send + 'static>(
                 sh.reply_err(env, "site is required");
                 return;
             }
+            if !valid_site(site) {
+                sh.reply_err(env, "site must be an http(s) origin");
+                return;
+            }
             if !sh.state.lock().unwrap().started {
                 sh.reply_err(env, "start a session on a site first");
                 return;
@@ -880,9 +990,7 @@ fn handle_message<W: Write + Send + 'static>(
             let sites = sh.site_map(sess);
             let entry = sites.get(site).cloned().unwrap_or_default();
             sh.set_state(|s| {
-                if !old_link.is_empty() {
-                    s.dead_links.push(old_link);
-                }
+                push_dead_link(s, old_link);
                 s.sites = sites;
             });
             sh.reply_ok(env, &serde_json::json!({ "ok": true, "site": entry }));
@@ -1061,10 +1169,12 @@ async fn ctl_quit<W: Write + Send + 'static>(
 fn write_runtime(home: &Path, rt: &Runtime) -> std::io::Result<()> {
     let dir = home.join("run");
     fs::create_dir_all(&dir)?;
+    crate::store::set_dir_private(&dir);
     let raw = serde_json::to_vec(rt).unwrap_or_default();
     let path = runtime_path(home);
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, raw)?;
+    crate::store::set_file_private(&tmp);
     fs::rename(&tmp, &path)
 }
 
@@ -1109,6 +1219,24 @@ mod tests {
                         let v: Item = serde_json::from_str(payload_str)
                             .unwrap_or_else(|e| panic!("{key}: {e}"));
                         v.validate().unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/item.delete" => {
+                        let v: DeletePayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/session.local" | "ext-to-bridge/app.update" => {
+                        serde_json::from_str(payload_str).unwrap()
+                    }
+                    "ext-to-bridge/session.tunnel" => {
+                        let v: TunnelSwitchPayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
+                        serde_json::to_value(v).unwrap()
+                    }
+                    "ext-to-bridge/site.link" | "ext-to-bridge/site.rotate" => {
+                        let v: SitePayload = serde_json::from_str(payload_str)
+                            .unwrap_or_else(|e| panic!("{key}: {e}"));
                         serde_json::to_value(v).unwrap()
                     }
                     "ext-to-bridge/item.send" => {
@@ -1158,13 +1286,19 @@ mod tests {
         for req in [
             "hello",
             "item.upsert",
+            "item.delete",
             "item.send",
             "blob.put",
             "item.update",
             "thread.append",
             "session.start",
+            "session.local",
+            "session.tunnel",
             "session.state",
+            "app.update",
             "settings.sync",
+            "site.link",
+            "site.rotate",
             "keepalive",
         ] {
             assert!(seen.contains(req), "missing fixture for {req}");
@@ -1210,6 +1344,17 @@ mod tests {
         );
         // Custom without a command falls back to the managed tunnel.
         assert_eq!(kind("custom", ""), TunnelKind::OpenTunnel);
+    }
+
+    #[test]
+    fn site_keys_must_be_origins() {
+        assert!(valid_site("http://localhost:3000"));
+        assert!(valid_site("https://staging.example.dev"));
+        assert!(!valid_site(""));
+        assert!(!valid_site("localhost:3000"));
+        assert!(!valid_site("https://example.com/path"));
+        assert!(!valid_site("file:///tmp/x"));
+        assert!(!valid_site("javascript:alert(1)"));
     }
 
     #[test]

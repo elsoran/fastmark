@@ -58,5 +58,4 @@ export type Broadcast =
   | { t: "toast"; text: string }
   | { t: "disarm" }
   | { t: "focusItem"; id: string }
-  | { t: "command"; command: "send" }
   | { t: "close" };

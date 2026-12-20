@@ -69,6 +69,16 @@ npm pack --dry-run # inspect the publishable package; prepack rebuilds dist/
 
 Each rebuild reloads the plugin in OpenCode; if the live watcher drops, call `fastmark_connect` again (with no arguments to auto-discover the bridge).
 
+### Releasing
+
+The plugin is published to npm as `opencode-fastmark`:
+
+1. Bump `version` in `package.json`.
+2. Push a tag `plugin-v<version>` matching it: `.github/workflows/plugin-release.yml` verifies the match, runs the checks and publishes with provenance.
+3. npm auth uses trusted publishing (configure it on npmjs.com for this repository and the `plugin-release.yml` workflow) or an `NPM_TOKEN` secret.
+
+Dispatching the workflow manually dry-runs `npm publish` without publishing.
+
 OpenCode V2 loads a local plugin by directory (`file:///.../plugins/opencode`). To test against a local bridge without changing your installed app, pass the plugin's `bin` and `home` options:
 
 ```jsonc

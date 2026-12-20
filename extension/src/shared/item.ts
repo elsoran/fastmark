@@ -166,3 +166,22 @@ export function sortForList(items: Item[]): Item[] {
     return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
   });
 }
+
+/** Side Panel list filters. */
+export type PanelFilter = "open" | "needs" | "resolved" | "all";
+
+export function filterItems(items: Item[], f: PanelFilter): Item[] {
+  const keep = (i: Item) => {
+    switch (f) {
+      case "open":
+        return ["draft", "sent", "claimed", "needs_input", "reopened"].includes(i.status);
+      case "needs":
+        return i.status === "needs_input";
+      case "resolved":
+        return i.status === "resolved";
+      default:
+        return i.status !== "accepted";
+    }
+  };
+  return sortForList(items.filter(keep));
+}

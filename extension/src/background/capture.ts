@@ -99,7 +99,7 @@ function drawMark(ctx: OffscreenCanvasRenderingContext2D, p: Point, k: number): 
 export async function capture(sender: chrome.tabs.Tab | undefined, req: CaptureRequest): Promise<CaptureResult> {
   // sender.tab is a snapshot from when the port/message was created; ask again.
   const tab = sender?.id !== undefined ? await chrome.tabs.get(sender.id).catch(() => undefined) : undefined;
-  if (!tab?.windowId || !tab.active) return { error: "tab is not visible" };
+  if (tab?.windowId === undefined || !tab.active) return { error: "tab is not visible" };
   try {
     const url = await queued(() => chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }));
     const bmp = await createImageBitmap(await (await fetch(url)).blob());

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -23,6 +24,24 @@ function makeKey() {
     privateKeyEncoding: { type: "pkcs8", format: "pem" },
   });
   return { publicKey, privateKey };
+}
+
+/** Minimal zip reader for the CRX payload: local file headers until the central directory. */
+function unzip(buf: Buffer): Record<string, Buffer> {
+  const out: Record<string, Buffer> = {};
+  let i = 0;
+  while (i + 30 <= buf.length && buf.readUInt32LE(i) === 0x04034b50) {
+    const method = buf.readUInt16LE(i + 8);
+    const size = buf.readUInt32LE(i + 18);
+    const nameLen = buf.readUInt16LE(i + 26);
+    const extraLen = buf.readUInt16LE(i + 28);
+    const name = buf.subarray(i + 30, i + 30 + nameLen).toString();
+    const start = i + 30 + nameLen + extraLen;
+    const data = buf.subarray(start, start + size);
+    out[name] = method === 8 ? inflateRawSync(data) : Buffer.from(data);
+    i = start + size;
+  }
+  return out;
 }
 
 function runPack(args: string[], env: Record<string, string> = {}) {
@@ -92,6 +111,10 @@ describe("CRX packaging", () => {
       expect(header.includes(createHash("sha256").update(publicKey).digest().subarray(0, 16))).toBe(true);
       const zipStart = 12 + headerSize;
       expect(crx.subarray(zipStart, zipStart + 4).toString("latin1")).toBe("PK\u0003\u0004");
+      // The signed payload is a normal zip: names, contents and compression round-trip.
+      const files = unzip(crx.subarray(zipStart));
+      expect(files["manifest.json"].toString()).toBe(fs.readFileSync(path.join(extDir, "manifest.json"), "utf8"));
+      expect(files["background.js"].toString()).toBe("// test\n");
 
       const xml = fs.readFileSync(xmlFile, "utf8");
       expect(xml).toContain(`<app appid='${keyId}'>`);

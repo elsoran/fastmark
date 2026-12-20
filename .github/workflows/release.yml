@@ -3,13 +3,29 @@ name: release
 # Push a tag like v1.0.0 or v1.0.0-rc.1 to publish a release:
 # - Static Rust bridge binaries for macOS, Linux, and Windows (amd64 & arm64)
 # - Unpacked extension zip (with pinned key) + Chrome Web Store zip (without key)
-# - Signed self-hosted CRX3 package + update.xml feed, plus signed CWS CRX3 upload (CRX_PRIVATE_KEY secret)
+# - Signed self-hosted CRX3 package + update.xml feed, plus signed CWS CRX3 upload
 # - Signed SHA256SUMS + install scripts
-# - Automated Chrome Web Store API v2 upload on stable releases (when CWS_* vars/secrets exist)
+# - Automated Chrome Web Store upload on stable releases (when CWS_* vars/secrets exist)
+#
+# Manual dispatch dry-runs the whole build without publishing (pass `version` from
+# a branch); on a tag ref it can publish with `publish: true`.
+#
+# Only the publish job holds secrets, and it runs only scripts from
+# .github/release/ and extension/scripts/ (checked out sparsely): build and test
+# code never sees a signing key.
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build when dispatched from a branch (dry run only)"
+        required: false
+      publish:
+        description: "Publish (only when dispatched on a tag ref)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -19,19 +35,36 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
       prerelease: ${{ steps.v.outputs.prerelease }}
+      publish: ${{ steps.v.outputs.publish }}
     steps:
       - id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+            publish="true"
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then publish="$INPUT_PUBLISH"; fi
+          else
+            tag=""
+            publish="false"
+          fi
+          v="${tag#v}"
+          if [ -z "$v" ]; then v="$INPUT_VERSION"; fi
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$' || {
-            echo "tag must look like v1.0.0 or v1.0.0-rc.1"
+            echo "version must look like 1.0.0 or 1.0.0-rc.1 (tag v1.0.0, or the version input on dispatch)"
             exit 1
           }
           pre="false"
           case "$v" in *-*) pre="true" ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
           echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   build-bridge:
     needs: meta
@@ -59,11 +92,12 @@ jobs:
             asset: fastmark_windows_arm64.exe
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: bridge
           key: ${{ matrix.target }}
@@ -74,67 +108,102 @@ jobs:
           FASTMARK_VERSION: ${{ needs.meta.outputs.version }}
           FASTMARK_EXTENSION_ID: ${{ format('blcknldghciojbeecjpdpllheeghleoi,aflgfjllgfpgcapimgbblemfebaifbfj,{0}', vars.CWS_ITEM_ID || 'jdpnnhjkimhlapdjoeddhbfkjefcdnog') }}
         run: |
-          cargo build --release --bin fastmark --target ${{ matrix.target }}
+          cargo build --locked --release --bin fastmark --target ${{ matrix.target }}
           mkdir -p ../dist
           ext=""
           [[ "${{ matrix.target }}" == *windows* ]] && ext=".exe"
           cp "target/${{ matrix.target }}/release/fastmark${ext}" "../dist/${{ matrix.asset }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bridge-${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
 
-  publish:
-    needs: [meta, build-bridge]
+  build-extension:
+    needs: meta
     runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.meta.outputs.version }}
-      PRERELEASE: ${{ needs.meta.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26"
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: bridge-*
-          path: dist
-          merge-multiple: true
-      - run: chmod +x dist/fastmark_linux_* dist/fastmark_darwin_*
-
-      - name: Extension packages (unpacked + Chrome Web Store + signed CRX)
+      - name: Extension packages (unpacked, Chrome Web Store, CRX)
         working-directory: extension
         env:
-          FASTMARK_VERSION: ${{ env.VERSION }}
-          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+          FASTMARK_VERSION: ${{ needs.meta.outputs.version }}
         run: |
           npm ci
           npm run build
           npm run build:cws
           npm run build:crx
-          npm run pack:crx -- --out-dir ../dist
-          npm run pack:cws-crx -- --out-dir ../dist
-          (cd dist && zip -qr "../../dist/fastmark-extension-$VERSION.zip" .)
-          (cd dist-cws && zip -qr "../../dist/fastmark-extension-cws-$VERSION.zip" .)
-
+          mkdir -p ../release-out
+          (cd dist && zip -qr "../../release-out/fastmark-extension-$FASTMARK_VERSION.zip" .)
+          (cd dist-cws && zip -qr "../../release-out/fastmark-extension-cws-$FASTMARK_VERSION.zip" .)
+          (cd dist-crx && zip -qr "../../release-out/fastmark-extension-crx-$FASTMARK_VERSION.zip" .)
       - name: Install scripts
         env:
           RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
+          TAG: ${{ needs.meta.outputs.tag }}
         run: |
+          mkdir -p release-out
           pub="$(printf '%s' "$RELEASE_SIGNING_PUBKEY" | tr -d '\r' | awk '{print $1, $2}')"
-          echo "PUBKEY=$pub" >> "$GITHUB_ENV"
           echo "$pub" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/=]+$' || {
             echo "Set the RELEASE_SIGNING_PUBKEY repository variable to the ssh-ed25519 public key"
             exit 1
           }
           for f in install.sh install.ps1; do
-            sed -e "s|__RELEASE_PUBKEY__|$pub|" -e "s|__RELEASE_TAG__|$GITHUB_REF_NAME|" "install/$f" > "dist/$f"
+            sed -e "s|__RELEASE_PUBKEY__|$pub|" -e "s|__RELEASE_TAG__|$TAG|" "install/$f" > "release-out/$f"
           done
-          ! grep -q -e __RELEASE_PUBKEY__ -e __RELEASE_TAG__ dist/install.sh dist/install.ps1
+          ! grep -q -e __RELEASE_PUBKEY__ -e __RELEASE_TAG__ release-out/install.sh release-out/install.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: extension
+          path: release-out/*
+
+  publish:
+    needs: [meta, build-bridge, build-extension]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/release
+            extension/scripts
+            extension/manifest-key.txt
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Assemble release files
+        run: |
+          mkdir -p dist
+          cp artifacts/fastmark_* dist/
+          chmod +x dist/fastmark_linux_* dist/fastmark_darwin_*
+          cp artifacts/install.sh artifacts/install.ps1 dist/
+          unzip -q "artifacts/fastmark-extension-$VERSION.zip" -d dist-extension
+          unzip -q "artifacts/fastmark-extension-cws-$VERSION.zip" -d dist-cws
+          unzip -q "artifacts/fastmark-extension-crx-$VERSION.zip" -d dist-crx
+
+      - name: Signed CRX packages and update.xml
+        env:
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+        run: |
+          node extension/scripts/pack-crx.mjs --dir dist-crx --out-dir dist --pinned-key-file extension/manifest-key.txt
+          node extension/scripts/pack-crx.mjs --cws --dir dist-cws --out-dir dist --pinned-key-file extension/manifest-key.txt
 
       - name: Checksums and signature
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_SIGNING_PUBKEY: ${{ vars.RELEASE_SIGNING_PUBKEY }}
         run: |
           [ -n "$RELEASE_SIGNING_KEY" ] || { echo "Set the RELEASE_SIGNING_KEY secret"; exit 1; }
           (cd dist && sha256sum fastmark_* "fastmark-extension-$VERSION.zip" "fastmark-extension-cws-$VERSION.zip" "fastmark-extension-$VERSION.crx" "fastmark-extension-cws-$VERSION.crx" update.xml install.sh install.ps1) > SHA256SUMS
@@ -143,7 +212,8 @@ jobs:
           printf '%s\n' "$RELEASE_SIGNING_KEY" | tr -d '\r' > "$RUNNER_TEMP/release_key"
           ssh-keygen -q -Y sign -f "$RUNNER_TEMP/release_key" -n file dist/SHA256SUMS
           rm -f "$RUNNER_TEMP/release_key"
-          printf 'fastmark-release %s\n' "$PUBKEY" > "$RUNNER_TEMP/allowed_signers"
+          pub="$(printf '%s' "$RELEASE_SIGNING_PUBKEY" | tr -d '\r' | awk '{print $1, $2}')"
+          printf 'fastmark-release %s\n' "$pub" > "$RUNNER_TEMP/allowed_signers"
           ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I fastmark-release -n file -s dist/SHA256SUMS.sig < dist/SHA256SUMS
           cat dist/SHA256SUMS
 

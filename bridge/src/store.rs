@@ -118,10 +118,16 @@ impl Store {
     fn write_item_file(&self, it: &Item) -> Result<(), StoreError> {
         let raw = serde_json::to_vec(it)?;
         let dst = self.items_dir.join(format!("{}.json", it.id));
-        let tmp = self.items_dir.join(format!("{}.json.tmp", it.id));
+        // Pid-scoped like blob writes, so two processes can never share (and clobber) a tmp file.
+        let tmp = self
+            .items_dir
+            .join(format!("{}.json.{}.tmp", it.id, std::process::id()));
         fs::write(&tmp, &raw)?;
         set_file_private(&tmp);
-        fs::rename(&tmp, &dst)?;
+        if let Err(e) = fs::rename(&tmp, &dst) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.into());
+        }
         Ok(())
     }
 
@@ -292,6 +298,21 @@ impl Store {
                 let _ = fs::remove_file(self.blobs_dir.join(b));
             }
         }
+        // Sweep orphans left by failed saves or crashes: any blob no live item
+        // references. Serialized against uploads with the blob lock.
+        let _blob_guard = self.blob_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Ok(entries) = fs::read_dir(&self.blobs_dir) {
+            for entry in entries.flatten() {
+                if !entry.path().is_file() {
+                    continue;
+                }
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if !live_blobs.contains(name.as_ref()) {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
         Ok(to_remove.len())
     }
 }
@@ -309,22 +330,22 @@ fn reviewer_transition_allowed(from: Status, to: Status) -> bool {
 }
 
 #[cfg(unix)]
-fn set_dir_private(p: &Path) {
+pub(crate) fn set_dir_private(p: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o700));
 }
 
 #[cfg(not(unix))]
-fn set_dir_private(_p: &Path) {}
+pub(crate) fn set_dir_private(_p: &Path) {}
 
 #[cfg(unix)]
-fn set_file_private(p: &Path) {
+pub(crate) fn set_file_private(p: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o600));
 }
 
 #[cfg(not(unix))]
-fn set_file_private(_p: &Path) {}
+pub(crate) fn set_file_private(_p: &Path) {}
 
 #[cfg(test)]
 mod tests {
@@ -385,6 +406,17 @@ mod tests {
         st.put_blob(&name, b"\x89PNG\r\n\x1a\nok").unwrap();
         let p = st.blob_path(&name).unwrap();
         assert_eq!(fs::read(p).unwrap(), b"\x89PNG\r\n\x1a\nok");
+    }
+
+    #[test]
+    fn purge_sweeps_orphan_blobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = Store::open(dir.path()).unwrap();
+        let orphan = format!("{ID1}-crop.png");
+        st.put_blob(&orphan, b"\x89PNG\r\n\x1a\nok").unwrap();
+        assert!(st.blob_path(&orphan).is_ok());
+        st.purge(Duration::from_secs(60)).unwrap();
+        assert!(matches!(st.blob_path(&orphan), Err(StoreError::NotFound)));
     }
 
     #[test]

@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "type": "site.rotate",
+  "id": "r13",
+  "payload": {
+    "site": "http://localhost:3000"
+  }
+}

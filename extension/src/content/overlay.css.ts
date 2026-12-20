@@ -198,22 +198,6 @@ export const overlayCSS = /* css */ `
 .help dt { font: 500 12px/1 var(--font-mono); }
 .help dd { margin: 0; color: var(--muted); font-size: 12.5px; }
 
-.ask {
-  position: fixed;
-  left: 50%;
-  top: 56px;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px 6px 12px;
-  border-radius: var(--r-lg);
-  background: var(--bg-layer-1);
-  box-shadow: var(--elev-overlay);
-  pointer-events: auto;
-  font-size: 12.5px;
-}
-
 .hover-box {
   position: fixed;
   border: 1.5px solid var(--accent);

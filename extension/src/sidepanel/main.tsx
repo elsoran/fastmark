@@ -6,9 +6,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
 import { detectOS, installCommand } from "../ui/install";
-import { STATUS_LABEL, pinNumbers, recommendedChoiceIndex, sortForList, tone, type Item } from "../shared/item";
+import { STATUS_LABEL, filterItems, pinNumbers, recommendedChoiceIndex, tone, type Item, type PanelFilter } from "../shared/item";
 import type { Broadcast, Request, Snapshot } from "../shared/messages";
 import { errorCaptureOn, screenshotsOn, withDefaults, type Settings } from "../shared/settings";
+import { originOf } from "../shared/url";
 import { HELP } from "../shared/help";
 
 const style = document.createElement("style");
@@ -49,29 +50,13 @@ const VIEW_TITLE: Record<View, string> = {
   settings: "Settings",
 };
 
-type Filter = "open" | "needs" | "resolved" | "all";
+type Filter = PanelFilter;
 const FILTERS: [Filter, string][] = [
   ["open", "Open"],
   ["needs", "Needs answer"],
   ["resolved", "Resolved"],
   ["all", "All"],
 ];
-
-export function filterItems(items: Item[], f: Filter): Item[] {
-  const keep = (i: Item) => {
-    switch (f) {
-      case "open":
-        return ["draft", "sent", "claimed", "needs_input", "reopened"].includes(i.status);
-      case "needs":
-        return i.status === "needs_input";
-      case "resolved":
-        return i.status === "resolved";
-      default:
-        return i.status !== "accepted";
-    }
-  };
-  return sortForList(items.filter(keep));
-}
 
 function useActiveTab(): chrome.tabs.Tab | null {
   const [tab, setTab] = useState<chrome.tabs.Tab | null>(null);
@@ -92,15 +77,6 @@ function useActiveTab(): chrome.tabs.Tab | null {
     };
   }, []);
   return tab;
-}
-
-function originOf(url?: string): string | null {
-  try {
-    const u = new URL(url ?? "");
-    return u.protocol === "http:" || u.protocol === "https:" ? u.origin : null;
-  } catch {
-    return null;
-  }
 }
 
 function pathOf(url: string): string {
@@ -304,7 +280,7 @@ function Panel() {
               {FILTERS.map(([f, label]) => {
                 const needsCount = f === "needs" ? siteItems.filter((i) => i.status === "needs_input").length : 0;
                 return (
-                  <button key={f} class="tab" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                  <button key={f} class="tab" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}>
                     {label}
                     {needsCount > 0 && <span class="tab-count">{needsCount}</span>}
                   </button>
@@ -414,6 +390,7 @@ function OnboardingScreen() {
 
 /** The explicit entry point that creates a site's link once the bridge has warmed its tunnel. */
 function StartSessionCard({ session, site }: { session: NonNullable<Snapshot["session"]>; site: string | null }) {
+  const [startError, setStartError] = useState("");
   const host = site ? (() => { try { return new URL(site).host; } catch { return site; } })() : "";
   const failed = session.tunnelError?.startsWith("gave up") ?? false;
   let detail = "Tunnel is ready. Start a session to create this site's link and agent prompt.";
@@ -435,7 +412,15 @@ function StartSessionCard({ session, site }: { session: NonNullable<Snapshot["se
         <>
           <div class="small muted">{detail}</div>
           <div class="row">
-            <button class="btn primary" data-testid="start-session" onClick={() => rpc({ t: "startSession", site })}>
+            <button
+              class="btn primary"
+              data-testid="start-session"
+              onClick={async () => {
+                setStartError("");
+                const r = await rpc<{ ok?: boolean; error?: string }>({ t: "startSession", site });
+                if (r?.error) setStartError(r.error);
+              }}
+            >
               Start session
             </button>
             {(session.tunnel === "provisioning" || session.tunnel === "starting" || session.tunnel === "down") && (
@@ -444,6 +429,11 @@ function StartSessionCard({ session, site }: { session: NonNullable<Snapshot["se
               </button>
             )}
           </div>
+          {startError && (
+            <div class="small" role="alert" style={{ color: "var(--st-danger-ink)" }}>
+              {startError}
+            </div>
+          )}
         </>
       ) : (
         <div class="small muted">Open any http or https webpage to start a review session.</div>
@@ -545,6 +535,7 @@ function SessionStatusPill({ snap, site }: { snap: Snapshot; site: string | null
         data-testid="session-indicator"
         aria-label={`Review session: ${label}`}
         aria-expanded={open}
+        aria-haspopup="dialog"
         title={label}
         onClick={() => setOpen((o) => !o)}
       >
@@ -761,6 +752,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
         ref={reply}
         class="field"
         rows={1}
+        aria-label={item.status === "needs_input" ? "Answer the agent" : "Note for the agent"}
         placeholder={item.status === "needs_input" ? "Or type a reply…" : "Note for the agent…"}
         onInput={(e) => autoSize(e.currentTarget)}
         onKeyDown={(e) => {

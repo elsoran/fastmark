@@ -36,7 +36,11 @@ const stripQuery = (u: string): string => {
 if (!window.__fastmarkErrors) {
   const buf: Entry[] = [];
   window.__fastmarkErrors = true;
+  // Disarm stops buffering: the wrappers stay (removing them would be unsafe),
+  // but nothing is collected or kept in page memory afterwards.
+  let stopped = false;
   const push = (e: Entry) => {
+    if (stopped) return;
     e.message = e.message.slice(0, 500);
     if (e.source) e.source = e.source.slice(0, 200);
     buf.push(e);
@@ -110,9 +114,13 @@ if (!window.__fastmarkErrors) {
     return send.call(this, body);
   };
 
-  // The content script asks for the buffer when it starts.
+  // The content script asks for the buffer when it starts, and stops it on disarm.
   addEventListener("message", (e) => {
-    if (e.source === window && isRecord(e.data) && e.data.__fastmark === "errors?") {
+    if (e.source !== window || !isRecord(e.data)) return;
+    if (e.data.__fastmark === "stop") {
+      stopped = true;
+      buf.length = 0;
+    } else if (e.data.__fastmark === "errors?") {
       window.postMessage({ __fastmark: "errors", entries: buf }, "*");
     }
   });

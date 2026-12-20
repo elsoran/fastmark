@@ -37,7 +37,7 @@ export function pagePins(items: Item[], href: string): { item: Item; n: number }
 /** Viewport position of an item's anchor (element + offset, else document point). */
 export function anchorPoint(item: Item): { x: number; y: number } {
   const a = item.anchor;
-  const el = a.selector ? resolveSelector(a.selector, item.targets[0]?.shadowHosts) : null;
+  const el = cachedResolve(a.selector, item.targets[0]?.shadowHosts);
   if (el) {
     const r = el.getBoundingClientRect();
     if (r.width || r.height) {
@@ -47,6 +47,21 @@ export function anchorPoint(item: Item): { x: number; y: number } {
     }
   }
   return { x: a.docPoint.x - scrollX, y: a.docPoint.y - scrollY };
+}
+
+/**
+ * Selector → element cache, cleared once per animation frame: a scroll tick
+ * re-renders every pin, but each selector is only queried once per frame.
+ */
+const anchorEls = new Map<string, Element | null>();
+
+function cachedResolve(selector: string, shadowHosts?: string[]): Element | null {
+  if (!selector) return null;
+  const key = `${selector}\u0000${shadowHosts?.join("\u0000") ?? ""}`;
+  if (anchorEls.has(key)) return anchorEls.get(key) ?? null;
+  const el = resolveSelector(selector, shadowHosts);
+  anchorEls.set(key, el);
+  return el;
 }
 
 function clampBox(x: number, y: number, w: number, h: number): { left: number; top: number } {
@@ -60,12 +75,14 @@ function useTick(items: Item[]): number {
   // Re-render pins on scroll/resize (rAF-throttled) and when anchored elements resize.
   const [tick, setTick] = useState(0);
   useEffect(() => {
+    anchorEls.clear();
     if (items.length === 0) return undefined;
     let raf = 0;
     const bump = () => {
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
+        anchorEls.clear();
         setTick((t) => t + 1);
       });
     };
@@ -106,7 +123,11 @@ export function App({ store }: { store: Store }) {
       {s.openItem && <ItemCard key={s.openItem} store={store} id={s.openItem} />}
       <Toolbar store={store} />
       {s.help && <Help store={store} />}
-      {s.toast && <div class="toast">{s.toast}</div>}
+      {s.toast && (
+        <div class="toast" role="status" aria-live="polite">
+          {s.toast}
+        </div>
+      )}
     </>
   );
 }
@@ -120,13 +141,18 @@ function Pin({ item, n, open, onOpen }: { item: Item; n: number; open: boolean; 
       data-open={open ? "" : undefined}
       style={{ transform: `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)` }}
       title={`${n}. ${STATUS_LABEL[item.status]}: ${item.comment}`}
+      aria-label={`${n}. ${STATUS_LABEL[item.status]}: ${item.comment}`}
       onClick={(e) => {
         e.stopPropagation();
         onOpen();
       }}
     >
       {n}
-      {item.status === "needs_input" && <span class="q">?</span>}
+      {item.status === "needs_input" && (
+        <span class="q" aria-hidden="true">
+          ?
+        </span>
+      )}
     </button>
   );
 }

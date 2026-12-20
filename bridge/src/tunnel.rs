@@ -65,15 +65,23 @@ pub fn find_stub_url(line: &str) -> Option<String> {
     None
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TunnelState {
-    pub url: String,
-    pub up: bool,
-    pub err: String,
+/// Tunnel lifecycle as one enum whose variants hold only that phase's state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TunnelState {
+    /// Not running (never started, stopped, or failed), with the last message.
+    Down { err: String },
     /// One-time OpenTunnel identity/certificate setup is in progress.
-    pub provisioning: bool,
+    Provisioning,
     /// A tunnel attempt is starting but has not attached yet.
-    pub starting: bool,
+    Starting,
+    /// Published and reachable at this URL.
+    Up { url: String },
+}
+
+impl Default for TunnelState {
+    fn default() -> Self {
+        Self::Down { err: String::new() }
+    }
 }
 
 pub type ProbeFn =
@@ -156,10 +164,7 @@ impl Manager {
     }
 
     fn fail(&self, message: String) {
-        self.set(TunnelState {
-            err: message,
-            ..Default::default()
-        });
+        self.set(TunnelState::Down { err: message });
     }
 
     /// A failure the supervisor will not retry. The "gave up: " marker tells
@@ -310,10 +315,7 @@ impl Manager {
         if *stop.borrow() {
             return Setup::Stopped;
         }
-        self.set(TunnelState {
-            provisioning: true,
-            ..Default::default()
-        });
+        self.set(TunnelState::Provisioning);
         let ensure = client.ensure(OPEN_TUNNEL_PROFILE);
         tokio::pin!(ensure);
         let result = tokio::select! {
@@ -322,10 +324,7 @@ impl Manager {
         };
         match result {
             Ok(identity) => {
-                self.set(TunnelState {
-                    starting: true,
-                    ..Default::default()
-                });
+                self.set(TunnelState::Starting);
                 Setup::Ready(identity)
             }
             Err(e) => Setup::Failed(e.to_string()),
@@ -361,8 +360,8 @@ impl Manager {
 
         loop {
             tokio::select! {
-                _ = stop.changed() => {
-                    if *stop.borrow() {
+                res = stop.changed() => {
+                    if res.is_err() || *stop.borrow() {
                         mon.abort_probe();
                         let _ = tunnel.close().await;
                         return End::Stopped;
@@ -387,11 +386,7 @@ impl Manager {
                     if generation == mon.generation && mon.attached {
                         match result {
                             Ok(()) => {
-                                self.set(TunnelState {
-                                    url: url.clone(),
-                                    up: true,
-                                    ..Default::default()
-                                });
+                                self.set(TunnelState::Up { url: url.clone() });
                             }
                             Err(e) => {
                                 self.fail(format!("OpenTunnel link not reachable: {e}"));
@@ -509,25 +504,21 @@ impl Manager {
             failures += 1;
             let msg = err.unwrap_or_else(|| "tunnel stopped".to_owned());
             if failures >= self.max_failures {
-                self.set(TunnelState {
-                    url: String::new(),
-                    up: false,
+                self.set(TunnelState::Down {
                     err: format!(
                         "gave up after {failures} tries ({msg}); end the session and start a new one to try again"
                     ),
-                    ..Default::default()
                 });
                 return;
             }
-            self.set(TunnelState {
-                url: String::new(),
-                up: false,
-                err: msg,
-                ..Default::default()
-            });
+            self.set(TunnelState::Down { err: msg });
             tokio::select! {
                 _ = tokio::time::sleep(backoff) => {}
-                _ = stop.changed() => {}
+                res = stop.changed() => {
+                    if res.is_err() || *stop.borrow() {
+                        break;
+                    }
+                }
             }
             backoff = (backoff * 2).min(self.max_backoff);
         }
@@ -636,8 +627,8 @@ impl Manager {
                     stop_child(&mut child).await;
                     return Some(format!("tunnel printed no URL within {:?}", self.start_timeout));
                 }
-                _ = stop.changed() => {
-                    if *stop.borrow() {
+                res = stop.changed() => {
+                    if res.is_err() || *stop.borrow() {
                         stop_child(&mut child).await;
                         return None;
                     }
@@ -716,11 +707,7 @@ impl Manager {
             }
         }
 
-        self.set(TunnelState {
-            url,
-            up: true,
-            ..Default::default()
-        });
+        self.set(TunnelState::Up { url });
 
         tokio::select! {
             status = child.wait() => Some(format!("tunnel exited: {status:?}")),

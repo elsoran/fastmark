@@ -9,7 +9,6 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::fs;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -244,7 +243,7 @@ async fn call_tool(
                     let mut content = vec![json!({ "type": "text", "text": t })];
                     for sc in images_for(&it, full) {
                         if let Ok(p) = srv.image_path(&it, &sc.role)
-                            && let Ok(data) = fs::read(p)
+                            && let Ok(data) = tokio::fs::read(p).await
                         {
                             content.push(json!({
                                 "type": "image",

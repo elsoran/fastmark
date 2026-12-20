@@ -9,7 +9,7 @@ Fastmark is a Chrome extension paired with a local native bridge (`fastmark`) th
 When you arm a tab and create a mark, Fastmark captures only the data needed for that item:
 
 - **Your annotations:** comments, element picks, drawings, and inline text edits you create.
-- **Screenshots:** cropped and optional scaled full-viewport PNG screenshots of the marked area. Password inputs (`input[type="password"]`) are automatically pixelated before saving. Screenshots can be turned off globally or per site.
+- **Screenshots:** cropped and optional scaled full-viewport PNG screenshots of the marked area. Password inputs (`input[type="password"]`) are automatically pixelated before saving, including inside open shadow roots and same-origin iframes; a cross-origin iframe's contents cannot be inspected, so avoid marking over embedded cross-origin forms. Screenshots can be turned off globally or per site.
 - **Element context:** CSS selector, tag, accessible name/role, nearby text snippet, bounding box, viewport/scroll dimensions, and optional computed styles / trimmed outerHTML.
 - **Browser errors:** console errors/warnings, uncaught exceptions, unhandled rejections, and failed network requests (HTTP method, path without query string, and status code — never request/response bodies, headers, or cookies). Error capture is enabled on armed tabs and can be disabled per site in `Menu → This site`.
 - **Local preferences:** connection mode, appearance, panel mode, and per-site settings stored in Chrome extension storage.

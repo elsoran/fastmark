@@ -100,7 +100,9 @@ actions, issue-tracker export, a shared team server, or a standalone website.
   installs keep working.
 - **Data.** `~/.fastmark/` or `%LOCALAPPDATA%\Fastmark\`: `items/<id>.json`
   (atomic temp-file + rename, loaded into an in-memory `BTreeMap` on start) and
-  `blobs/<id>-<role>.png` (screenshots). Also `opentunnel/fastmark/`: the
+  `blobs/<id>-<role>.png` (screenshots). `run/session.json` holds the control
+  token the CLI uses; one bridge per data directory is enforced with a lock
+  file, so there is a single writer. Also `opentunnel/fastmark/`: the
   locally generated OpenTunnel identity (`token`, P-256 private key,
   certificate, chain, `tunnel.json`; `pending.json` while provisioning), created
   lazily on first OpenTunnel use and reused across sessions. These files are
@@ -305,6 +307,20 @@ The extension validates incoming bridge payloads, page messages and stored setti
 at runtime; malformed data is ignored or replaced with defaults.
 Logs go to stderr only.
 
+## Compatibility
+
+The extension ⇄ bridge protocol (`v: 1`), the agent HTTP/MCP surface under
+`/s/<secret>/`, and the OpenCode plugin's tool names are public interfaces.
+
+- Additive changes (new optional fields, endpoints, tools) are compatible:
+  every side ignores what it doesn't know.
+- A breaking change keeps the old interface working with a deprecation notice
+  until the next minor release, then removes it. A new protocol version or path
+  is added instead of silently changing the old one.
+- The bridge and extension update independently (Chrome Web Store vs the CLI),
+  so either side can be older for a while. A mismatch surfaces in the panel's
+  update banner, never as a crash or corrupt data.
+
 ## Security
 
 These protect reviewers; don't weaken them, and add a test when touching them.
@@ -330,7 +346,8 @@ These protect reviewers; don't weaken them, and add a test when touching them.
 - The host manifest allows only the extension ID; the bridge verifies the
   origin argument in constant time.
 - Downloads are checksum-verified and Ed25519-signed; no telemetry; password
-  fields are pixelated in screenshots.
+  fields are pixelated in screenshots (page, open shadow roots and same-origin
+  iframes; cross-origin iframe contents cannot be inspected).
 
 ## CI and releases
 

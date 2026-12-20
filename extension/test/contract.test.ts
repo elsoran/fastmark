@@ -27,6 +27,9 @@ const SEND = keys<Requests["item.send"]>()(["ids"] as const);
 const BLOB = keys<Requests["blob.put"]>()(["name", "data"] as const);
 const THREAD = keys<Requests["thread.append"]>()(["id", "body"] as const);
 const KEEPALIVE = keys<Requests["keepalive"]>()(["active"] as const);
+const DELETE = keys<Requests["item.delete"]>()(["id"] as const);
+const SITE = keys<Requests["site.link"]>()(["site"] as const);
+const TUNNEL = keys<Requests["session.tunnel"]>()(["mode", "command", "url"] as const);
 
 function record(value: unknown, where: string): Record<string, unknown> {
   if (!isRecord(value)) throw new Error(`${where} must be an object`);
@@ -69,6 +72,14 @@ describe("protocol fixtures", () => {
       expect(hello.check).toBe(true);
     },
     "ext-to-bridge/session.start.json": (p) => only(record(p, "session.start"), START, "session.start"),
+    "ext-to-bridge/session.local.json": (p) =>
+      expect(Object.keys(record(p, "session.local"))).toHaveLength(0),
+    "ext-to-bridge/session.tunnel.json": (p) => only(record(p, "session.tunnel"), TUNNEL, "session.tunnel"),
+    "ext-to-bridge/app.update.json": (p) =>
+      expect(Object.keys(record(p, "app.update"))).toHaveLength(0),
+    "ext-to-bridge/site.link.json": (p) => only(record(p, "site.link"), SITE, "site.link"),
+    "ext-to-bridge/site.rotate.json": (p) => only(record(p, "site.rotate"), SITE, "site.rotate"),
+    "ext-to-bridge/item.delete.json": (p) => only(record(p, "item.delete"), DELETE, "item.delete"),
     "ext-to-bridge/item.upsert.json": checkItem,
     "ext-to-bridge/item.send.json": (p) => only(record(p, "item.send"), SEND, "item.send"),
     "ext-to-bridge/blob.put.json": (p) => only(record(p, "blob.put"), BLOB, "blob.put"),

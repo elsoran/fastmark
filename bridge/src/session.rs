@@ -15,6 +15,14 @@ use tokio::sync::watch;
 /// Caps how long claimed/needs_input items pause the idle timer.
 pub const MAX_PAUSE_IDLE: Duration = Duration::from_secs(2 * 60 * 60);
 
+/// Bounds for the reviewer-configurable idle timeout.
+pub const IDLE_MIN_MINUTES: i32 = 2;
+pub const IDLE_MAX_MINUTES: i32 = 480;
+
+/// Retained event history. Wait cursors keep long-polls correct, but the log
+/// must not grow for the whole session.
+pub const MAX_EVENTS: usize = 512;
+
 /// Settings the extension syncs to the bridge (ARCHITECTURE.md: Settings).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -47,7 +55,7 @@ impl Default for Settings {
 
 impl Settings {
     pub fn clamp(mut self) -> Self {
-        self.idle_minutes = self.idle_minutes.clamp(2, 480);
+        self.idle_minutes = self.idle_minutes.clamp(IDLE_MIN_MINUTES, IDLE_MAX_MINUTES);
         if self.retention_days < 1 {
             self.retention_days = 30;
         }
@@ -196,21 +204,6 @@ impl Session {
         self.inner.lock().unwrap().was_busy = true;
     }
 
-    fn note_busy_maybe_end(&self) {
-        if self.is_busy() {
-            return;
-        }
-        let mut inner = self.inner.lock().unwrap();
-        if inner.was_busy {
-            inner.was_busy = false;
-            let now = Instant::now();
-            let limit = Duration::from_secs(inner.settings.idle_minutes as u64 * 60);
-            if now.saturating_duration_since(inner.last_activity) < limit + MAX_PAUSE_IDLE {
-                inner.last_activity = inner.last_activity.max(now);
-            }
-        }
-    }
-
     /// Reports whether the session has been idle too long.
     /// While any item is claimed or needs input, the idle limit extends by
     /// `MAX_PAUSE_IDLE` (2 hours) from last reviewer activity.
@@ -246,6 +239,10 @@ impl Session {
                 body: body.to_owned(),
                 question: question.to_owned(),
             });
+            if inner.events.len() > MAX_EVENTS {
+                let excess = inner.events.len() - MAX_EVENTS;
+                inner.events.drain(..excess);
+            }
             seq
         };
         let _ = self.seq_tx.send(seq);
@@ -309,6 +306,11 @@ impl Session {
                 (site.clone(), secret.clone(), connected)
             })
             .collect()
+    }
+
+    /// Whether an agent has read the index (drives the panel's Connected pill).
+    pub fn agent_connected(&self) -> bool {
+        self.inner.lock().unwrap().connected
     }
 
     /// Records that the agent read the index for an optional site scope.
@@ -469,11 +471,7 @@ impl Session {
     }
 
     pub fn delete(&self, id: &str) -> Result<bool, SessionError> {
-        let deleted = self.store.delete_item(id)?;
-        if deleted {
-            self.note_busy_maybe_end();
-        }
-        Ok(deleted)
+        Ok(self.store.delete_item(id)?)
     }
 
     pub fn reply(&self, id: &str, body: &str) -> Result<Item, SessionError> {
@@ -613,7 +611,6 @@ impl Session {
             });
             Ok(())
         })?;
-        self.note_busy_maybe_end();
         Ok(it)
     }
 }
@@ -663,6 +660,51 @@ mod tests {
         assert_eq!(mode("opentunnel"), "");
         assert_eq!(mode(""), "");
         assert_eq!(mode("custom"), "custom");
+    }
+
+    #[test]
+    fn event_log_is_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = Arc::new(Store::open(dir.path()).unwrap());
+        let sess = Session::new(st, new_secret());
+        let id = "01JF8Q7Z3K4M5N6P7Q8R9S0T1V";
+        for _ in 0..(MAX_EVENTS + 50) {
+            sess.publish("item", id, "", "");
+        }
+        let inner = sess.inner.lock().unwrap();
+        assert_eq!(inner.events.len(), MAX_EVENTS);
+        assert_eq!(inner.events.last().unwrap().seq, inner.seq);
+    }
+
+    #[test]
+    fn idle_timer_resumes_from_the_end_of_busy_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = Arc::new(Store::open(dir.path()).unwrap());
+        let sess = Session::new(st, new_secret());
+        sess.set_settings(Settings {
+            idle_minutes: 10,
+            ..Default::default()
+        });
+        let t0 = Instant::now();
+        sess.set_last_activity(t0);
+        let id = "01JF8Q7Z3K4M5N6P7Q8R9S0T1V";
+        sess.upsert(Item {
+            id: id.into(),
+            kind: "comment".into(),
+            status: Status::Sent,
+            comment: "hi".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        sess.claim(id).unwrap();
+        // Busy work pauses expiry.
+        assert!(!sess.idle_expired(t0 + Duration::from_secs(60 * 60)));
+        sess.resolve(id, "done", &[], "").unwrap();
+        // The first check after busy work ends restarts the idle clock…
+        assert!(!sess.idle_expired(t0 + Duration::from_secs(61 * 60)));
+        // …so the session lives one full limit from then.
+        assert!(!sess.idle_expired(t0 + Duration::from_secs(69 * 60)));
+        assert!(sess.idle_expired(t0 + Duration::from_secs(72 * 60)));
     }
 
     #[test]

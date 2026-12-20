@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { isULID, ulid } from "../src/shared/ulid";
 import { DEFAULT_SETTINGS, bridgeSettings, errorCaptureOn, parseSettings, withDefaults } from "../src/shared/settings";
-import { sortForList, type Item } from "../src/shared/item";
+import { sortForList, filterItems, type Item } from "../src/shared/item";
+import { originOf } from "../src/shared/url";
 import { detectOS, installCommand } from "../src/ui/install";
 
 const mk = (id: string, status: Item["status"]): Item => ({
@@ -78,6 +79,27 @@ describe("settings", () => {
 describe("list order", () => {
   it("puts questions first", () => {
     expect(sortForList([mk("A", "sent"), mk("B", "needs_input"), mk("C", "sent")]).map((i) => i.id)).toEqual(["B", "C", "A"]);
+  });
+});
+
+describe("panel filters", () => {
+  it("groups items by tab", () => {
+    const items = [mk("A", "sent"), mk("B", "needs_input"), mk("C", "resolved"), mk("D", "accepted"), mk("E", "draft")];
+    const ids = (f: Parameters<typeof filterItems>[1]) => filterItems(items, f).map((i) => i.id).toSorted();
+    expect(ids("open")).toEqual(["A", "B", "E"]);
+    expect(ids("needs")).toEqual(["B"]);
+    expect(ids("resolved")).toEqual(["C"]);
+    expect(ids("all")).toEqual(["A", "B", "C", "E"]);
+  });
+});
+
+describe("originOf", () => {
+  it("returns http(s) origins only", () => {
+    expect(originOf("https://example.com/a?b=1")).toBe("https://example.com");
+    expect(originOf("http://localhost:3000/x")).toBe("http://localhost:3000");
+    expect(originOf("chrome://extensions")).toBeNull();
+    expect(originOf("not a url")).toBeNull();
+    expect(originOf(undefined)).toBeNull();
   });
 });
 

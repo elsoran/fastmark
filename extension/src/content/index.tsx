@@ -297,6 +297,7 @@ class Overlay {
 
   destroy(): void {
     for (const c of this.cleanups) c();
+    window.postMessage({ __fastmark: "stop" }, "*");
     render(null, this.stage);
     this.host.remove();
     window.__fastmark = false;

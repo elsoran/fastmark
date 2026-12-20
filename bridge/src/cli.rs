@@ -111,7 +111,7 @@ fn print_usage(w: &mut impl Write) {
         w,
         "fastmark: the Fastmark bridge. The browser extension starts it; you rarely need to.\n\
 \n\
-  fastmark status [--json]  show the current review session\n\
+  fastmark status [--json] [--out FILE]  show the current review session\n\
   fastmark quit        end the current review session\n\
   fastmark doctor      check the installation\n\
   fastmark update      install the latest release (--prerelease / --stable)\n\
@@ -208,8 +208,7 @@ async fn wait_signal() {
 }
 
 fn read_runtime() -> Option<Runtime> {
-    let raw = fs::read(host::runtime_path(&home_dir())).ok()?;
-    serde_json::from_slice(&raw).ok()
+    host::read_runtime(&home_dir())
 }
 
 async fn control(method: reqwest::Method, path: &str) -> Result<reqwest::Response, ()> {
@@ -235,62 +234,91 @@ struct StatusReply {
     pid: u32,
 }
 
-fn print_no_session(json_mode: bool) {
+fn no_session_text(json_mode: bool) -> &'static str {
     if json_mode {
-        println!("{{\"active\":false}}");
+        "{\"active\":false}"
     } else {
-        println!("No review session is running. Open the Fastmark extension to start one.");
+        "No review session is running. Open the Fastmark extension to start one."
     }
+}
+
+/// Prints to stdout, or writes the same text to `--out <file>`.
+fn emit_text(out: &Option<PathBuf>, text: &str) -> i32 {
+    match out {
+        Some(p) => match fs::write(p, text) {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("writing {}: {e}", p.display());
+                1
+            }
+        },
+        None => {
+            println!("{text}");
+            0
+        }
+    }
+}
+
+fn status_no_session(out: &Option<PathBuf>, json_mode: bool) -> i32 {
+    emit_text(out, no_session_text(json_mode));
+    1
 }
 
 async fn status(args: &[String]) -> i32 {
     let mut json_mode = false;
-    for a in args {
-        match a.as_str() {
+    let mut out: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
             "--json" => json_mode = true,
+            "--out" if i + 1 < args.len() => {
+                out = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            s if s.starts_with("--out=") => out = Some(PathBuf::from(&s["--out=".len()..])),
             other => {
                 eprintln!("unknown status flag {other:?}");
                 return 2;
             }
         }
+        i += 1;
     }
     let Ok(resp) = control(reqwest::Method::GET, "/status").await else {
-        print_no_session(json_mode);
-        return 1;
+        return status_no_session(&out, json_mode);
     };
     if !resp.status().is_success() {
-        print_no_session(json_mode);
-        return 1;
+        return status_no_session(&out, json_mode);
     }
     if json_mode {
         let Ok(raw) = resp.text().await else {
-            print_no_session(true);
-            return 1;
+            return status_no_session(&out, true);
         };
-        println!("{raw}");
-        return 0;
+        return emit_text(&out, raw.trim_end());
     }
     let Ok(st) = resp.json::<StatusReply>().await else {
-        print_no_session(false);
-        return 1;
+        return status_no_session(&out, false);
     };
+    let mut text = String::new();
+    use std::fmt::Write as _;
     if st.state.started {
-        println!("Session running (pid {})", st.pid);
+        let _ = writeln!(text, "Session running (pid {})", st.pid);
     } else {
-        println!(
+        let _ = writeln!(
+            text,
             "Bridge running (pid {}) - no review session started",
             st.pid
         );
     }
     if !st.state.link.is_empty() {
-        println!("Link:   {}", st.state.link);
+        let _ = writeln!(text, "Link:   {}", st.state.link);
     }
-    println!("Tunnel: {}", st.state.tunnel);
+    let _ = writeln!(text, "Tunnel: {}", st.state.tunnel);
     if !st.state.tunnel_error.is_empty() {
-        println!("        {}", st.state.tunnel_error);
+        let _ = writeln!(text, "        {}", st.state.tunnel_error);
     }
     if st.state.started {
-        println!(
+        let _ = writeln!(
+            text,
             "Agent:  {}",
             if st.state.agent_connected {
                 "connected"
@@ -299,8 +327,8 @@ async fn status(args: &[String]) -> i32 {
             }
         );
     }
-    println!("Open items: {}", st.open_items);
-    0
+    let _ = write!(text, "Open items: {}", st.open_items);
+    emit_text(&out, &text)
 }
 
 async fn quit_running() -> bool {

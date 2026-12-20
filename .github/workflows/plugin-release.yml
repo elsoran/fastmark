@@ -1,0 +1,55 @@
+name: plugin-release
+
+# Publishes the OpenCode plugin (opencode-fastmark) to npm: push a tag like
+# plugin-v0.2.0 whose version matches plugins/opencode/package.json.
+# Manual dispatch builds and dry-runs the package without publishing.
+#
+# npm auth: configure trusted publishing for the package (npmjs.com →
+# package → Settings → Trusted publisher: this repo, workflow
+# plugin-release.yml), or set an NPM_TOKEN secret.
+
+on:
+  push:
+    tags: ["plugin-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm provenance / trusted publishing
+    defaults:
+      run:
+        working-directory: plugins/opencode
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+          cache-dependency-path: plugins/opencode/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          want="${GITHUB_REF_NAME#plugin-v}"
+          got="$(node -p "require('./package.json').version")"
+          [ "$want" = "$got" ] || { echo "tag $GITHUB_REF_NAME does not match package version $got"; exit 1; }
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          # Empty when unset: npm then uses OIDC trusted publishing.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
+      - name: Dry run
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: npm publish --dry-run

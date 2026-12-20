@@ -398,6 +398,7 @@ pub fn install_command(script: &Path, base: &str) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn semver_ordering() {
@@ -410,5 +411,87 @@ mod tests {
         assert!(!newer("dev", "1.0.0"));
         assert!(is_prerelease("1.0.0-rc.1"));
         assert!(!is_prerelease("1.0.0"));
+    }
+
+    /// Builds a signed one-file release in `dir`: the platform install script
+    /// plus SHA256SUMS and its signature. Returns (allowed_signers, script).
+    /// Skips (None) when ssh-keygen is unavailable.
+    fn signed_release(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+        let key = dir.join("key");
+        let out = Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", SIGNER, "-f"])
+            .arg(&key)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let name = script_name();
+        let script = dir.join(name);
+        fs::write(&script, b"#!/bin/sh\necho fastmark\n").unwrap();
+        let sums = dir.join("SHA256SUMS");
+        let hash = hex::encode(Sha256::digest(fs::read(&script).unwrap()));
+        fs::write(&sums, format!("{hash}  {name}\n")).unwrap();
+        let out = Command::new("ssh-keygen")
+            .args(["-q", "-Y", "sign", "-f"])
+            .arg(&key)
+            .args(["-n", "file"])
+            .arg(&sums)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let pub_line = fs::read_to_string(dir.join("key.pub")).unwrap();
+        let pub_key = pub_line
+            .split_whitespace()
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let allowed = dir.join(ALLOWED_SIGNERS);
+        fs::write(&allowed, format!("{SIGNER} {pub_key}\n")).unwrap();
+        Some((allowed, script))
+    }
+
+    #[test]
+    fn verifies_signed_checksums_and_rejects_tampering() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some((allowed, script)) = signed_release(dir.path()) else {
+            eprintln!("ssh-keygen not available; skipping");
+            return;
+        };
+        let sums = dir.path().join("SHA256SUMS");
+        let sig = dir.path().join("SHA256SUMS.sig");
+        let name = script.file_name().unwrap().to_str().unwrap();
+        assert!(verify(&allowed, &sums, &sig, name, &script).is_ok());
+
+        fs::write(&script, b"tampered").unwrap();
+        assert!(verify(&allowed, &sums, &sig, name, &script).is_err());
+
+        // A missing trust anchor is an error, not a pass.
+        assert!(verify(&dir.path().join("nope"), &sums, &sig, name, &script).is_err());
+    }
+
+    #[tokio::test]
+    async fn prepare_verifies_a_local_release() {
+        crate::install_tls_provider();
+        let dir = tempfile::tempdir().unwrap();
+        let Some((allowed, script)) = signed_release(dir.path()) else {
+            eprintln!("ssh-keygen not available; skipping");
+            return;
+        };
+        let out = tempfile::tempdir().unwrap();
+        let client = reqwest::Client::new();
+        let prepared = prepare(&client, dir.path().to_str().unwrap(), &allowed, out.path())
+            .await
+            .unwrap();
+        assert_eq!(prepared.file_name(), script.file_name());
+        assert!(prepared.is_file());
+
+        // Tampering with the script after signing is rejected.
+        fs::write(&script, b"#!/bin/sh\nrm -rf /\n").unwrap();
+        assert!(
+            prepare(&client, dir.path().to_str().unwrap(), &allowed, out.path())
+                .await
+                .is_err()
+        );
     }
 }

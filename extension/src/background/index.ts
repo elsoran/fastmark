@@ -7,6 +7,7 @@ import type { Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot, AppStatus } from "../shared/messages";
 import type { SessionState } from "../shared/protocol";
 import { bridgeSettings, errorCaptureOn, parseSettings, withDefaults, type PanelMode, type Settings } from "../shared/settings";
+import { originOf } from "../shared/url";
 
 const VERSION = chrome.runtime.getManifest().version;
 const BUILD_ID = __BUILD_ID__;
@@ -39,20 +40,26 @@ let appStatus: AppStatus = "unknown";
 let appError: string | undefined;
 let extensionFilesUpdate = false;
 let lastPromptSession = "";
-let lastDeadLinks = 0;
+let lastDeadLink = "";
 let lastArmedSite: string | null = null;
 let active = false;
 
-const settingsReady = chrome.storage.local.get("settings").then((r) => {
-  settings = parseSettings(r.settings);
-});
-const armedReady = chrome.storage.session.get("armed").then((r) => {
-  const stored: unknown = r.armed;
-  if (!Array.isArray(stored)) return;
-  for (const id of stored) {
-    if (typeof id === "number" && Number.isInteger(id)) armed.add(id);
-  }
-});
+const settingsReady = chrome.storage.local.get("settings").then(
+  (r) => {
+    settings = parseSettings(r.settings);
+  },
+  (e) => console.warn("fastmark: reading settings failed", e),
+);
+const armedReady = chrome.storage.session.get("armed").then(
+  (r) => {
+    const stored: unknown = r.armed;
+    if (!Array.isArray(stored)) return;
+    for (const id of stored) {
+      if (typeof id === "number" && Number.isInteger(id)) armed.add(id);
+    }
+  },
+  (e) => console.warn("fastmark: reading armed tabs failed", e),
+);
 
 const bridge = new Bridge(
   (name) => chrome.runtime.connectNative(name),
@@ -166,16 +173,17 @@ function onSession(state: SessionState | null): void {
   broadcastState();
   if (!state || state.ended) {
     lastPromptSession = "";
-    lastDeadLinks = 0;
+    lastDeadLink = "";
   }
   if (!state || state.ended || !state.started || !state.link) return;
-  const deadCount = state.deadLinks?.length ?? 0;
+  // The bridge caps deadLinks history, so compare the newest entry rather than a count.
+  const deadLink = state.deadLinks?.at(-1) ?? "";
   if (state.sessionId !== lastPromptSession) {
     // Wait for the active site's scoped prompt when we know which site was just armed.
     if (lastArmedSite && !state.sites?.[lastArmedSite]?.prompt) return;
     const promptText = (lastArmedSite && state.sites?.[lastArmedSite]?.prompt) || state.prompt;
     lastPromptSession = state.sessionId;
-    lastDeadLinks = deadCount;
+    lastDeadLink = deadLink;
     if (settings.copyPromptOnStart) {
       void copyText(promptText).then((ok) => {
         broadcast({ t: "toast", text: ok ? "Agent prompt copied" : "Session ready" });
@@ -183,8 +191,8 @@ function onSession(state: SessionState | null): void {
     }
   } else {
     // A retired link means the tunnel (or this site's link) moved to a new address.
-    if (deadCount > lastDeadLinks) broadcast({ t: "toast", text: "Link changed: copy the new agent prompt" });
-    lastDeadLinks = deadCount;
+    if (deadLink && deadLink !== lastDeadLink) broadcast({ t: "toast", text: "Link changed: copy the new agent prompt" });
+    lastDeadLink = deadLink;
   }
 }
 
@@ -202,17 +210,6 @@ setInterval(() => {
 }, 20000);
 
 // ---------- arming ----------
-
-function originOf(url?: string): string | null {
-  if (!url) return null;
-  try {
-    const u = new URL(url);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-    return u.origin;
-  } catch {
-    return null;
-  }
-}
 
 async function persistArmed(): Promise<void> {
   await chrome.storage.session.set({ armed: [...armed] });
@@ -344,17 +341,19 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // auto-closed so their port disconnect does not disarm them.
 chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   await armedReady;
-  if (armed.has(tabId)) return;
   const sideEntries = [...panelPorts.entries()].flatMap(([targetTabId, entries]) =>
     [...entries].filter((e) => !e.popout).map(() => targetTabId),
   );
-  if (!sideEntries.length) return;
-  const closeSidePanel = chrome.sidePanel?.close;
-  if (typeof closeSidePanel !== "function") return;
+  // Switching tabs hides the other tabs' side panels. Suppress those port
+  // disconnects so the tab stays armed and its overlay survives a panel return.
   for (const targetTabId of sideEntries) {
+    if (targetTabId === tabId) continue;
     autoClosedSidePanels.add(targetTabId);
     setTimeout(() => autoClosedSidePanels.delete(targetTabId), 2000);
   }
+  if (armed.has(tabId) || !sideEntries.length) return;
+  const closeSidePanel = chrome.sidePanel?.close;
+  if (typeof closeSidePanel !== "function") return;
   try {
     await chrome.sidePanel.close({ tabId, windowId }).catch(() => chrome.sidePanel.close({ windowId }).catch(() => undefined));
   } catch {

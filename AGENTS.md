@@ -6,7 +6,7 @@ first, then `ARCHITECTURE.md` for the subsystem you are changing.
 ## What Fastmark is
 
 A Chrome MV3 extension for marking up live websites (comments, picks, drawings,
-text edits, screenshots, browser errors), paired with a ~4.2 MB static
+text edits, screenshots, browser errors), paired with a ~3.2 MB static
 pure-Rust native messaging **bridge** (`fastmark`). The bridge stores items as
 atomic JSON files + PNG blobs and publishes them to coding agents over plain
 HTTP and Streamable HTTP MCP through OpenTunnel (https://opentunnel.xyz, the
@@ -60,7 +60,17 @@ npx playwright test
 # OpenCode plugin
 cd plugins/opencode
 npm ci && npm run typecheck && npm test && npm run build && npm pack --dry-run
+
+# Docs: links, CLI commands and npm scripts mentioned in the documentation
+node scripts/check-docs.mjs
+
+# Supply chain (needs cargo-deny: cargo install cargo-deny --locked)
+cd bridge && cargo deny check
+npm audit --audit-level=high --package-lock-only   # in extension/, e2e/ and plugins/opencode/
 ```
+
+Everything above except the release builds in one command:
+`./scripts/check.sh` or `.\scripts\check.ps1`.
 
 ## Fast local iteration
 
@@ -74,6 +84,7 @@ npm ci && npm run typecheck && npm test && npm run build && npm pack --dry-run
 
 ## Rules
 
+- **Every check must be seen to fail.** Before trusting a new test or assertion, break the code or the input it guards and watch it fail; a check that passes with and without the bug checks nothing.
 - **Direct to `main`, CI on release candidates.** Verify all checks locally before pushing to `main`. CI triggers automatically on `v*-rc.*` tags and manual dispatch; `v*` tags publish releases.
 - **Architecture first.** If a change alters behaviour, update `ARCHITECTURE.md` in the same commit.
 - **Protocol changes:** update `protocol/fixtures` first, then keep both Rust (`bridge/src/host.rs`) and TypeScript (`extension/test/contract.test.ts`) contract tests green.
