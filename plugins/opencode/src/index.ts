@@ -21,7 +21,6 @@ interface SessionConnection {
   client: FastmarkClient;
   watcher: SessionWatcher;
   origin?: string;
-  directory: string;
 }
 
 interface ConnectArgs {
@@ -99,7 +98,6 @@ export function createFastmarkPlugin(deps?: FastmarkPluginDeps): Plugin.Plugin {
   return Plugin.define({
     id: "fastmark",
     async setup(ctx) {
-      const directory = ctx.location.directory;
       const readOption = (key: string): string | undefined => {
         const value = (ctx.options as Record<string, unknown> | undefined)?.[key];
         return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -225,7 +223,6 @@ export function createFastmarkPlugin(deps?: FastmarkPluginDeps): Plugin.Plugin {
           client,
           watcher,
           origin: resolvedOrigin,
-          directory,
         });
         watcher.start();
 
@@ -507,15 +504,16 @@ export function createFastmarkPlugin(deps?: FastmarkPluginDeps): Plugin.Plugin {
         editor.add({
           name: "fastmark_errors",
           description:
-            "Fetch deduplicated recent browser console and runtime errors captured by Fastmark.",
+            "Fetch deduplicated recent browser console and runtime errors captured by Fastmark for a page.",
           input: {
             type: "object",
             properties: {
               url: {
                 type: "string",
-                description: "Optional page URL to filter errors to a specific page.",
+                description: "Page URL to fetch errors for (query and fragment are ignored).",
               },
             },
+            required: ["url"],
             additionalProperties: false,
           },
           async execute(rawArgs, toolCtx) {

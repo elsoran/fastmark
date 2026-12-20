@@ -10,6 +10,8 @@ export interface Snapshot {
   appError?: string;
   session: SessionState | null;
   settings: Settings;
+  /** Unpacked extension files on disk differ from the loaded build (restart to apply). */
+  extensionFilesUpdate?: boolean;
   /** Version of a Chrome Web Store extension update waiting for a restart. */
   extensionUpdate?: string;
 }

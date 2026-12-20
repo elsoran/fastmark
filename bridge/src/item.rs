@@ -10,9 +10,10 @@ use time::macros::format_description;
 const RFC3339_MS: &[FormatItem<'static>] =
     format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
+    #[default]
     Draft,
     Sent,
     Claimed,
@@ -224,7 +225,7 @@ pub struct Resolution {
     pub at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Item {
     pub id: String,
@@ -259,31 +260,6 @@ pub struct Item {
     pub created_at: String,
     #[serde(default)]
     pub updated_at: String,
-}
-
-impl Default for Item {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            kind: String::new(),
-            status: Status::Draft,
-            comment: String::new(),
-            site: String::new(),
-            url: String::new(),
-            title: String::new(),
-            viewport: Viewport::default(),
-            targets: Vec::new(),
-            anchor: Anchor::default(),
-            text_edit: None,
-            drawing: None,
-            screenshots: Vec::new(),
-            errors: Vec::new(),
-            thread: Vec::new(),
-            resolution: None,
-            created_at: String::new(),
-            updated_at: String::new(),
-        }
-    }
 }
 
 fn is_valid_kind(s: &str) -> bool {

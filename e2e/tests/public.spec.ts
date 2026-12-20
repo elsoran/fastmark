@@ -32,7 +32,7 @@ test("comment on a real public page", async () => {
   const agent = new Agent(link);
   const [id] = Agent.ids((await agent.index()).text);
   const details = (await agent.get(`items/${id}`)).text;
-  expect(details).toContain(`Page: ${URL_}`);
+  expect(details).toContain(`Page: <page>${URL_} · viewport`);
   expect(details).toContain("Comment: Make this friendlier");
   expect(details).toContain(`Images: items/${id}/crop.png`);
 });

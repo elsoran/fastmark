@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/elsoran/fastmark/releases"><img alt="Release" src="https://img.shields.io/github/v/release/elsoran/fastmark?include_prereleases&style=flat-square&color=5181c7" /></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/elsoran/fastmark?style=flat-square&color=366dbe" /></a>
-  <img alt="Bridge" src="https://img.shields.io/badge/bridge-Rust%20(~4.2%20MB)-161616?style=flat-square" />
+  <img alt="Bridge" src="https://img.shields.io/badge/bridge-Rust%20(~3.2%20MB)-161616?style=flat-square" />
   <img alt="Extension" src="https://img.shields.io/badge/extension-Chrome%20MV3-161616?style=flat-square" />
 </p>
 
@@ -19,13 +19,13 @@
   <picture>
     <source srcset="assets/flow-dark.svg" media="(prefers-color-scheme: dark)">
     <source srcset="assets/flow-light.svg" media="(prefers-color-scheme: light)">
-    <img src="assets/flow-light.svg" alt="Fastmark flow: Chrome MV3 extension sends annotations over native messaging to a ~4.2 MB Rust bridge, which serves a session-scoped HTTP/MCP link for any coding agent">
+    <img src="assets/flow-light.svg" alt="Fastmark flow: Chrome MV3 extension sends annotations over native messaging to a ~3.2 MB Rust bridge, which serves a session-scoped HTTP/MCP link for any coding agent">
   </picture>
 </p>
 
 ---
 
-Fastmark pairs a Chrome MV3 extension with a tiny static Rust bridge (~4.2 MB, zero runtime, zero database). Comment on, pick, draw on, or edit the text of any live page - localhost, staging, or production - at any window width. Each mark automatically bundles a cropped screenshot (passwords redacted), exact DOM selector and context, and recent browser errors.
+Fastmark pairs a Chrome MV3 extension with a tiny static Rust bridge (~3.2 MB, zero runtime, zero database). Comment on, pick, draw on, or edit the text of any live page - localhost, staging, or production - at any window width. Each mark automatically bundles a cropped screenshot (passwords redacted), exact DOM selector and context, and recent browser errors.
 
 Starting a review copies one **agent prompt** with a session link. Paste it into OpenCode, Claude Code, Codex, Cursor, or any coding agent (local, over SSH, or in a cloud sandbox) - or run `/fastmark` / connect automatically with zero copy-paste using the [`opencode-fastmark`](plugins/opencode/README.md) plugin. Your agent claims items, asks clarifying questions inline on the page when unsure, makes the fix, and resolves with a summary.
 
@@ -109,7 +109,7 @@ The session link serves a concise, tool-agnostic Markdown index listing open ite
 | Endpoint | Purpose |
 |---|---|
 | `GET items` | Open items as JSON (`{"items":[{"id","kind","status","path","comment"}]}`) |
-| `GET items/<id>` | Lean Markdown item details + image links (`crop.png`, `viewport.png`); `?detail=full` adds element rect, document/scroll dimensions, computed styles, trimmed outerHTML, and all 6 ancestors |
+| `GET items/<id>` | Lean Markdown item details + image links (`crop.png`, or `before.png` / `after.png` for text edits); `?detail=full` adds element rect, document/scroll dimensions, computed styles, trimmed outerHTML, all 6 ancestors, and `viewport.png` |
 | `POST items/<id>/claim` | Claim item (idempotent on `sent`/`reopened`); pin updates to "Agent working" |
 | `POST items/<id>/ask` | `{"question": "…", "choices": ["…"]}` — ask the reviewer inline (max 4 choices; put recommended first) |
 | `GET wait?timeout=45&since=<cursor>` | Long-poll JSON `{"items":[…], "replies":[{"id","question","reply"}], "cursor":0}`; fires on `sent`/`reopened` and replies |

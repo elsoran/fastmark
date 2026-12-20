@@ -9,7 +9,7 @@ use crate::store::{Filter, OPEN_STATUSES, StoreError};
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
-use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
+use axum::http::{HeaderValue, Method, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -139,16 +139,7 @@ impl Server {
             site: site.map(ToOwned::to_owned),
             statuses: OPEN_STATUSES.to_vec(),
         })?;
-        Ok(items
-            .into_iter()
-            .map(|it| WaitItem {
-                id: it.id,
-                kind: it.kind,
-                status: it.status.as_str().to_owned(),
-                path: path_of(&it.url),
-                comment: one_line(&it.comment, 500),
-            })
-            .collect())
+        Ok(items.iter().map(WaitItem::from_item).collect())
     }
 
     pub fn image_path(&self, it: &Item, role: &str) -> Result<PathBuf, StoreError> {
@@ -209,13 +200,7 @@ impl Server {
                         && it.status.is_open()
                         && site.is_none_or(|s| it.site == s)
                     {
-                        res.items.push(WaitItem {
-                            id: it.id,
-                            kind: it.kind,
-                            status: it.status.as_str().to_owned(),
-                            path: path_of(&it.url),
-                            comment: one_line(&it.comment, 500),
-                        });
+                        res.items.push(WaitItem::from_item(&it));
                     }
                 }
                 "reply" => {
@@ -223,10 +208,9 @@ impl Server {
                         && it.status.is_visible()
                         && site.is_none_or(|s| it.site == s)
                     {
-                        let question = one_line(&question_for(&it, &e.body), 500);
                         res.replies.push(WaitReply {
                             id: e.item,
-                            question,
+                            question: one_line(&e.question, 500),
                             reply: e.body,
                         });
                     }
@@ -262,6 +246,18 @@ pub struct WaitItem {
     pub comment: String,
 }
 
+impl WaitItem {
+    fn from_item(it: &Item) -> Self {
+        Self {
+            id: it.id.clone(),
+            kind: it.kind.clone(),
+            status: it.status.as_str().to_owned(),
+            path: path_of(&it.url),
+            comment: one_line(&it.comment, 500),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WaitReply {
     pub id: String,
@@ -284,19 +280,6 @@ struct OpBody {
     commit: String,
     #[serde(default)]
     agent: String,
-}
-
-fn question_for(it: &Item, reply: &str) -> String {
-    let mut q = String::new();
-    for m in &it.thread {
-        if m.author == "agent" && m.kind == "question" {
-            q = m.body.clone();
-        }
-        if m.author == "reviewer" && m.body == reply {
-            return q;
-        }
-    }
-    q
 }
 
 fn norm_url(raw: &str) -> String {
@@ -510,7 +493,7 @@ async fn dispatch_inner(srv: Arc<Server>, req: Request<Body>) -> Response {
             Ok(b) => b.to_vec(),
             Err(_) => return json_error(StatusCode::BAD_REQUEST, "body too large"),
         };
-        return mcp::handle(srv, site_ref, method, headers, body).await;
+        return mcp::handle(srv, site_ref, method, body).await;
     }
 
     if rest == "items" || rest == "items/" {
@@ -528,16 +511,7 @@ async fn dispatch_inner(srv: Arc<Server>, req: Request<Body>) -> Response {
     }
 
     if let Some(item_rest) = rest.strip_prefix("items/") {
-        return handle_items(
-            srv,
-            site_ref,
-            method,
-            headers,
-            item_rest,
-            &qpairs,
-            req.into_body(),
-        )
-        .await;
+        return handle_items(srv, site_ref, method, item_rest, &qpairs, req.into_body()).await;
     }
 
     json_error(
@@ -550,7 +524,6 @@ async fn handle_items(
     srv: Arc<Server>,
     site: Option<&str>,
     method: Method,
-    _headers: HeaderMap,
     rest: &str,
     qpairs: &[(String, String)],
     body: Body,
@@ -587,7 +560,7 @@ async fn handle_items(
                 Ok(it) if it.status.is_visible() && site.is_none_or(|s| it.site == s) => it,
                 _ => return (StatusCode::NOT_FOUND, "404 page not found\n").into_response(),
             };
-            let role = file.trim_end_matches(".png");
+            let role = file.strip_suffix(".png").unwrap_or(file);
             let p = match srv.image_path(&it, role) {
                 Ok(p) => p,
                 Err(_) => return (StatusCode::NOT_FOUND, "404 page not found\n").into_response(),
@@ -668,6 +641,7 @@ mod tests {
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfake";
 
     async fn spawn_test() -> (String, Arc<Server>, Arc<Session>, tempfile::TempDir) {
+        crate::install_tls_provider();
         let dir = tempfile::tempdir().unwrap();
         let st = Arc::new(Store::open(dir.path()).unwrap());
         let sess = Arc::new(Session::new(st, new_secret()));

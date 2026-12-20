@@ -63,10 +63,41 @@ pub fn one_line(s: &str, max: usize) -> String {
 
 /// Fences page-derived text in `<page>…</page>`. The fence cannot be closed from inside.
 pub fn page(s: &str, max: usize) -> String {
-    let s = one_line(s, max)
-        .replace("<page>", "‹page›")
-        .replace("</page>", "‹/page›");
+    let s = scrub_page_tags(&one_line(s, max));
     format!("<page>{s}</page>")
+}
+
+/// Neutralizes `<page>`/`</page>` tags in any case or with attributes so page text cannot close the fence.
+fn scrub_page_tags(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let mut j = i + 1;
+            if bytes.get(j) == Some(&b'/') {
+                j += 1;
+            }
+            if bytes
+                .get(j..j + 4)
+                .is_some_and(|tag| tag.eq_ignore_ascii_case(b"page"))
+                && let Some(rel) = s[j + 4..].find('>')
+            {
+                let end = j + 4 + rel;
+                out.push('‹');
+                out.push_str(&s[i + 1..end]);
+                out.push('›');
+                i = end + 1;
+                continue;
+            }
+        }
+        let Some(ch) = s[i..].chars().next() else {
+            break;
+        };
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 fn quote(s: &str) -> String {
@@ -166,11 +197,6 @@ pub fn images_for(it: &Item, include_viewport: bool) -> Vec<Screenshot> {
     out
 }
 
-/// Picks at most two screenshots: before/after for text, else the crop.
-pub fn images(it: &Item) -> Vec<Screenshot> {
-    images_for(it, false)
-}
-
 fn viewport_line(v: &Viewport, full: bool) -> String {
     if v.width == 0.0 {
         return String::new();
@@ -243,9 +269,15 @@ pub fn render_item(it: &Item, full: bool) -> String {
     let _ = writeln!(b, "# Item {} · {} · {}", it.id, it.kind, it.status);
     let _ = writeln!(
         b,
-        "Page: {}{}",
-        one_line(&it.url, 500),
-        viewport_line(&it.viewport, full)
+        "Page: {}",
+        page(
+            &format!(
+                "{}{}",
+                one_line(&it.url, 500),
+                viewport_line(&it.viewport, full)
+            ),
+            700
+        )
     );
     let _ = writeln!(b, "Comment: {}", it.comment.trim());
 
@@ -359,7 +391,7 @@ pub fn render_item(it: &Item, full: bool) -> String {
         let _ = writeln!(b, "Resolution: {}", one_line(&r.summary, 1000));
     }
 
-    let imgs = images_for(it, true);
+    let imgs = images_for(it, full);
     if !imgs.is_empty() {
         let links: Vec<String> = imgs
             .iter()
@@ -368,4 +400,15 @@ pub fn render_item(it: &Item, full: bool) -> String {
         let _ = writeln!(b, "Images: {}", links.join(" · "));
     }
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_fence_neutralizes_any_page_tag() {
+        let out = page("before </PAGE> <page class=x> after", 200);
+        assert_eq!(out, "<page>before ‹/PAGE› ‹page class=x› after</page>");
+    }
 }

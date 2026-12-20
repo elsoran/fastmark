@@ -73,6 +73,7 @@ fn extension_ids() -> Vec<String> {
 }
 
 pub async fn main_async(args: Vec<String>) -> i32 {
+    crate::install_tls_provider();
     if let Some(first) = args.first()
         && first.starts_with("chrome-extension://")
     {
@@ -125,11 +126,6 @@ async fn run_host(origin: String) -> i32 {
         .map(|id| install::origin(&id))
         .collect();
     let home = home_dir();
-    let extension_dir = env::var("FASTMARK_EXTENSION_DIR")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| install::extension_dir(&home));
     let mut cfg = Config {
         home: home.clone(),
         tunnel_stub_bin: None,
@@ -137,7 +133,6 @@ async fn run_host(origin: String) -> i32 {
         origin,
         version: crate::VERSION.to_owned(),
         self_path: Some(self_exe()),
-        extension_dir: Some(extension_dir),
         ..Default::default()
     };
 
@@ -240,6 +235,14 @@ struct StatusReply {
     pid: u32,
 }
 
+fn print_no_session(json_mode: bool) {
+    if json_mode {
+        println!("{{\"active\":false}}");
+    } else {
+        println!("No review session is running. Open the Fastmark extension to start one.");
+    }
+}
+
 async fn status(args: &[String]) -> i32 {
     let mut json_mode = false;
     for a in args {
@@ -252,31 +255,23 @@ async fn status(args: &[String]) -> i32 {
         }
     }
     let Ok(resp) = control(reqwest::Method::GET, "/status").await else {
-        if json_mode {
-            println!("{{\"active\":false}}");
-        } else {
-            println!("No review session is running. Open the Fastmark extension to start one.");
-        }
+        print_no_session(json_mode);
         return 1;
     };
     if !resp.status().is_success() {
-        if json_mode {
-            println!("{{\"active\":false}}");
-        } else {
-            println!("No review session is running. Open the Fastmark extension to start one.");
-        }
+        print_no_session(json_mode);
         return 1;
     }
     if json_mode {
         let Ok(raw) = resp.text().await else {
-            println!("{{\"active\":false}}");
+            print_no_session(true);
             return 1;
         };
         println!("{raw}");
         return 0;
     }
     let Ok(st) = resp.json::<StatusReply>().await else {
-        println!("No review session is running. Open the Fastmark extension to start one.");
+        print_no_session(false);
         return 1;
     };
     if st.state.started {
@@ -308,8 +303,15 @@ async fn status(args: &[String]) -> i32 {
     0
 }
 
+async fn quit_running() -> bool {
+    matches!(
+        control(reqwest::Method::POST, "/quit").await,
+        Ok(resp) if resp.status().is_success()
+    )
+}
+
 async fn quit() -> i32 {
-    if control(reqwest::Method::POST, "/quit").await.is_err() {
+    if !quit_running().await {
         println!("No review session is running.");
         return 0;
     }
@@ -394,7 +396,10 @@ async fn doctor() -> i32 {
         },
     );
 
-    if control(reqwest::Method::GET, "/status").await.is_ok() {
+    if matches!(
+        control(reqwest::Method::GET, "/status").await,
+        Ok(resp) if resp.status().is_success()
+    ) {
         print_check(true, "session", "running (see fastmark status)");
     } else {
         print_check(true, "session", "none running");
@@ -495,7 +500,7 @@ async fn uninstall_cmd(args: &[String]) -> i32 {
             return 1;
         }
     }
-    if control(reqwest::Method::POST, "/quit").await.is_ok() {
+    if quit_running().await {
         tokio::time::sleep(Duration::from_millis(1000)).await;
     }
     let bin = self_exe();
@@ -503,7 +508,7 @@ async fn uninstall_cmd(args: &[String]) -> i32 {
     for err in install::uninstall_all(&Env::default_env(), bin_dir) {
         eprintln!("warning: {err}");
     }
-    if let Err(e) = remove_all(&home, &bin) {
+    if let Err(e) = remove_all(&home) {
         eprintln!("warning: {e}");
     }
     println!(
@@ -580,7 +585,7 @@ async fn update_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    if control(reqwest::Method::POST, "/quit").await.is_ok() {
+    if quit_running().await {
         tokio::time::sleep(Duration::from_millis(1000)).await;
     }
     let moved = move_aside_self(&bin);
@@ -648,7 +653,7 @@ fn spawn_detached_update(bin: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn remove_all(home: &Path, _bin: &Path) -> io::Result<()> {
+fn remove_all(home: &Path) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
     use std::process::Stdio;
     let home = fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
@@ -681,7 +686,7 @@ fn remove_all(home: &Path, _bin: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn remove_all(home: &Path, _bin: &Path) -> io::Result<()> {
+fn remove_all(home: &Path) -> io::Result<()> {
     match fs::remove_dir_all(home) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),

@@ -79,6 +79,6 @@ else
 fi
 trap 'if [ -n "$WATCH_PID" ]; then kill "$WATCH_PID" 2>/dev/null || true; fi' EXIT
 
-FASTMARK_HOME="$HOME_DIR" FASTMARK_EXTENSION_DIR="$EXT_DIR" FASTMARK_TUNNEL_STUB_BIN="$STUB" FASTMARK_TUNNEL_STUB=1 \
+FASTMARK_HOME="$HOME_DIR" FASTMARK_TUNNEL_STUB_BIN="$STUB" FASTMARK_TUNNEL_STUB=1 \
   "$CHROME" "--user-data-dir=$UDD" "--disable-extensions-except=$EXT_DIR" "--load-extension=$EXT_DIR" \
   "--window-size=1360,900" "file://$REPO/e2e/fixtures/site/index.html"

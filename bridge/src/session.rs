@@ -69,6 +69,8 @@ pub struct Event {
     pub kind: &'static str, // "item" or "reply"
     pub item: String,
     pub body: String,
+    /// For replies: the question this reply answered, if any.
+    pub question: String,
 }
 
 #[derive(Debug)]
@@ -232,7 +234,7 @@ impl Session {
         elapsed >= limit
     }
 
-    fn publish(&self, kind: &'static str, id: &str, body: &str) {
+    fn publish(&self, kind: &'static str, id: &str, body: &str, question: &str) {
         let seq = {
             let mut inner = self.inner.lock().unwrap();
             inner.seq += 1;
@@ -242,6 +244,7 @@ impl Session {
                 kind,
                 item: id.to_owned(),
                 body: body.to_owned(),
+                question: question.to_owned(),
             });
             seq
         };
@@ -308,11 +311,6 @@ impl Session {
             .collect()
     }
 
-    /// Records that the agent read the index, advancing the cursor to now.
-    pub fn mark_index_read(&self) {
-        self.mark_index_read_site(None);
-    }
-
     /// Records that the agent read the index for an optional site scope.
     pub fn mark_index_read_site(&self, site: Option<&str>) {
         let cb = {
@@ -337,10 +335,6 @@ impl Session {
         if let Some(cb) = cb {
             cb();
         }
-    }
-
-    pub fn connected(&self) -> bool {
-        self.inner.lock().unwrap().connected
     }
 
     /// Waits for events past `since` (or the session cursor when `since < 0`)
@@ -451,7 +445,7 @@ impl Session {
                 Ok(())
             }) {
                 Ok(it) => {
-                    self.publish("item", id, "");
+                    self.publish("item", id, "", "");
                     out.push(it);
                 }
                 Err(SessionError::Closed) => continue,
@@ -469,7 +463,7 @@ impl Session {
         }
         let changed = prev.is_none_or(|p| p.status != saved.status);
         if changed && matches!(saved.status, Status::Sent | Status::Reopened) {
-            self.publish("item", &saved.id, "");
+            self.publish("item", &saved.id, "", "");
         }
         Ok(saved)
     }
@@ -505,7 +499,15 @@ impl Session {
             }
             Ok(())
         })?;
-        self.publish("reply", id, &body);
+        let question = it
+            .thread
+            .iter()
+            .rev()
+            .skip(1)
+            .find(|m| m.author == "agent" && m.kind == "question")
+            .map(|m| m.body.clone())
+            .unwrap_or_default();
+        self.publish("reply", id, &body, &question);
         Ok(it)
     }
 

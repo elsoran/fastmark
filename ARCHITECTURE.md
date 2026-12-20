@@ -15,7 +15,7 @@ each item's thread and resolve items with a summary that shows on the page.
   modes, overlay UI (Preact, closed shadow root), screenshots, error capture,
   and the review panel (native docked Side Panel or popout window: threads,
   session controls).
-- **Bridge** (`fastmark`, one static pure-Rust binary ~4.2 MB, zero C deps, no
+- **Bridge** (`fastmark`, one static pure-Rust binary ~3.2 MB, zero C deps, no
   runtime, no database): the native messaging host the extension starts. It
   persists items as atomic JSON files with an in-memory `BTreeMap` index, serves
   the agent API (plain HTTP and MCP) on `127.0.0.1`, and publishes it through
@@ -62,18 +62,21 @@ actions, issue-tracker export, a shared team server, or a standalone website.
   binary), then runs that release's install script. On Windows the running
   `fastmark.exe` is renamed to `.old` first and removed on a later start.
 - **Local change detection and Restart Fastmark.** Each extension build writes
-  `<extension dir>/build.json` with a unique build ID (also compiled into the
-  background worker) and sends it as `hello.buildId`. The bridge compares the
-  on-disk build ID and its own executable metadata (`len` + `mtime`) against the
-  loaded values every 2 seconds, setting `extensionUpdate` / `bridgeUpdate` in
-  `session.state` when changed. Chrome Web Store builds also listen for
-  `chrome.runtime.onUpdateAvailable` (exposed as `Snapshot.extensionUpdate`).
+  `build.json` next to its compiled files with a unique build ID (also compiled
+  into the background worker). Unpacked (`development`) extensions poll their
+  own `build.json` every 2 seconds; when the on-disk ID differs from the loaded
+  code, they expose `Snapshot.extensionFilesUpdate`, which shows the update
+  banner regardless of where the extension directory lives. Store/CRX builds
+  are managed by Chrome and instead rely on `chrome.runtime.onUpdateAvailable`
+  (exposed as `Snapshot.extensionUpdate`). The bridge only watches its own
+  executable metadata (`len` + `mtime`) and sets `bridgeUpdate` in
+  `session.state` when changed.
   The Side Panel's update banner offers **Restart Fastmark**, which calls
   `chrome.runtime.reload()`; the old native port closes, the bridge exits, and
   the reloaded extension connects to the new bridge build on the next session.
   Restarting ends the active session; unresolved items persist in the store.
-  `scripts/dev.*` sets `FASTMARK_EXTENSION_DIR` to the watched `extension/dist`
-  directory so local rebuilds are detected automatically.
+  `scripts/dev.*` runs the watched `extension/dist-dev` build, so local rebuilds
+  are detected automatically.
 - **Prereleases.** Tags like `v1.0.0-rc.1` are published as GitHub prereleases.
   `fastmark update --prerelease` follows them until `--stable` (stored in
   `update-channel`); a running prerelease follows them by default.
@@ -197,7 +200,8 @@ a per-session address would mean editing config every time. Any agent with
 target's rect, document and scroll size, computed styles, trimmed outerHTML and
 all six ancestors (lean shows two). `crop.png` is the default image (before and
 after for text edits); `viewport.png`, a password-redacted full-viewport shot,
-is also linked and is attached to MCP `get_feedback` only with `full`. Captures
+is linked only with `full` and is attached to MCP `get_feedback` only with
+`full`. Captures
 hide only Fastmark overlay elements overlapping the crop rect, so the rest of
 the UI (toolbar, pins, editor) stays visible and does not flash after saving a
 mark. Long
@@ -222,7 +226,7 @@ match the index's two instruction lines, and `ask` follows the live setting per
 request.
 
 **Local discovery (`fastmark status --json`).** The loopback control endpoint
-(`GET /status`, authenticated via the per-session bearer token in `run/runtime.json`)
+(`GET /status`, authenticated via the per-session bearer token in `run/session.json`)
 exposes `active`, `localBaseUrl`, `localLink`, `allowQuestions`, and a `sites`
 list (`origin`, `localLink`, `link`, `openItems`, `agentConnected`). Local agent
 plugins (such as `plugins/opencode/`) call `fastmark status --json` to attach to

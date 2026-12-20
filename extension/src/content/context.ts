@@ -161,11 +161,16 @@ export function roleOf(el: Element): string {
   return IMPLICIT_ROLES[tag] ?? "";
 }
 
+function scrubPasswordValue(el: Element): void {
+  if (el instanceof HTMLInputElement && el.type === "password") el.removeAttribute("value");
+}
+
 function trimmedOuterHTML(el: Element): string {
   const clone = el.cloneNode(true);
   if (!(clone instanceof Element)) return "";
   clone.querySelectorAll("script, style, noscript, template, [hidden], [aria-hidden=true]").forEach((n) => n.remove());
-  clone.querySelectorAll("input[type=password]").forEach((n) => n.setAttribute("value", ""));
+  scrubPasswordValue(clone);
+  clone.querySelectorAll("input").forEach(scrubPasswordValue);
   let html = clone.outerHTML.replace(/\s+/g, " ");
   if (html.length > 2048) html = html.slice(0, 2047) + "…";
   return html;

@@ -92,15 +92,39 @@ export function cropRect(target: DOMRect | Rect | null, point: { x: number; y: n
   return { x, y, width: Math.max(1, Math.min(vw, r.x + r.width) - x), height: Math.max(1, Math.min(vh, r.y + r.height) - y) };
 }
 
-/** Regions to pixelate: visible password inputs. */
+/** Regions to pixelate: visible password inputs, including open shadow roots and same-origin iframes. */
 export function redactions(): Rect[] {
   const out: Rect[] = [];
-  for (const el of document.querySelectorAll("input[type=password]")) {
-    const r = el.getBoundingClientRect();
-    if (r.width && r.height && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth) {
-      out.push({ x: r.left - 2, y: r.top - 2, width: r.width + 4, height: r.height + 4 });
+  const visit = (root: ParentNode, dx: number, dy: number): void => {
+    for (const el of root.querySelectorAll("*")) {
+      if (el instanceof HTMLInputElement && el.type === "password") {
+        const r = el.getBoundingClientRect();
+        const left = r.left + dx;
+        const top = r.top + dy;
+        if (r.width && r.height && top + r.height > 0 && left + r.width > 0 && top < innerHeight && left < innerWidth) {
+          out.push({ x: left - 2, y: top - 2, width: r.width + 4, height: r.height + 4 });
+        }
+      } else if (el instanceof HTMLIFrameElement) {
+        let doc: Document | null = null;
+        try {
+          doc = el.contentDocument;
+        } catch {
+          doc = null;
+        }
+        if (doc) {
+          const fr = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          visit(
+            doc,
+            dx + fr.left + el.clientLeft + (parseFloat(cs.paddingLeft) || 0),
+            dy + fr.top + el.clientTop + (parseFloat(cs.paddingTop) || 0),
+          );
+        }
+      }
+      if (el.shadowRoot) visit(el.shadowRoot, dx, dy);
     }
-  }
+  };
+  visit(document, 0, 0);
   return out;
 }
 

@@ -363,13 +363,22 @@ export class FastmarkClient {
  */
 export function extractImagePaths(markdown: string, detail: "lean" | "full"): string[] {
   const found = new Set<string>();
-  const re = /!\[[^\]]*\]\(((?:items|blobs)\/[^)\s]+\.png)\)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(markdown)) !== null) {
-    const raw = m[1];
-    if (!raw || raw.includes("..")) continue;
-    if (detail === "lean" && raw.endsWith("viewport.png")) continue;
+  const add = (raw: string | undefined): void => {
+    if (!raw || raw.includes("..")) return;
+    const valid =
+      /^items\/[A-Za-z0-9_-]+\/(?:crop|before|after|viewport)\.png$/.test(raw) ||
+      /^blobs\/[A-Za-z0-9_-]+\.png$/.test(raw);
+    if (!valid) return;
+    if (detail === "lean" && raw.endsWith("/viewport.png")) return;
     found.add(raw);
+  };
+  // Markdown image syntax, and the plain `Images: items/<id>/<role>.png · …` line the bridge emits.
+  for (const re of [
+    /!\[[^\]]*\]\(((?:items|blobs)\/[^)\s]+\.png)\)/g,
+    /(?:^|[\s·:])((?:items|blobs)\/[A-Za-z0-9_./-]+\.png)(?=$|[\s·])/gm,
+  ]) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(markdown)) !== null) add(m[1]);
   }
   return [...found];
 }

@@ -2,7 +2,7 @@
 // for Path A: on-page 4-tool pill, unified editor, native Side Panel (with
 // pending/copy-link/connected pill, Option C threads, interactive Menu), and
 // full-window first-install onboarding.
-import { render } from "preact";
+import { Fragment, render } from "preact";
 import { useState } from "preact/hooks";
 import { themeCSS } from "../src/ui/theme.css";
 import { pageCSS } from "../src/ui/page.css";
@@ -135,12 +135,12 @@ function MenuBody({ view, go, dark, setDark }: { view: MenuView; go: (v: MenuVie
       <section class="card page">
         <dl class="shortcuts small">
           {HELP.map(([k, v]) => (
-            <>
+            <Fragment key={k}>
               <dt>
                 <kbd>{k}</kbd>
               </dt>
               <dd>{v}</dd>
-            </>
+            </Fragment>
           ))}
         </dl>
       </section>
@@ -536,7 +536,7 @@ function Showcase() {
                     <div class="onboard-head">
                       <BrandMark size={28} />
                       <h1>Install the Fastmark app</h1>
-                      <p>Fastmark pairs this extension with a tiny local Rust bridge (~4.2 MB) to hand structured feedback to your coding agent.</p>
+                      <p>Fastmark pairs this extension with a tiny local Rust bridge (~3.2 MB) to hand structured feedback to your coding agent.</p>
                     </div>
                     <div class="onboard-steps">
                       <div class="onboard-step">

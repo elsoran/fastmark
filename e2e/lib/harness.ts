@@ -214,7 +214,6 @@ export interface SessionInfo {
   agentConnected: boolean;
   ended: boolean;
   reason?: string;
-  extensionUpdate?: boolean;
   bridgeUpdate?: boolean;
   sites?: Record<string, { link: string; prompt: string; agentConnected: boolean }>;
 }

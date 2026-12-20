@@ -70,6 +70,12 @@ describe("elementContext", () => {
     document.body.innerHTML = `<label for="s">Subject</label><input id="s">`;
     expect(accessibleName(document.querySelector("input")!)).toBe("Subject");
   });
+
+  it("strips password field values from captured HTML", () => {
+    document.body.innerHTML = `<form><input type="password" value="hunter2"></form><input id="pw" type="password" value="secret">`;
+    expect(elementContext(document.querySelector("form")!).outerHTML).not.toContain("hunter2");
+    expect(elementContext(document.getElementById("pw")!).outerHTML).not.toContain("secret");
+  });
 });
 
 describe("usefulTarget", () => {

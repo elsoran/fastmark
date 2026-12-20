@@ -6,6 +6,22 @@ const at = (el: Element, left: number, top: number, width: number, height: numbe
   el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} });
 };
 
+describe("password redaction", () => {
+  it("finds password fields inside open shadow roots", async () => {
+    const { redactions } = await import("../src/content/evidence");
+    document.body.innerHTML = "";
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = host.attachShadow({ mode: "open" });
+    const input = document.createElement("input");
+    input.type = "password";
+    root.append(input);
+    at(input, 100, 120, 30, 20);
+    expect(redactions()).toContainEqual({ x: 98, y: 118, width: 34, height: 24 });
+    host.remove();
+  });
+});
+
 describe("screenshot geometry", () => {
   it("pads targets by 24px and clamps to the viewport", () => {
     expect(cropRect({ x: 100, y: 100, width: 50, height: 20 }, null, 1000, 800)).toEqual({ x: 76, y: 76, width: 98, height: 68 });

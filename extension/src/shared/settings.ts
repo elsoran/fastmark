@@ -10,7 +10,7 @@ export type PanelMode = "sidebar" | "popout";
 export interface SiteSettings {
   alwaysOn?: boolean;
   screenshots?: boolean; // default on
-  errorCapture?: boolean; // default: on for localhost, ask for other sites
+  errorCapture?: boolean; // default on for armed tabs; opt out per site
   passKeysInMouse?: boolean;
 }
 
@@ -93,6 +93,7 @@ function isKeyMap(value: unknown): value is Record<string, string> {
 /** Validate settings loaded from storage, keeping valid fields and filling the rest with defaults. */
 export function parseSettings(raw: unknown): Settings {
   const s = isRecord(raw) ? raw : {};
+  const tunnelMode = parseTunnelMode(s.tunnelMode);
   return withDefaults({
     ...(isFiniteNumber(s.idleMinutes) ? { idleMinutes: s.idleMinutes } : {}),
     ...(isBoolean(s.allowQuestions) ? { allowQuestions: s.allowQuestions } : {}),
@@ -100,7 +101,7 @@ export function parseSettings(raw: unknown): Settings {
     ...(isOneOf(s.sendMode, SEND_MODES) ? { sendMode: s.sendMode } : {}),
     ...(isBoolean(s.copyPromptOnStart) ? { copyPromptOnStart: s.copyPromptOnStart } : {}),
     ...(isBoolean(s.localOnly) ? { localOnly: s.localOnly } : {}),
-    ...(parseTunnelMode(s.tunnelMode) ? { tunnelMode: parseTunnelMode(s.tunnelMode) } : {}),
+    ...(tunnelMode ? { tunnelMode } : {}),
     ...(isString(s.tunnelCommand) ? { tunnelCommand: s.tunnelCommand } : {}),
     ...(isString(s.tunnelUrl) ? { tunnelUrl: s.tunnelUrl } : {}),
     ...(isBoolean(s.screenshots) ? { screenshots: s.screenshots } : {}),

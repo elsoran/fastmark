@@ -218,7 +218,6 @@ export function isSessionState(value: unknown): value is SessionState {
     isBoolean(value.ended) &&
     isOptional(value.reason, isString) &&
     isOptional(value.update, isSessionUpdate) &&
-    isOptional(value.extensionUpdate, isBoolean) &&
     isOptional(value.bridgeUpdate, isBoolean) &&
     isOptional(value.sites, (v): v is Record<string, SiteSession> => isRecordOf(v, isSiteSession))
   );

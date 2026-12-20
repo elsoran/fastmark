@@ -85,22 +85,23 @@ test("detects on-disk extension and bridge changes and offers Restart Fastmark",
   const page = await openSite(env);
   await arm(env, page);
   await expect.poll(async () => (await session(env))?.tunnel).toBe("up");
-
-  const extDir = path.join(env.home, "extension");
-  fs.mkdirSync(extDir, { recursive: true });
-  fs.writeFileSync(path.join(extDir, "build.json"), JSON.stringify({ id: "new-disk-build" }));
-  await expect.poll(async () => (await session(env))?.extensionUpdate, { timeout: 10_000 }).toBe(true);
-
   const panel = await openPanel(env, page);
-  await expect(panel.getByTestId("update-banner")).toBeVisible();
-  await expect(panel.getByTestId("restart-fastmark")).toBeVisible();
-  await expect(panel.getByTestId("update-banner")).toContainText("Extension files were updated on disk");
 
-  const bridge = buildAll().bridge;
-  const future = new Date(Date.now() + 5000);
-  fs.utimesSync(bridge, future, future);
-  await expect.poll(async () => (await session(env))?.bridgeUpdate, { timeout: 10_000 }).toBe(true);
-  await expect(panel.getByTestId("update-banner")).toContainText("bridge was updated on disk");
+  const buildJson = path.join(buildAll().ext, "build.json");
+  const originalBuild = fs.readFileSync(buildJson, "utf8");
+  try {
+    fs.writeFileSync(buildJson, JSON.stringify({ id: "new-disk-build" }));
+    await expect(panel.getByTestId("update-banner")).toContainText("Extension files were updated on disk", { timeout: 10_000 });
+    await expect(panel.getByTestId("restart-fastmark")).toBeVisible();
+
+    const bridge = buildAll().bridge;
+    const future = new Date(Date.now() + 5000);
+    fs.utimesSync(bridge, future, future);
+    await expect.poll(async () => (await session(env))?.bridgeUpdate, { timeout: 10_000 }).toBe(true);
+    await expect(panel.getByTestId("update-banner")).toContainText("bridge was updated on disk");
+  } finally {
+    fs.writeFileSync(buildJson, originalBuild);
+  }
 });
 
 test("bridge opens the tunnel first, then Start session creates the site link and copies the prompt", async () => {

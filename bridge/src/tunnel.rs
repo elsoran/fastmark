@@ -9,7 +9,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -128,11 +128,9 @@ impl Manager {
     }
 
     pub fn with_kind(mut self, kind: TunnelKind) -> Self {
-        self.matcher = match &kind {
-            TunnelKind::OpenTunnel => Arc::new(find_custom_url),
-            TunnelKind::Custom { .. } => Arc::new(find_custom_url),
-            TunnelKind::Stub => Arc::new(find_stub_url),
-        };
+        if matches!(kind, TunnelKind::Stub) {
+            self.matcher = Arc::new(find_stub_url);
+        }
         self.kind = kind;
         self
     }
@@ -347,7 +345,6 @@ impl Manager {
         let mut mon = Monitor {
             generation: 0,
             attached: false,
-            up: false,
             probe_task: None,
             probe_tx,
         };
@@ -390,7 +387,6 @@ impl Manager {
                     if generation == mon.generation && mon.attached {
                         match result {
                             Ok(()) => {
-                                mon.up = true;
                                 self.set(TunnelState {
                                     url: url.clone(),
                                     up: true,
@@ -427,7 +423,6 @@ impl Manager {
                 }
                 mon.abort_probe();
                 mon.attached = true;
-                mon.up = false;
                 let generation = mon.generation;
                 match probe {
                     Some(probe) => {
@@ -621,8 +616,7 @@ impl Manager {
             format!("tunnel exited before printing a URL: {status:?}")
         };
 
-        let deadline = tokio::time::sleep(self.start_timeout);
-        tokio::pin!(deadline);
+        let deadline = tokio::time::Instant::now() + self.start_timeout;
 
         let url = if let Some(u) = fixed_url {
             u
@@ -638,15 +632,13 @@ impl Manager {
                 status = child.wait() => {
                     return Some(format_exit(status));
                 }
-                _ = &mut deadline => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
+                _ = tokio::time::sleep_until(deadline) => {
+                    stop_child(&mut child).await;
                     return Some(format!("tunnel printed no URL within {:?}", self.start_timeout));
                 }
                 _ = stop.changed() => {
                     if *stop.borrow() {
-                        let _ = child.kill().await;
-                        let _ = child.wait().await;
+                        stop_child(&mut child).await;
                         return None;
                     }
                     return Some("stopped".to_owned());
@@ -655,66 +647,69 @@ impl Manager {
         };
 
         if let Some(probe) = &self.probe {
+            enum ProbeEvent {
+                Ready,
+                Failed(String),
+                Exited(std::io::Result<std::process::ExitStatus>),
+                Deadline,
+                Stopped,
+            }
             loop {
+                if *stop.borrow() {
+                    stop_child(&mut child).await;
+                    return None;
+                }
                 let probe_fut = tokio::time::timeout(Duration::from_secs(5), probe(url.clone()));
-                let probe_res = tokio::select! {
-                    r = probe_fut => r,
-                    status = child.wait() => {
+                let ev = tokio::select! {
+                    r = probe_fut => match r {
+                        Ok(Ok(())) => ProbeEvent::Ready,
+                        Ok(Err(e)) => ProbeEvent::Failed(e),
+                        Err(_) => ProbeEvent::Failed("probe timeout".to_owned()),
+                    },
+                    status = child.wait() => ProbeEvent::Exited(status),
+                    _ = tokio::time::sleep_until(deadline) => ProbeEvent::Deadline,
+                    _ = stop.changed() => ProbeEvent::Stopped,
+                };
+                match ev {
+                    ProbeEvent::Ready => break,
+                    ProbeEvent::Exited(status) => {
                         return Some(format!("tunnel exited: {status:?}"));
                     }
-                    _ = &mut deadline => {
-                        let _ = child.kill().await;
-                        let _ = child.wait().await;
+                    ProbeEvent::Deadline => {
+                        stop_child(&mut child).await;
                         return Some(format!("tunnel {url} not reachable: timed out"));
                     }
-                    _ = stop.changed() => {
+                    ProbeEvent::Stopped => {
                         if *stop.borrow() {
-                            let _ = child.kill().await;
-                            let _ = child.wait().await;
+                            stop_child(&mut child).await;
                             return None;
                         }
                         return Some("stopped".to_owned());
                     }
-                };
-                match probe_res {
-                    Ok(Ok(())) => break,
-                    Ok(Err(e)) => {
-                        tokio::select! {
-                            _ = tokio::time::sleep(Duration::from_millis(750)) => {}
-                            status = child.wait() => {
+                    ProbeEvent::Failed(err) => {
+                        let next = tokio::select! {
+                            _ = tokio::time::sleep(Duration::from_millis(750)) => None,
+                            status = child.wait() => Some(ProbeEvent::Exited(status)),
+                            _ = tokio::time::sleep_until(deadline) => Some(ProbeEvent::Deadline),
+                            _ = stop.changed() => Some(ProbeEvent::Stopped),
+                        };
+                        match next {
+                            None => {}
+                            Some(ProbeEvent::Exited(status)) => {
                                 return Some(format!("tunnel exited: {status:?}"));
                             }
-                            _ = &mut deadline => {
-                                let _ = child.kill().await;
-                                let _ = child.wait().await;
-                                return Some(format!("tunnel {url} not reachable: {e}"));
+                            Some(ProbeEvent::Deadline) => {
+                                stop_child(&mut child).await;
+                                return Some(format!("tunnel {url} not reachable: {err}"));
                             }
-                            _ = stop.changed() => {
+                            Some(ProbeEvent::Stopped) => {
                                 if *stop.borrow() {
-                                    let _ = child.kill().await;
-                                    let _ = child.wait().await;
+                                    stop_child(&mut child).await;
                                     return None;
                                 }
                                 return Some("stopped".to_owned());
                             }
-                        }
-                    }
-                    Err(_) => {
-                        tokio::select! {
-                            _ = tokio::time::sleep(Duration::from_millis(750)) => {}
-                            _ = &mut deadline => {
-                                let _ = child.kill().await;
-                                let _ = child.wait().await;
-                                return Some(format!("tunnel {url} not reachable: probe timeout"));
-                            }
-                            _ = stop.changed() => {
-                                if *stop.borrow() {
-                                    let _ = child.kill().await;
-                                    let _ = child.wait().await;
-                                    return None;
-                                }
-                                return Some("stopped".to_owned());
-                            }
+                            Some(ProbeEvent::Ready | ProbeEvent::Failed(_)) => {}
                         }
                     }
                 }
@@ -731,8 +726,7 @@ impl Manager {
             status = child.wait() => Some(format!("tunnel exited: {status:?}")),
             _ = stop.changed() => {
                 if *stop.borrow() {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
+                    stop_child(&mut child).await;
                     None
                 } else {
                     Some("stopped".to_owned())
@@ -740,6 +734,11 @@ impl Manager {
             }
         }
     }
+}
+
+async fn stop_child(child: &mut tokio::process::Child) {
+    let _ = child.kill().await;
+    let _ = child.wait().await;
 }
 
 enum Setup {
@@ -757,7 +756,6 @@ enum End {
 struct Monitor {
     generation: u64,
     attached: bool,
-    up: bool,
     probe_task: Option<tokio::task::JoinHandle<()>>,
     probe_tx: mpsc::UnboundedSender<(u64, Result<(), String>)>,
 }
@@ -772,7 +770,6 @@ impl Monitor {
 
     fn lose(&mut self) {
         self.attached = false;
-        self.up = false;
         self.abort_probe();
     }
 }
@@ -860,11 +857,15 @@ async fn run_probe(
 /// hostname is persistent (wildcard DNS is already live), so a normal trusted
 /// HTTPS request is enough; the probe header keeps this read from counting as
 /// "Agent connected".
-pub async fn probe_link(base: &str, secret: &str, probe_token: &str) -> Result<(), String> {
-    let client = reqwest::Client::builder()
+static PROBE_CLIENT: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
+    reqwest::Client::builder()
         .timeout(Duration::from_secs(4))
         .build()
-        .map_err(|e| format!("client: {e}"))?;
+        .map_err(|e| format!("client: {e}"))
+});
+
+pub async fn probe_link(base: &str, secret: &str, probe_token: &str) -> Result<(), String> {
+    let client = PROBE_CLIENT.as_ref().map_err(|e| e.clone())?;
     let url = format!("{base}/s/{secret}/");
     let resp = client
         .get(&url)

@@ -1,5 +1,5 @@
 // The overlay UI: toolbar, pins, composer and item cards, inside the shadow root.
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { STATUS_LABEL, recommendedChoiceIndex, samePage, tone, now, type Item, type StrokeTool } from "../shared/item";
 import { ulid } from "../shared/ulid";
@@ -30,7 +30,7 @@ const MODES: { mode: Mode; label: string; key: string; icon: string }[] = [
 export function pagePins(items: Item[], href: string): { item: Item; n: number }[] {
   return items
     .filter((i) => i.status !== "accepted" && samePage(i.url, href))
-    .toSorted((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
+    .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     .map((item, idx) => ({ item, n: idx + 1 }));
 }
 
@@ -56,7 +56,7 @@ function clampBox(x: number, y: number, w: number, h: number): { left: number; t
   return { left, top };
 }
 
-function useTick(store: Store, items: Item[]): number {
+function useTick(items: Item[]): number {
   // Re-render pins on scroll/resize (rAF-throttled) and when anchored elements resize.
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -82,14 +82,14 @@ function useTick(store: Store, items: Item[]): number {
       ro.disconnect();
       cancelAnimationFrame(raf);
     };
-  }, [store, items]);
+  }, [items]);
   return tick;
 }
 
 export function App({ store }: { store: Store }) {
   const s = useStore(store);
   const pins = pagePins(s.items, location.href);
-  useTick(store, s.items);
+  useTick(s.items);
   return (
     <>
       <div class="pins markup">
@@ -103,7 +103,7 @@ export function App({ store }: { store: Store }) {
       {s.mode === "draw" && <DrawLayer store={store} />}
       <TextLayer store={store} />
       {s.draft && <Composer store={store} />}
-      {s.openItem && <ItemCard store={store} id={s.openItem} />}
+      {s.openItem && <ItemCard key={s.openItem} store={store} id={s.openItem} />}
       <Toolbar store={store} />
       {s.help && <Help store={store} />}
       {s.toast && <div class="toast">{s.toast}</div>}
@@ -166,11 +166,10 @@ function Composer({ store }: { store: Store }) {
     const comment = value.trim();
     if (!comment) return;
     // Dismiss the composer immediately (<5ms) so saving feels instant and screenshots stay clean.
-    store.set((st) => ({
+    store.set({
       draft: null,
       ...(d.kind === "pick" ? { pick: { el: null, extra: [] } } : {}),
-      ...(d.kind === "draw" ? { draw: st.draw } : {}),
-    }));
+    });
     void store.track(
       saveDraft(store, d, comment).then((error) => {
         if (error) store.toast(error);
@@ -337,7 +336,7 @@ function ItemCard({ store, id }: { store: Store; id: string }) {
       )}
     </div>
   );
-  const status = item.status === "claimed" ? "Agent working" : STATUS_LABEL[item.status];
+  const status = STATUS_LABEL[item.status];
 
   const doDelete = async () => {
     await rpc({ t: "discard", id: item.id });
@@ -494,10 +493,9 @@ function Toolbar({ store }: { store: Store }) {
 
 export async function sendAll(store: Store): Promise<void> {
   await Promise.allSettled(store.saving);
-  const r = await rpc<{ sent: number; error?: string }>({ t: "send" });
+  const r = await rpc<{ sent: number; error?: string }>({ t: "send", site: location.origin });
   store.toast(r?.error ?? (r?.sent ? `Sent ${r.sent} item${r.sent === 1 ? "" : "s"}` : "No drafts to send"));
 }
-
 
 function Help({ store }: { store: Store }) {
   return (
@@ -505,10 +503,10 @@ function Help({ store }: { store: Store }) {
       <h2>Fastmark keys</h2>
       <dl>
         {HELP.map(([k, v]) => (
-          <>
+          <Fragment key={k}>
             <dt>{k}</dt>
             <dd>{v}</dd>
-          </>
+          </Fragment>
         ))}
       </dl>
     </div>

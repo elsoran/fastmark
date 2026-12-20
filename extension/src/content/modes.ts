@@ -378,7 +378,8 @@ class TextEdits {
     this.mutate(() => {
       for (const a of this.applied.values()) setText(a, !showOriginal);
     });
-    this.watch();
+    if (this.applied.size === 0) this.stop();
+    else this.watch();
   }
 
   private attach(item: Item): boolean {
@@ -429,6 +430,7 @@ class TextEdits {
   stop(): void {
     this.observer?.disconnect();
     this.observer = null;
+    clearTimeout(this.timer);
   }
 }
 
@@ -587,14 +589,18 @@ export function TextLayer({ store }: { store: Store }) {
 function TextEditor({ store, session, close }: { store: Store; session: Session; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const last = useRef(session.full);
 
   const live = (value: string) => {
     const { node, start, original, full } = session;
-    if (node.data !== full && !node.isConnected) return;
-    node.data = full.slice(0, start) + value + full.slice(start + original.length);
+    if (!node.isConnected || (node.data !== full && node.data !== last.current)) return;
+    const next = full.slice(0, start) + value + full.slice(start + original.length);
+    node.data = next;
+    last.current = next;
   };
   const revert = () => {
-    session.node.data = session.full;
+    const { node, full } = session;
+    if (node.isConnected && (node.data === full || node.data === last.current)) node.data = full;
     close();
   };
   const save = async (replacement: string, typed: string) => {

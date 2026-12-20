@@ -71,7 +71,7 @@ $ManifestJson = @{
 if ($LASTEXITCODE -ne 0) { throw "Failed to register native messaging host" }
 
 $SavedEnv = @{}
-foreach ($name in @("FASTMARK_HOME", "FASTMARK_EXTENSION_DIR", "FASTMARK_TUNNEL_STUB_BIN", "FASTMARK_TUNNEL_STUB", "FASTMARK_NO_UPDATE_CHECK")) {
+foreach ($name in @("FASTMARK_HOME", "FASTMARK_TUNNEL_STUB_BIN", "FASTMARK_TUNNEL_STUB", "FASTMARK_NO_UPDATE_CHECK")) {
   $SavedEnv[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
 }
 
@@ -96,7 +96,6 @@ try {
   }
 
   $env:FASTMARK_HOME = $HomeDir
-  $env:FASTMARK_EXTENSION_DIR = $ExtDir
   $env:FASTMARK_TUNNEL_STUB_BIN = $Stub
   $env:FASTMARK_TUNNEL_STUB = "1"
   $env:FASTMARK_NO_UPDATE_CHECK = "1"

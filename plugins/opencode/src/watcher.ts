@@ -104,7 +104,6 @@ export class SessionWatcher {
         );
         backoffMs = this.baseBackoffMs;
         localFailures = 0;
-        this.cursor = res.cursor;
 
         if (signal.aborted || !this.running) break;
 
@@ -112,6 +111,8 @@ export class SessionWatcher {
           const prompt = formatWaitPrompt(res, this.client.origin);
           await this.callbacks.onUpdate(res, prompt);
         }
+        // Advance only after delivery succeeds, so a failed prompt is replayed instead of lost.
+        this.cursor = res.cursor;
       } catch (err: unknown) {
         if (signal.aborted || !this.running) break;
 

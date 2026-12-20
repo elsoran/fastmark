@@ -149,10 +149,10 @@ class Overlay {
     document.addEventListener("focusin", onFocus, true);
     this.cleanups.push(() => mo.disconnect(), () => document.removeEventListener("focusin", onFocus, true));
 
-    const mq = [matchMedia("(prefers-color-scheme: dark)")];
+    const mq = matchMedia("(prefers-color-scheme: dark)");
     const onScheme = () => this.applyTheme();
-    for (const m of mq) m.addEventListener("change", onScheme);
-    this.cleanups.push(() => mq.forEach((m) => m.removeEventListener("change", onScheme)));
+    mq.addEventListener("change", onScheme);
+    this.cleanups.push(() => mq.removeEventListener("change", onScheme));
   }
 
   private applyTheme(): void {

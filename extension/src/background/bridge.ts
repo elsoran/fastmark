@@ -56,6 +56,15 @@ export class Bridge {
     this.ready = this.request("hello", hello, 15000).then((r) => {
       if (r.error) {
         this.setStatus(MISSING.test(r.error) ? "missing" : "error", r.error);
+        if (this.port === port) {
+          this.port = null;
+          this.ready = null;
+          try {
+            port.disconnect();
+          } catch {
+            /* closing */
+          }
+        }
         return false;
       }
       this.setStatus("ready");
@@ -66,18 +75,34 @@ export class Bridge {
 
   /** End the session: closing the port makes the bridge exit on stdin EOF. */
   disconnect(reason = "ended"): void {
+    this.closePort(reason);
+  }
+
+  private closePort(reason: string): void {
     const p = this.port;
     if (!p) return;
     this.port = null;
     this.ready = null;
     p.disconnect();
     this.failPending("disconnected");
-    const prev = this.session;
-    this.session = prev
-      ? { ...prev, ended: true, reason, link: "", prompt: "", tunnel: "off", deadLinks: [...(prev.deadLinks ?? []), ...(prev.link ? [prev.link] : [])] }
-      : null;
-    this.events.onSession(this.session);
+    const ended = this.finishSession(reason);
+    if (ended) this.events.onSession(ended);
     this.setStatus("unknown");
+  }
+
+  private finishSession(reason: string, keepReason = false): SessionState | null {
+    const prev = this.session;
+    if (!prev) return null;
+    this.session = {
+      ...prev,
+      ended: true,
+      reason: keepReason ? (prev.reason ?? reason) : reason,
+      link: "",
+      prompt: "",
+      tunnel: "off",
+      deadLinks: [...(prev.deadLinks ?? []), ...(prev.link ? [prev.link] : [])],
+    };
+    return this.session;
   }
 
   request<K extends keyof Requests>(type: K, payload: Requests[K], timeoutMs = 30000): Promise<Reply> {
@@ -102,19 +127,24 @@ export class Bridge {
 
   private receive(e: Envelope): void {
     if (!e || e.v !== 1) return;
-    if (e.id && this.pending.has(e.id)) {
-      const p = this.pending.get(e.id)!;
-      this.pending.delete(e.id);
-      clearTimeout(p.timer);
-      p.resolve(isReply(e.payload) ? e.payload : {});
-      return;
+    if (e.id) {
+      const pending = this.pending.get(e.id);
+      if (pending) {
+        this.pending.delete(e.id);
+        clearTimeout(pending.timer);
+        pending.resolve(isReply(e.payload) ? e.payload : {});
+        return;
+      }
     }
     switch (e.type) {
       case "session.state":
         if (!isSessionState(e.payload)) return;
         this.session = e.payload;
+        if (this.session.ended) {
+          this.closePort(this.session.reason ?? "ended");
+          return;
+        }
         this.events.onSession(this.session);
-        if (this.session.ended) this.disconnect(this.session.reason);
         break;
       case "item.update":
         if (isItem(e.payload)) this.events.onItem(e.payload);
@@ -135,9 +165,8 @@ export class Bridge {
       this.setStatus("unknown");
     }
     if (this.session && !this.session.ended) {
-      const prev = this.session;
-      this.session = { ...prev, ended: true, reason: prev.reason ?? "app closed", link: "", prompt: "", tunnel: "off", deadLinks: [...(prev.deadLinks ?? []), ...(prev.link ? [prev.link] : [])] };
-      this.events.onSession(this.session);
+      const ended = this.finishSession("app closed", true);
+      if (ended) this.events.onSession(ended);
     }
   }
 

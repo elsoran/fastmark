@@ -33,9 +33,13 @@ export function InstallApp() {
         <button
           class="btn primary"
           onClick={async () => {
-            await navigator.clipboard.writeText(cmd);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1600);
+            try {
+              await navigator.clipboard.writeText(cmd);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1600);
+            } catch {
+              /* clipboard unavailable */
+            }
           }}
         >
           {copied ? "Copied" : "Copy command"}

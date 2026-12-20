@@ -276,6 +276,7 @@ describe("opencode-fastmark helpers", () => {
     const md = [
       "![crop](items/a/crop.png)",
       "![vp](items/a/viewport.png)",
+      "Images: items/a/crop.png · items/a/viewport.png",
       "![evil](https://evil.example/leak.png)",
       "![traversal](items/../secret.png)",
       "[plain link](items/a/other.png)",

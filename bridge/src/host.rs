@@ -47,8 +47,6 @@ pub struct Config {
     pub trigger_update: Option<TriggerUpdateFn>,
     /// On-disk bridge executable, watched for changes while running.
     pub self_path: Option<PathBuf>,
-    /// Unpacked extension directory whose `build.json` is watched for changes.
-    pub extension_dir: Option<PathBuf>,
     pub end_grace: Duration,
 }
 
@@ -65,7 +63,6 @@ impl Default for Config {
             check_update: None,
             trigger_update: None,
             self_path: None,
-            extension_dir: None,
             end_grace: END_GRACE,
         }
     }
@@ -99,8 +96,6 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<Release>,
     #[serde(default, skip_serializing_if = "is_false")]
-    pub extension_update: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
     pub bridge_update: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sites: BTreeMap<String, SiteSession>,
@@ -117,6 +112,7 @@ pub fn prompt(link: &str) -> String {
 pub struct HelloPayload {
     #[serde(default)]
     pub version: String,
+    /// Legacy field from older extensions; local file drift is detected extension-side now.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub build_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -139,39 +135,17 @@ fn file_meta(path: &Path) -> Option<FileMeta> {
     })
 }
 
-fn disk_extension_build(dir: &Path) -> Option<String> {
-    #[derive(Deserialize)]
-    struct BuildInfo {
-        id: String,
-    }
-    let raw = fs::read(dir.join("build.json")).ok()?;
-    serde_json::from_slice::<BuildInfo>(&raw).ok().map(|b| b.id)
-}
-
-fn check_local_updates<W: Write + Send + 'static>(
+fn check_bridge_update<W: Write + Send + 'static>(
     sh: &SharedHost<W>,
-    loaded_build_id: &str,
-    extension_dir: Option<&Path>,
     self_path: Option<&Path>,
     initial_meta: Option<&FileMeta>,
 ) {
-    let extension_update = !loaded_build_id.is_empty()
-        && extension_dir
-            .and_then(disk_extension_build)
-            .is_some_and(|id| !id.is_empty() && id != loaded_build_id);
     let bridge_update = match (self_path, initial_meta) {
         (Some(path), Some(initial)) => file_meta(path).is_some_and(|current| current != *initial),
         _ => false,
     };
-    let (prev_ext, prev_bridge) = {
-        let st = sh.state.lock().unwrap();
-        (st.extension_update, st.bridge_update)
-    };
-    if extension_update != prev_ext || bridge_update != prev_bridge {
-        sh.set_state(|s| {
-            s.extension_update = extension_update;
-            s.bridge_update = bridge_update;
-        });
+    if bridge_update != sh.state.lock().unwrap().bridge_update {
+        sh.set_state(|s| s.bridge_update = bridge_update);
     }
 }
 
@@ -245,6 +219,19 @@ fn tunnel_kind_from(s: &Settings) -> TunnelKind {
 
 fn is_false(v: &bool) -> bool {
     !*v
+}
+
+/// Moves the active root and per-site links into `dead_links` before replacing or clearing them.
+fn retire_links(s: &mut State) {
+    if !s.link.is_empty() {
+        let old = std::mem::take(&mut s.link);
+        s.dead_links.push(old);
+    }
+    for ss in s.sites.values() {
+        if !ss.link.is_empty() {
+            s.dead_links.push(ss.link.clone());
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -360,6 +347,7 @@ where
     R: Read + Send + 'static,
     W: Write + Send + 'static,
 {
+    crate::install_tls_provider();
     check_origin(&cfg.origin, &cfg.allowed_origins)?;
 
     let store = Arc::new(Store::open(&cfg.home).map_err(|e| e.to_string())?);
@@ -384,9 +372,7 @@ where
         .and_then(|raw| serde_json::from_str(raw.get()).ok())
         .unwrap_or_default();
     let extension_version = hello.version.clone();
-    let loaded_build_id = hello.build_id.clone();
     let initial_bridge_meta = cfg.self_path.as_deref().and_then(file_meta);
-    let local_extension_dir = cfg.extension_dir.clone();
     let local_self_path = cfg.self_path.clone();
 
     let writer = Writer::new(output);
@@ -418,10 +404,8 @@ where
         end_tx: end_tx.clone(),
     });
 
-    check_local_updates(
+    check_bridge_update(
         &shared,
-        &loaded_build_id,
-        local_extension_dir.as_deref(),
         local_self_path.as_deref(),
         initial_bridge_meta.as_ref(),
     );
@@ -524,15 +508,7 @@ where
             shared.tunnel_base.lock().unwrap().clear();
             let sites = shared.site_map(&sess);
             shared.set_state(|s| {
-                if !s.link.is_empty() {
-                    let old = std::mem::take(&mut s.link);
-                    s.dead_links.push(old);
-                }
-                for ss in s.sites.values() {
-                    if !ss.link.is_empty() {
-                        s.dead_links.push(ss.link.clone());
-                    }
-                }
+                retire_links(s);
                 s.session_id = session_id.clone();
                 s.prompt.clear();
                 s.local_only = false;
@@ -595,15 +571,7 @@ where
                     "down"
                 };
                 sh.set_state(|s| {
-                    if !s.link.is_empty() {
-                        let old = std::mem::take(&mut s.link);
-                        s.dead_links.push(old);
-                    }
-                    for ss in s.sites.values() {
-                        if !ss.link.is_empty() {
-                            s.dead_links.push(ss.link.clone());
-                        }
-                    }
+                    retire_links(s);
                     s.prompt.clear();
                     s.tunnel = phase.to_owned();
                     s.tunnel_error = ts.err;
@@ -623,6 +591,9 @@ where
         *shared.tunnel_base.lock().unwrap() = local_base.clone();
         let sites = shared.site_map(&sess);
         shared.set_state(|s| {
+            if s.tunnel != "off" || s.link != local_link {
+                retire_links(s);
+            }
             s.session_id = session_id.clone();
             s.tunnel = "off".to_owned();
             s.tunnel_error.clear();
@@ -695,10 +666,8 @@ where
     let reason = loop {
         tokio::select! {
             _ = local_tick.tick() => {
-                check_local_updates(
+                check_bridge_update(
                     &shared,
-                    &loaded_build_id,
-                    local_extension_dir.as_deref(),
                     local_self_path.as_deref(),
                     initial_bridge_meta.as_ref(),
                 );
@@ -749,15 +718,7 @@ where
     if reason != "browser closed" {
         shared.tunnel_base.lock().unwrap().clear();
         shared.set_state(|s| {
-            if !s.link.is_empty() {
-                let old = std::mem::take(&mut s.link);
-                s.dead_links.push(old);
-            }
-            for ss in s.sites.values() {
-                if !ss.link.is_empty() {
-                    s.dead_links.push(ss.link.clone());
-                }
-            }
+            retire_links(s);
             s.sites.clear();
             s.prompt.clear();
             s.ended = true;
@@ -862,8 +823,11 @@ fn handle_message<W: Write + Send + 'static>(
                 Ok(it) => match sess.upsert(it) {
                     Ok(saved) => {
                         if !saved.site.is_empty() {
-                            let has_site = sh.state.lock().unwrap().sites.contains_key(&saved.site);
-                            if !has_site {
+                            let needs_site = {
+                                let st = sh.state.lock().unwrap();
+                                st.started && !st.sites.contains_key(&saved.site)
+                            };
+                            if needs_site {
                                 sh.sync_sites(sess);
                             }
                         }
@@ -1269,6 +1233,7 @@ mod tests {
 
     #[tokio::test]
     async fn control_status_returns_local_discovery_json() {
+        crate::install_tls_provider();
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(dir.path()).unwrap());
         let sess = Arc::new(Session::new(store.clone(), "root-secret".to_owned()));

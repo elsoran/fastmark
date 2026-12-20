@@ -152,7 +152,7 @@ export function pinNumbers(items: Item[], href: string): Map<string, number> {
   const map = new Map<string, number>();
   const onPage = items
     .filter((i) => i.status !== "accepted" && samePage(i.url, href))
-    .toSorted((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+    .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   onPage.forEach((it, idx) => map.set(it.id, idx + 1));
   return map;
 }

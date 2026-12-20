@@ -3,7 +3,7 @@
 
 use crate::agentapi::{MAX_WAIT, Server, op_error};
 use crate::markdown::{images_for, instructions, page};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -15,8 +15,6 @@ use std::time::Duration;
 
 #[derive(Debug, Deserialize)]
 struct RpcRequest {
-    #[allow(dead_code)]
-    jsonrpc: Option<String>,
     #[serde(default)]
     id: Option<Value>,
     method: String,
@@ -69,7 +67,6 @@ pub async fn handle(
     srv: Arc<Server>,
     site: Option<&str>,
     method: Method,
-    _headers: HeaderMap,
     body: Vec<u8>,
 ) -> Response {
     if method == Method::DELETE {
@@ -301,11 +298,12 @@ async fn call_tool(
                 .and_then(Value::as_i64)
                 .filter(|&v| v >= 0)
                 .unwrap_or(-1);
-            let secs = args.get("timeout").and_then(Value::as_i64).unwrap_or(0);
-            let timeout = if secs <= 0 {
-                MAX_WAIT
-            } else {
-                Duration::from_secs(secs as u64).min(MAX_WAIT)
+            let timeout = match args.get("timeout") {
+                None | Some(Value::Null) => MAX_WAIT,
+                Some(v) => match v.as_i64() {
+                    Some(n) if n >= 0 => Duration::from_secs(n as u64).min(MAX_WAIT),
+                    _ => return tool_err_msg("timeout must be seconds"),
+                },
             };
             let res = srv.wait_for(site, timeout, since).await;
             if srv.ended() {

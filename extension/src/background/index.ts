@@ -2,7 +2,7 @@
 // badges, notifications and clipboard. The open native port keeps it alive.
 import { Bridge } from "./bridge";
 import { capture } from "./capture";
-import { isItem, isStringArray } from "../shared/guards";
+import { isItem, isRecord, isStringArray } from "../shared/guards";
 import type { Item } from "../shared/item";
 import type { Broadcast, Request, Snapshot, AppStatus } from "../shared/messages";
 import type { SessionState } from "../shared/protocol";
@@ -37,7 +37,9 @@ const switchingPanels = new Set<number>();
 const autoClosedSidePanels = new Set<number>();
 let appStatus: AppStatus = "unknown";
 let appError: string | undefined;
+let extensionFilesUpdate = false;
 let lastPromptSession = "";
+let lastDeadLinks = 0;
 let lastArmedSite: string | null = null;
 let active = false;
 
@@ -76,6 +78,7 @@ function snapshot(): Snapshot {
     appError,
     session: bridge.session,
     settings,
+    ...(extensionFilesUpdate ? { extensionFilesUpdate: true } : {}),
     ...(storeUpdateVersion ? { extensionUpdate: storeUpdateVersion } : {}),
   };
 }
@@ -90,6 +93,35 @@ function broadcast(msg: Broadcast): void {
 function broadcastState(): void {
   broadcast({ t: "state", snapshot: snapshot() });
 }
+
+/**
+ * For unpacked extensions, Chrome reads files from whatever directory the user loaded.
+ * Comparing the loaded build ID with this extension's own build.json detects on-disk
+ * rebuilds regardless of where that directory lives; store/CRX builds update via Chrome.
+ */
+async function checkExtensionFiles(): Promise<void> {
+  let changed = false;
+  try {
+    const self = await chrome.management.getSelf();
+    if (self.installType === "development") {
+      const resp = await fetch(chrome.runtime.getURL("build.json"), { cache: "no-store" });
+      if (resp.ok) {
+        const info: unknown = await resp.json();
+        const id = isRecord(info) && typeof info.id === "string" ? info.id : "";
+        changed = !!id && id !== BUILD_ID;
+      }
+    }
+  } catch {
+    changed = false;
+  }
+  if (changed !== extensionFilesUpdate) {
+    extensionFilesUpdate = changed;
+    broadcastState();
+  }
+}
+
+void settingsReady.then(checkExtensionFiles);
+setInterval(() => void checkExtensionFiles(), 2000);
 
 function upsertCache(item: Item): void {
   const prev = items.get(item.id);
@@ -107,7 +139,7 @@ function upsertCache(item: Item): void {
 /** Connect the native bridge, which opens the tunnel without starting a review session yet. */
 async function connectBridge(): Promise<boolean> {
   await settingsReady;
-  return bridge.connect({ version: VERSION, buildId: BUILD_ID, settings: bridgeSettings(settings) });
+  return bridge.connect({ version: VERSION, settings: bridgeSettings(settings) });
 }
 
 /** Explicitly start the review session on one site (creates its link and agent prompt). */
@@ -132,21 +164,27 @@ async function ensureSiteLink(site: string): Promise<void> {
 
 function onSession(state: SessionState | null): void {
   broadcastState();
-  if (state?.ended) lastPromptSession = "";
+  if (!state || state.ended) {
+    lastPromptSession = "";
+    lastDeadLinks = 0;
+  }
   if (!state || state.ended || !state.started || !state.link) return;
+  const deadCount = state.deadLinks?.length ?? 0;
   if (state.sessionId !== lastPromptSession) {
     // Wait for the active site's scoped prompt when we know which site was just armed.
     if (lastArmedSite && !state.sites?.[lastArmedSite]?.prompt) return;
     const promptText = (lastArmedSite && state.sites?.[lastArmedSite]?.prompt) || state.prompt;
     lastPromptSession = state.sessionId;
+    lastDeadLinks = deadCount;
     if (settings.copyPromptOnStart) {
       void copyText(promptText).then((ok) => {
         broadcast({ t: "toast", text: ok ? "Agent prompt copied" : "Session ready" });
       });
     }
-  } else if ((state.deadLinks?.length ?? 0) > 0) {
-    // The tunnel came back with a new address.
-    broadcast({ t: "toast", text: "Link changed: copy the new agent prompt" });
+  } else {
+    // A retired link means the tunnel (or this site's link) moved to a new address.
+    if (deadCount > lastDeadLinks) broadcast({ t: "toast", text: "Link changed: copy the new agent prompt" });
+    lastDeadLinks = deadCount;
   }
 }
 
@@ -180,6 +218,14 @@ async function persistArmed(): Promise<void> {
   await chrome.storage.session.set({ armed: [...armed] });
 }
 
+function afterArm(origin: string): void {
+  lastArmedSite = origin;
+  void connectBridge().then(() => {
+    if (bridge.session?.started && !bridge.session.ended) return ensureSiteLink(origin);
+    return undefined;
+  });
+}
+
 async function arm(tab: chrome.tabs.Tab): Promise<void> {
   if (tab.id === undefined) return;
   const origin = originOf(tab.url);
@@ -203,11 +249,7 @@ async function arm(tab: chrome.tabs.Tab): Promise<void> {
     return;
   }
   updateBadge();
-  lastArmedSite = origin;
-  void connectBridge().then(() => {
-    if (bridge.session?.started && !bridge.session.ended) return ensureSiteLink(origin);
-    return undefined;
-  });
+  afterArm(origin);
 }
 
 async function disarm(tabId: number): Promise<void> {
@@ -343,20 +385,31 @@ function scriptIds(origin: string): { content: string; errors: string } {
   return { content: `fm-content-${key}`, errors: `fm-errors-${key}` };
 }
 
-async function setAlwaysOn(origin: string, on: boolean): Promise<boolean> {
+async function unregisterSiteScripts(origin: string): Promise<void> {
+  const ids = scriptIds(origin);
+  await chrome.scripting.unregisterContentScripts({ ids: [ids.content, ids.errors] }).catch(() => {});
+}
+
+async function registerSiteScripts(origin: string): Promise<void> {
   const ids = scriptIds(origin);
   const pattern = `${origin}/*`;
-  await chrome.scripting.unregisterContentScripts({ ids: [ids.content, ids.errors] }).catch(() => {});
+  await unregisterSiteScripts(origin);
+  const scripts: chrome.scripting.RegisteredContentScript[] = [
+    { id: ids.content, matches: [pattern], js: ["content.js"], runAt: "document_idle", persistAcrossSessions: true },
+  ];
+  if (errorCaptureOn(settings, origin)) {
+    scripts.unshift({ id: ids.errors, matches: [pattern], js: ["errors.js"], runAt: "document_start", world: "MAIN", persistAcrossSessions: true });
+  }
+  await chrome.scripting.registerContentScripts(scripts);
+}
+
+async function setAlwaysOn(origin: string, on: boolean): Promise<boolean> {
   if (on) {
-    const granted = await chrome.permissions.contains({ origins: [pattern] });
+    const granted = await chrome.permissions.contains({ origins: [`${origin}/*`] });
     if (!granted) return false;
-    const scripts: chrome.scripting.RegisteredContentScript[] = [
-      { id: ids.content, matches: [pattern], js: ["content.js"], runAt: "document_idle", persistAcrossSessions: true },
-    ];
-    if (errorCaptureOn(settings, origin)) {
-      scripts.unshift({ id: ids.errors, matches: [pattern], js: ["errors.js"], runAt: "document_start", world: "MAIN", persistAcrossSessions: true });
-    }
-    await chrome.scripting.registerContentScripts(scripts);
+    await registerSiteScripts(origin);
+  } else {
+    await unregisterSiteScripts(origin);
   }
   const sites = { ...settings.sites, [origin]: { ...settings.sites[origin], alwaysOn: on } };
   await saveSettings({ sites });
@@ -369,10 +422,19 @@ async function setAlwaysOn(origin: string, on: boolean): Promise<boolean> {
 
 async function saveSettings(patch: Partial<Settings>): Promise<void> {
   await settingsReady;
+  const prev = settings;
   settings = withDefaults({ ...settings, ...patch });
   await chrome.storage.local.set({ settings });
   if (bridge.connected) void bridge.request("settings.sync", bridgeSettings(settings));
   broadcastState();
+  if (patch.sites) {
+    for (const origin of new Set([...Object.keys(prev.sites), ...Object.keys(settings.sites)])) {
+      if (!settings.sites[origin]?.alwaysOn) continue;
+      if (errorCaptureOn(prev, origin) !== errorCaptureOn(settings, origin)) {
+        await registerSiteScripts(origin).catch((e) => console.warn("fastmark: updating site scripts failed", e));
+      }
+    }
+  }
 }
 
 // ---------- items ----------
@@ -562,15 +624,8 @@ async function handle(msg: Request, sender: chrome.runtime.MessageSender): Promi
       if (on && !armed.has(tab.id)) {
         armed.add(tab.id);
         await persistArmed();
-        if (origin) {
-          lastArmedSite = origin;
-          void connectBridge().then(() => {
-            if (bridge.session?.started && !bridge.session.ended) return ensureSiteLink(origin);
-            return undefined;
-          });
-        } else {
-          void connectBridge();
-        }
+        if (origin) afterArm(origin);
+        else void connectBridge();
       }
       return { arm: on };
     }

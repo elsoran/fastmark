@@ -119,7 +119,6 @@ const QUICK_KEYS: [string, string][] = [
   ["P", "Pick DOM element"],
   ["D", "Draw on the page"],
   ["T", "Edit text inline"],
-  ["W", "Viewport width"],
   ["S", "Send drafts"],
   ["M", "Back to Mouse mode"],
   ["?", "All shortcuts"],

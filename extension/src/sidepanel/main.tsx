@@ -1,7 +1,7 @@
 // Fastmark Native Side Panel / popout window: flush header with
 // pending/connected status pill, Option C timeline threads, streamlined menu,
 // and full-window first-install onboarding.
-import { render } from "preact";
+import { Fragment, render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { themeCSS } from "../ui/theme.css";
 import { pageCSS } from "../ui/page.css";
@@ -100,6 +100,14 @@ function originOf(url?: string): string | null {
     return u.protocol === "http:" || u.protocol === "https:" ? u.origin : null;
   } catch {
     return null;
+  }
+}
+
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return "/";
   }
 }
 
@@ -296,7 +304,7 @@ function Panel() {
               {FILTERS.map(([f, label]) => {
                 const needsCount = f === "needs" ? siteItems.filter((i) => i.status === "needs_input").length : 0;
                 return (
-                  <button class="tab" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                  <button key={f} class="tab" role="tab" aria-pressed={filter === f} onClick={() => setFilter(f)}>
                     {label}
                     {needsCount > 0 && <span class="tab-count">{needsCount}</span>}
                   </button>
@@ -351,7 +359,7 @@ function OnboardingScreen() {
       <div class="onboard-head">
         <BrandIcon size={28} />
         <h1>Install the Fastmark app</h1>
-        <p>Fastmark pairs this extension with a tiny local Rust bridge (~4.2 MB) to hand structured feedback to your coding agent.</p>
+        <p>Fastmark pairs this extension with a tiny local Rust bridge (~3.2 MB) to hand structured feedback to your coding agent.</p>
       </div>
 
       <div class="onboard-steps">
@@ -384,9 +392,13 @@ function OnboardingScreen() {
           <button
             class="btn primary"
             onClick={async () => {
-              await navigator.clipboard.writeText(cmd);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1600);
+              try {
+                await navigator.clipboard.writeText(cmd);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1600);
+              } catch {
+                /* clipboard unavailable */
+              }
             }}
           >
             {copied ? "Copied" : "Copy command"}
@@ -541,7 +553,7 @@ function SessionStatusPill({ snap, site }: { snap: Snapshot; site: string | null
         <svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4.5 6.5L8 10l3.5-3.5" />
         </svg>
-        {(se?.update || se?.extensionUpdate || se?.bridgeUpdate || snap.extensionUpdate) && (
+        {(se?.update || snap.extensionFilesUpdate || se?.bridgeUpdate || snap.extensionUpdate) && (
           <span class="badge" aria-label="Update available" />
         )}
       </button>
@@ -670,7 +682,7 @@ function UpdateNotice({ snap }: { snap: Snapshot }) {
   const [updateErr, setUpdateErr] = useState("");
   const se = snap.session;
   const reasons: string[] = [];
-  if (se?.extensionUpdate) reasons.push("Extension files were updated on disk.");
+  if (snap.extensionFilesUpdate) reasons.push("Extension files were updated on disk.");
   if (se?.bridgeUpdate) reasons.push("The Fastmark bridge was updated on disk.");
   if (snap.extensionUpdate) reasons.push(`Fastmark extension ${snap.extensionUpdate} is ready to install.`);
   const restartNeeded = reasons.length > 0;
@@ -724,6 +736,9 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
   const [reopen, setReopen] = useState(false);
   const reply = useRef<HTMLTextAreaElement>(null);
   const note = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (item.status !== "resolved") setReopen(false);
+  }, [item.status]);
   const send = async () => {
     const body = reply.current?.value.trim();
     if (!body) return;
@@ -738,7 +753,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
   const hasThread = item.thread.length > 0;
   const hasRes = !!item.resolution;
   const statusLabel = item.status === "claimed" ? "Working" : STATUS_LABEL[item.status];
-  const loc = `${item.kind} · ${new URL(item.url).pathname}`;
+  const loc = `${item.kind} · ${pathOf(item.url)}`;
 
   const inlineReply = canReply && (
     <div class="tl-reply" onClick={(e) => e.stopPropagation()}>
@@ -749,7 +764,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
         placeholder={item.status === "needs_input" ? "Or type a reply…" : "Note for the agent…"}
         onInput={(e) => autoSize(e.currentTarget)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
             e.preventDefault();
             void send();
           }
@@ -807,7 +822,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
         const isAsk = isAgent && m.kind === "question";
         const recIdx = m.choices ? recommendedChoiceIndex(m.choices) : -1;
         return (
-          <div class="tl-row">
+          <div class="tl-row" key={idx}>
             <div class="tl-gutter">
               <span class={`tl-avatar${isAsk ? " agent-needs" : ""}`}>{isAgent ? "A" : "Y"}</span>
               {!isLast && <span class="tl-stem" />}
@@ -825,7 +840,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
               {m.choices && m.choices.length > 0 && item.status === "needs_input" && (
                 <div class="tl-actions" onClick={(e) => e.stopPropagation()}>
                   {m.choices.map((c, ci) => (
-                    <button class={`btn${ci === recIdx ? " primary" : ""}`} onClick={() => rpc({ t: "reply", id: item.id, body: c })}>
+                    <button key={`${ci}-${c}`} class={`btn${ci === recIdx ? " primary" : ""}`} onClick={() => rpc({ t: "reply", id: item.id, body: c })}>
                       {c}
                     </button>
                   ))}
@@ -861,7 +876,7 @@ function ItemCard({ item, pinNum, tabId }: { item: Item; pinNum?: number; tabId?
                       placeholder="What's still wrong? (optional)"
                       onInput={(e) => autoSize(e.currentTarget)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
+                        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
                           e.preventDefault();
                           void rpc({ t: "reopen", id: item.id, note: note.current?.value });
                         } else if (e.key === "Escape") {
@@ -918,9 +933,13 @@ function SiteSettings({ site, settings, tabId }: { site: string; settings: Setti
                 void chrome.tabs.create({ url: chrome.runtime.getURL(`sidepanel/index.html?tab=${tabId ?? ""}&menu=site`) });
                 return;
               }
-              if (!ok) return;
+              if (!ok) {
+                input.checked = false;
+                return;
+              }
             }
-            await rpc({ t: "alwaysOn", origin: site, on });
+            const res = await rpc<{ ok?: boolean; error?: string }>({ t: "alwaysOn", origin: site, on });
+            if (res?.error || res?.ok === false) input.checked = !on;
           }}
         />
         Always on for this site
@@ -946,12 +965,12 @@ function Shortcuts() {
     <section class="card page">
       <dl class="shortcuts small">
         {HELP.map(([k, v]) => (
-          <>
+          <Fragment key={k}>
             <dt>
               <kbd>{k}</kbd>
             </dt>
             <dd>{v}</dd>
-          </>
+          </Fragment>
         ))}
       </dl>
     </section>
@@ -1024,7 +1043,7 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
             ["opentunnel", "OpenTunnel"],
             ["custom", "Custom"],
           ] as const).map(([m, label]) => (
-            <button class="btn" aria-pressed={connMode === m} onClick={() => selectConn(m)}>
+            <button key={m} class="btn" aria-pressed={connMode === m} onClick={() => selectConn(m)}>
               {label}
             </button>
           ))}
@@ -1084,7 +1103,7 @@ function GeneralSettings({ settings, live }: { settings: Settings; live: boolean
         <span>Appearance</span>
         <div class="seg" role="radiogroup" aria-label="Appearance">
           {(["auto", "light", "dark"] as const).map((a) => (
-            <button class="btn" aria-pressed={settings.appearance === a} onClick={() => void updateSettings({ appearance: a })}>
+            <button key={a} class="btn" aria-pressed={settings.appearance === a} onClick={() => void updateSettings({ appearance: a })}>
               {a[0].toUpperCase() + a.slice(1)}
             </button>
           ))}

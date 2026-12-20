@@ -63,8 +63,6 @@ export interface SessionState {
   reason?: string;
   /** A newer release, when one is out (checked at most once a day). */
   update?: { version: string; url: string };
-  /** Extension files on disk differ from the loaded build (restart to apply). */
-  extensionUpdate?: boolean;
   /** Bridge binary on disk changed while running (restart to apply). */
   bridgeUpdate?: boolean;
   /** Per-site unique secret links sharing the active tunnel. */
@@ -73,7 +71,7 @@ export interface SessionState {
 
 export interface Requests {
   /** `check: true` only asks whether the app is installed: the bridge replies and exits without a session. */
-  hello: { version: string; buildId?: string; settings?: BridgeSettings; check?: boolean };
+  hello: { version: string; settings?: BridgeSettings; check?: boolean };
   "item.upsert": Item;
   "item.delete": { id: string };
   "item.send": { ids: string[] };
