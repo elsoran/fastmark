@@ -54,7 +54,10 @@ The installer verifies the Ed25519 release signature and SHA-256 checksums, down
 
 ### 2. Install the browser extension
 
-- **Chrome Web Store:** install directly from the listing.
+Recommended
+- **Chrome Web Store:** install directly from the [listing](https://chromewebstore.google.com/detail/fastmark/jdpnnhjkimhlapdjoeddhbfkjefcdnog).
+
+Alternatives
 - **Unpacked / prereleases:** open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select `~/.fastmark/extension` (Windows: `%LOCALAPPDATA%\Fastmark\extension`).
 - **Self-hosted CRX / policy-managed deployments:** every release attaches a signed `fastmark-extension-<version>.crx` and its `update.xml` feed. The stable feed is `https://github.com/elsoran/fastmark/releases/latest/download/update.xml`; the extension checks it automatically when installed from the CRX.
 - **Chrome Web Store Verified CRX Uploads:** stable releases also attach `fastmark-extension-cws-<version>.crx`, signed with the pinned CRX key and uploaded with the CWS raw-CRX headers.
