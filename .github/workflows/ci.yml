@@ -124,9 +124,9 @@ jobs:
           cargo deny check
       - name: npm audit
         run: |
-          for d in extension e2e plugins/opencode; do
-            (cd "$d" && npm audit --audit-level=high --package-lock-only)
-          done
+          node scripts/audit.mjs extension
+          node scripts/audit.mjs e2e
+          node scripts/audit.mjs plugins/opencode plugins/opencode/audit-allowlist.json
 
   e2e:
     needs: [bridge, extension]

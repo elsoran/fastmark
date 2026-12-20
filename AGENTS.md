@@ -66,7 +66,8 @@ node scripts/check-docs.mjs
 
 # Supply chain (needs cargo-deny: cargo install cargo-deny --locked)
 cd bridge && cargo deny check
-npm audit --audit-level=high --package-lock-only   # in extension/, e2e/ and plugins/opencode/
+node scripts/audit.mjs extension && node scripts/audit.mjs e2e
+node scripts/audit.mjs plugins/opencode plugins/opencode/audit-allowlist.json
 ```
 
 Everything above except the release builds in one command:

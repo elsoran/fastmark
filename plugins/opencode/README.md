@@ -1,10 +1,10 @@
 # opencode-fastmark
 
-OpenCode plugin for [Fastmark](../../README.md) — connect any OpenCode session to a live Fastmark browser review session with zero copy-paste, native screenshot attachments, and automatic background watching.
+OpenCode plugin for [Fastmark](https://github.com/elsoran/fastmark) — connect any OpenCode session to a live Fastmark browser review session with zero copy-paste, native screenshot attachments, and automatic background watching.
 
 ## Install
 
-1. Install the Fastmark Rust bridge and Chrome extension (see the root [README](../../README.md)).
+1. Install the Fastmark Rust bridge and browser extension (see the [Fastmark README](https://github.com/elsoran/fastmark#readme)).
 2. Add `opencode-fastmark` to your `opencode.jsonc` (OpenCode V2):
 
 ```json
@@ -26,11 +26,11 @@ For local development from this repo, point `plugins` at the plugin directory (n
 ## Workflow
 
 1. Start a new OpenCode session.
-2. Open Fastmark on your site in Chrome (`Alt+Shift+M` / `Option+Shift+M`) and press **Start session** on the site.
+2. Open Fastmark on your site in your browser (`Alt+Shift+M` / `Option+Shift+M`) and press **Start session** on the site.
 3. Connect with `/fastmark` (or ask OpenCode to call `fastmark_connect`):
    - **Local:** `/fastmark` auto-discovers the active Fastmark bridge via `fastmark status --json` over `127.0.0.1`. If multiple sites are open, OpenCode lists them; run `/fastmark <origin>` to pick one.
    - **Remote / SSH:** paste your Fastmark tunnel link (or full handoff prompt) after `/fastmark`, or pass it to `fastmark_connect`.
-4. Mark up the page in Chrome and hit `S` - the connected OpenCode session automatically wakes up, inspects the screenshots, claims items, asks inline clarifying questions when needed, and resolves them.
+4. Mark up the page in your browser and hit `S` - the connected OpenCode session automatically wakes up, inspects the screenshots, claims items, asks inline clarifying questions when needed, and resolves them.
 
 ## Slash command
 
@@ -59,7 +59,7 @@ The plugin registers a native `/fastmark` command that connects directly and han
 ## Development
 
 ```sh
-npm install
+npm ci
 npm run dev        # tsc --watch -> dist/ (OpenCode reloads the plugin directory on change)
 npm run typecheck
 npm test

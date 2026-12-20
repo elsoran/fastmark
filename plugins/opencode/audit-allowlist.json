@@ -1,0 +1,21 @@
+{
+  "reason": "transitive dependencies of @opencode/plugin (@opencode/util bundles @npmcli/arborist, pacote, sigstore and glob); revisit when the framework updates",
+  "packages": [
+    "@npmcli/arborist",
+    "@npmcli/config",
+    "@npmcli/map-workspaces",
+    "@npmcli/metavuln-calculator",
+    "@opencode/plugin",
+    "@opencode/util",
+    "@sigstore/tuf",
+    "@tufjs/models",
+    "glob",
+    "ignore-walk",
+    "minimatch",
+    "npm-packlist",
+    "pacote",
+    "sigstore",
+    "tar",
+    "tuf-js"
+  ]
+}

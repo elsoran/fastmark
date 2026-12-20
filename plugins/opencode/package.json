@@ -16,6 +16,23 @@
     "dist",
     "README.md"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/elsoran/fastmark.git",
+    "directory": "plugins/opencode"
+  },
+  "homepage": "https://github.com/elsoran/fastmark/tree/main/plugins/opencode",
+  "bugs": {
+    "url": "https://github.com/elsoran/fastmark/issues"
+  },
+  "keywords": [
+    "opencode",
+    "fastmark",
+    "feedback",
+    "browser",
+    "agent",
+    "mcp"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch --preserveWatchOutput",
