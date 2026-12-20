@@ -7,12 +7,14 @@
   <text x="40" y="78" fill="#f5f5f5" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600">Mark up any live page</text>
   <text x="40" y="100" fill="#a6a6a6" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">Comment, pick, draw, or edit copy</text>
   <text x="40" y="118" fill="#a6a6a6" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12.5">inline at any viewport width.</text>
-  <rect x="40" y="138" width="54" height="24" rx="5" fill="#282828" stroke="#ffffff" stroke-opacity="0.14"/>
-  <text x="67" y="154" text-anchor="middle" fill="#8cb8ff" font-family="ui-monospace, monospace" font-size="11">C · P</text>
-  <rect x="102" y="138" width="54" height="24" rx="5" fill="#282828" stroke="#ffffff" stroke-opacity="0.14"/>
-  <text x="129" y="154" text-anchor="middle" fill="#fcbe54" font-family="ui-monospace, monospace" font-size="11">D · T</text>
-  <rect x="164" y="138" width="88" height="24" rx="5" fill="#282828" stroke="#ffffff" stroke-opacity="0.14"/>
-  <text x="208" y="154" text-anchor="middle" fill="#8de8b8" font-family="ui-monospace, monospace" font-size="11">Screenshot</text>
+  <rect x="40" y="146" width="49" height="30" rx="6" fill="#282828" stroke="#ffffff" stroke-opacity="0.14"/>
+  <svg x="56.5" y="153" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8cb8ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><title>Comment</title><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+  <rect x="97" y="146" width="49" height="30" rx="6" fill="#282828" stroke="#ffffff" stroke-opacity="0.14"/>
+  <svg x="113.5" y="153" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8cb8ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><title>Pick</title><path d="M4 4l6.5 16 2.3-6.7L19.5 11zM13 13l6 6"/></svg>
+  <rect x="154" y="146" width="49" height="30" rx="6" fill="#282828" stroke="#ffffff" stroke-opacity="0.14"/>
+  <svg x="170.5" y="153" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8cb8ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><title>Draw</title><path d="M15.5 4.5l4 4L8 20H4v-4zM13 7l4 4"/></svg>
+  <rect x="211" y="146" width="49" height="30" rx="6" fill="#282828" stroke="#ffffff" stroke-opacity="0.14"/>
+  <svg x="227.5" y="153" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8cb8ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><title>Text</title><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>
 
   <!-- Arrow 1 -> 2 -->
   <path d="M276 110h34" stroke="#ffffff" stroke-opacity="0.32" stroke-width="1.5"/>
